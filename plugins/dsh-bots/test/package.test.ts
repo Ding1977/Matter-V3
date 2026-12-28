@@ -57,6 +57,7 @@ test('published files cover runtime, Typert, client, locales, and icon', () => {
     'lib/typert.remote-client.js',
     'lib/typert.remote-client.d.ts',
     'lib/typert.remote-client.d.ts.map',
+    'fork/ui-sidebar/lib',
     'cordis.patch.yml',
     'locale/*.json',
     'icon.svg',

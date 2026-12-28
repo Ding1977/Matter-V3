@@ -1,0 +1,30 @@
+PANEL_OPEN {"phase":"ready","tabs":[{"t":"结构地图","sel":"true"},{"t":"逛一遍","sel":"false"},{"t":"文件讲解","sel":"false"},{"t":"术语表","sel":"false"}],"title":"代码中文讲解助手","status":"讲解服务已连接 · 模型：关闭模型：使用规则讲解"}
+ROOT_INPUT /Users/dylan/orca/workspaces/matter-v3/code-explainer/plugins/dsh-bots
+MAP_READY true
+MAP_STATS 已扫描 135 个文件、14 个文件夹；发现 60 个核心/入口文件
+MAP_ROOT 项目根目录「dsh-bots」：这个项目里的全部代码、配置和文档都装在这个文件夹里（共扫描到 135 个文件、14 个文件夹）
+MAP_SRC 文件夹「audit-evidence-2026-12-26-s5b」：包含 0 个代码/文件与 0 个子文件夹
+MAP_FILES ["outputs.txt","outputs.txt","outputs.txt","outputs.txt","en.json","zh.json","build.mjs","generate-typert.mjs","typert-protocol-shim.d.ts","fish-logo-data.ts","icons.tsx","Menu.tsx"]
+MAP_REMOTE true
+MAP_ENTRY ["入口","入口","入口"]
+CLICK_REMOTE true
+FILE_READY true
+FILE_CARD {"name":"remote.ts","path":"/Users/dylan/orca/workspaces/matter-v3/code-explainer/plugins/dsh-bots/src/host/remote.ts","role":"文件角色：核心代码文件：定义了 34 个函数/类，是功能实现的主体","one":"这是「host」的一份核心代码文件（remote.ts）：里面写了 34 个可重复使用的函数/类，是功能实现的主体。","model":"未接模型","degraded":"未接模型：配置为 modelMode=off，使用基于结构规则的讲解。","blocks":65,"gloss":29}
+SOURCE_LINES 491
+ANALOGY 可以把它想成一份岗位说明书：开头先把要用的工具放进工具箱（导入依赖），接着把一项项具体工作写成能反复照做的步骤（函数/类）。
+DETAIL 文件共 491 行，识别语言为 TypeScript（一种 JavaScript 语言）。分类依据：解析到 34 个函数/类等主要部分（第 127–490 行有定义）；导出：BotAdminServiceDeps、BotAdminService。
+
+第 9 行起导入了 16 项依赖：@deepseek-ai/cordis、@deepseek-ai/dsh-typert-protocol、../shared/error-codes.ts、../shared/remote-types.ts、./activity.ts、./automations.ts、./config.ts、./domain.ts 等。
+
+对外导出 2 项：BotAdminServiceDeps、BotAdminService。
+
+主要部分：invalidField（函数，第 127–130 行）；BotAdminServic
+CLICK_BLOCK "类型约定\nBotAdminServiceDeps\n第 97–125 行"
+BLOCK_CARD {"name":"BotAdminServiceDeps","role":"类型/接口约定「BotAdminServiceDeps」：规定某类数据应该长什么样、有哪些字段（依据：第 97–125 行）。","when":"定义数据、参数或返回值时，用这份清单核对“应该包含哪些字段”（依据：第 97–125 行）。","partners":"暂无","evidence":"依据：第 97–125 行（点击跳到代码）","by":"规则生成"}
+HIGHLIGHT {"lines":["97","98","99","100","101","102","103","104","105","106","107","108","109","110","111","112","113","114","115","116","117","118","119","120","121","122","123","124","125"],"count":29}
+TOUR_READY true
+TOUR {"title":"从这里开始逛一遍：共 10 步，跟着箭头看主流程","steps":[{"order":"1","text":"第 1 步：从入口文件 index.ts 进入","evidence":"依据：第 396–401 行 · index.ts","jump":"跳到这一步的代码：index.ts 第 396–401 行"},{"order":"2","text":"跟着导入来到 constants.ts：常量「BOTS_PACKAGE_NAME」","evidence":"依据：第 1–2 行 · constants.ts","jump":"跳到这一步的代码：constants.ts 第 1–2 行"},{"order":"3","text":"跟着导入来到 activity.ts：函数「truncateSummaryBytes」","evidence":"依据：第 252–265 行 · activity.ts","jump":"跳到这一步的代码：activity.ts 第 252–265 行"},{"order":"4","text":"跟着导入来到 config.ts：函数「sidebarShellDefault」","evidence":"依据：第 32–39 行 · config.ts","jump":"跳到这一步的代码：config.ts 第 32–39 行"},{"order":"5","text":"跟着导入来到 automations.ts：类「BotAutomations」","evidence":"依据：第 490–1845 行 · automations.ts","jump":"跳到这一步的代码：automations.ts 第 490–1845 行"},{"order":"6","text":"跟着导入来到 credentials.ts：函数「credentialValueOf」","evidence":"依据：第 17–31 行 · credentials.ts","jump":"跳到这一步的代码：credentials.ts 第 17–31 行"},{"order":"7","text":"跟着导入来到 domain.ts：函数「isUnknownStateError」","evidence":"依据：第 488–498 行 · domain.ts","jump":"跳到这一步的代码：domain.ts 第 488–498 行"},{"order":"8","text":"跟着导入来到 group-tools.ts：函数「createGroupTools」","evidence":"依据：第 157–248 行 · group-tools.ts","jump":"跳到这一步的代码：group-tools.ts 第 157–248 行"},{"order":"9","text":"跟着导入来到 groups.ts：函数「isQuietGroupReply」","evidence":"依据：第 384–389 行 · groups.ts","jump":"跳到这一步的代码：groups.ts 第 384–389 行"},{"order":"10","text":"跟着导入来到 matter-channel-adapter.ts：函数「extractResultReferences」","evidence":"依据：第 90–97 行 · matter-channel-adapter.ts","jump":"跳到这一步的代码：matter-channel-adapter.ts 第 90–97 行"}]}
+AFTER_TOUR_JUMP {"tab":"file","path":"/Users/dylan/orca/workspaces/matter-v3/code-explainer/plugins/dsh-bots/src/shared/constants.ts","highlight":1}
+GLOSSARY_ROWS 70
+SLOTS_ERR 0
+ERRORS []

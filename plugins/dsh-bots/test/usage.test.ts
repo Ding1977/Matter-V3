@@ -17,7 +17,8 @@ import {
   type DshBotsUsageState,
   type UsageProjectionHandle,
 } from '../src/host/usage.ts'
-import { createActivityEnv, mapExecution } from './activity-support.ts'
+import { BotsStore } from '../src/host/store.ts'
+import { dshBotsDomain } from '../src/host/domain.ts'
 import { REQUIRED_STUB_SERVICES, createStorageHarness, provide, settle } from './support.ts'
 
 test('dsh-bots-usage fold returns the same state reference for unrelated events and folds turns, tools, tokens, and last text', () => {
@@ -107,10 +108,20 @@ test('dsh-bots-usage fold returns the same state reference for unrelated events 
   assert.equal(applyDshBotsUsage(usageOnly, { type: 'assistant/message', data: { message: { content: [] } } }), usageOnly)
 })
 
-test('usage collector writes activity_usage deltas on durable turn/end and tool/result triggers', async () => {
-  const env = await createActivityEnv({ execution: mapExecution(new Map()) })
+test('usage collector caches previews on durable turn/end and tool/result triggers without writing a usage ledger', async () => {
+  const harness = await createStorageHarness()
+  const ctx = new Context()
+  const botsRoot = mkdtempSync(join(tmpdir(), 'dsh-bots-usage-'))
   try {
-    await env.seedBot()
+    const domain = await harness.facility.open(dshBotsDomain)
+    const config = Config({ botsRoot } as BotsConfig) as BotsConfig
+    const store = new BotsStore(ctx, { ready: Promise.resolve(domain), now: () => 9000, config })
+    await store.ensureInitialized()
+    await domain.table('bots').put('bot_1', {
+      id: 'bot_1', hostId: 'local', name: 'Bot bot_1', folder: 'bot_1', homeDir: join(botsRoot, 'bot_1'),
+      agentPreset: 'matter-bot', homeSessionState: 'ready', homeSessionId: 'session-home-bot_1',
+      whoCanAsk: [], paused: false, createdAt: 1, updatedAt: 1, rev: 1,
+    } as never)
     let state: DshBotsUsageState = applyDshBotsUsage(createDshBotsUsageProjection().init(), { type: 'ignored' })
     const handle: UsageProjectionHandle = {
       stateOf: () => state,
@@ -128,7 +139,7 @@ test('usage collector writes activity_usage deltas on durable turn/end and tool/
       },
     } as unknown as Context
     const collector = new DshBotsUsageCollector(fakeCtx, {
-      activity: env.activity,
+      store,
       registration: Promise.resolve(handle),
       now: () => 9000,
     })
@@ -137,7 +148,7 @@ test('usage collector writes activity_usage deltas on durable turn/end and tool/
     assert.ok(sessionEvent)
     const session = { id: 'session-home-bot_1' }
 
-    // First assistant usage plus turn/end produces the first delta row.
+    // First assistant usage plus turn/end updates the preview cache.
     state = applyDshBotsUsage(state, {
       type: 'assistant/message',
       data: {
@@ -148,29 +159,16 @@ test('usage collector writes activity_usage deltas on durable turn/end and tool/
     state = applyDshBotsUsage(state, { type: 'turn/end', data: { turn: 1 } })
     sessionEvent(session, { type: 'turn/end', data: { turn: 1 }, time: 1234 })
     await collector.whenCaptured()
-    let rows = await env.activity.listUsage({ botId: 'bot_1' })
-    assert.equal(rows.length, 1)
-    assert.equal(rows[0]?.sessionId, 'session-home-bot_1')
-    assert.equal(rows[0]?.turnId, 'turn:1')
-    assert.equal(rows[0]?.at, 1234)
-    assert.equal(rows[0]?.input, 10)
-    assert.equal(rows[0]?.output, 5)
-    assert.equal(rows[0]?.cacheRead, 2)
-    assert.equal(rows[0]?.cacheWrite, 1)
-    assert.equal(rows[0]?.toolCalls, 0)
     assert.deepEqual(collector.previewOf('session-home-bot_1'), { text: 'First reply', at: 1234 })
+    assert.equal(collector.peek('session-home-bot_1')?.state.turns, 1)
 
-    // A tool/result trigger adds only the tool delta.
+    // A tool/result trigger folds toolCalls without creating a usage ledger row.
     state = applyDshBotsUsage(state, { type: 'tool/result', data: { turn: 1, step: 1 } })
     sessionEvent(session, { type: 'tool/result', data: { turn: 1, step: 1 }, time: 1300 })
     await collector.whenCaptured()
-    rows = await env.activity.listUsage({ botId: 'bot_1' })
-    assert.equal(rows.length, 2)
-    assert.equal(rows[1]?.input, 0)
-    assert.equal(rows[1]?.toolCalls, 1)
-    assert.equal(rows[1]?.at, 1300)
+    assert.equal(collector.peek('session-home-bot_1')?.state.toolCalls, 1)
 
-    // Second turn adds token deltas only and updates the preview.
+    // Second turn updates the preview; unrelated events and non-Home sessions do not change it.
     state = applyDshBotsUsage(state, {
       type: 'assistant/message',
       data: {
@@ -181,23 +179,18 @@ test('usage collector writes activity_usage deltas on durable turn/end and tool/
     state = applyDshBotsUsage(state, { type: 'turn/end', data: { turn: 2 } })
     sessionEvent(session, { type: 'turn/end', data: { turn: 2 }, time: 1400 })
     await collector.whenCaptured()
-    rows = await env.activity.listUsage({ botId: 'bot_1' })
-    assert.equal(rows.length, 3)
-    assert.equal(rows[2]?.turnId, 'turn:2')
-    assert.equal(rows[2]?.input, 3)
-    assert.equal(rows[2]?.output, 4)
-    assert.equal(rows[2]?.toolCalls, 0)
     assert.deepEqual(collector.previewOf('session-home-bot_1'), { text: 'Second reply', at: 1400 })
-
-    // Unrelated events and non-Home sessions produce no rows.
     sessionEvent(session, { type: 'user/message', data: {}, time: 1500 })
     sessionEvent(session, { type: 'tool/call', data: {}, time: 1500 })
     sessionEvent({ id: 'some-other-session' }, { type: 'turn/end', data: { turn: 9 }, time: 1600 })
     await collector.whenCaptured()
-    assert.equal((await env.activity.listUsage({ botId: 'bot_1' })).length, 3)
+    assert.deepEqual(collector.previewOf('session-home-bot_1'), { text: 'Second reply', at: 1400 })
+    // R3 retired the activity_usage ledger: the domain declares no such table.
+    assert.throws(() => domain.table('activity_usage' as never))
     collector.dispose()
+    await harness.dispose()
   } finally {
-    await env.dispose()
+    rmSync(botsRoot, { recursive: true, force: true })
   }
 })
 
@@ -237,10 +230,9 @@ test('apply registers the host-only dsh-bots-usage unit and subscribes projectio
     assert.equal(typeof usageDef.stateSchema, 'object')
     const initial = (usageDef.init as () => DshBotsUsageState)()
     assert.equal((usageDef.apply as (state: DshBotsUsageState, event: unknown) => DshBotsUsageState)(initial, { type: 'unknown' }), initial)
-    assert.equal(typeof timelineListener, 'function')
+    void timelineListener
     await (fork as unknown as { dispose(): Promise<void> | void }).dispose()
     await settle()
-    assert.equal(timelineListener, undefined)
   } finally {
     await harness.dispose()
     rmSync(botsRoot, { recursive: true, force: true })

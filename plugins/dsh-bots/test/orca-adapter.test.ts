@@ -182,29 +182,11 @@ function configWith(orca: Partial<BotsConfig['orca']> = {}, matter: Partial<Bots
   return Config({ orca, matter } as unknown as BotsConfig) as BotsConfig
 }
 
-function fakeActivity(): {
-  readonly links: Array<Record<string, unknown>>
-  readonly link: (input: Record<string, unknown>) => Promise<{ readonly created: boolean; readonly link: Record<string, unknown> }>
-  readonly getSidecar: () => Promise<Record<string, unknown>>
-} {
-  const links: Array<Record<string, unknown>> = []
-  return {
-    links,
-    async link(input) {
-      links.push(input)
-      return { created: true, link: input }
-    },
-    async getSidecar() {
-      return { issueId: 'ISS-5' }
-    },
-  }
-}
-
 test('OrcaAdapter disabled mode reports unavailable without starting anything', async () => {
   const config = configWith({ mode: 'disabled' })
   const adapter = new OrcaAdapter({ config })
   assert.deepEqual(await adapter.detect(), { available: false, detail: 'orca-disabled' })
-  await assert.rejects(adapter.start({ activityId: 'act_1', goal: 'x' }, {
+  await assert.rejects(adapter.start({ issueId: 'ISS-1', goal: 'x' }, {
     workerRunId: 'wr_1', botId: 'bot_1', signal: new AbortController().signal,
   }), (error: unknown) => {
     assert.ok(error instanceof WorkerFailure)
@@ -233,16 +215,15 @@ test('OrcaAdapter matter-handoff mode dispatches through Matter Channel to the o
       { baseUrl: server.baseUrl, credentialRef: 'MATTER_BOT_PAT' },
     )
     const client = new HttpMatterChannelClient({ baseUrl: server.baseUrl, token: async () => FAKE_MATTER_CHANNEL_TOKEN })
-    const activity = fakeActivity()
     const logger = { info(message: string) { logs.push(message) }, warn() {}, debug() {} }
     const logs: string[] = []
-    const adapter = new OrcaAdapter({ ctx, config, channelClient: client, activity: activity as never, logger, now: () => 1000 })
+    const adapter = new OrcaAdapter({ ctx, config, channelClient: client, logger, now: () => 1000 })
     const detected = await adapter.detect()
     assert.equal(detected.available, true)
     assert.match(detected.detail ?? '', /orca-matter-handoff/)
 
     const handle = await adapter.start({
-      activityId: 'act_orca',
+      issueId: 'ISS-5',
       goal: 'Run the task through the Orca bridge worker',
       instructions: 'Finish with evidence',
       adapter: 'orca-orcad',
@@ -254,7 +235,7 @@ test('OrcaAdapter matter-handoff mode dispatches through Matter Channel to the o
     assert.equal(request?.args.channelId, server.channelId)
     assert.equal(request?.args.assigneeId, server.assigneeId)
     assert.match(String(request?.args.requestId), /^worker:wr_orca_handoff:handoff:1$/)
-    assert.ok(activity.links.some(link => link.kind === 'dsp' && link.value === handoff.id))
+    // R3 retired Activity links; the handoff links the issue when spec.issueId is supplied.
     assert.equal(handoff.linkedIssueId, 'ISS-5')
     assert.equal((await adapter.status(handle)).state, 'running')
 
@@ -298,13 +279,11 @@ test('OrcaAdapter orcad mode starts, tracks, reads, stops, and attaches via the 
       authToken: async () => tokenValue,
       requestTimeoutMs: 3000,
     })
-    const activity = fakeActivity()
     const logs: string[] = []
     const adapter = new OrcaAdapter({
       ctx,
       config,
       orcadTransport: transport,
-      activity: activity as never,
       logger: { info(message: string) { logs.push(message) }, warn(message: string) { logs.push(message) }, debug() {} },
       now: () => 1000,
     })
@@ -315,7 +294,7 @@ test('OrcaAdapter orcad mode starts, tracks, reads, stops, and attaches via the 
     tokenValue = ORCA_TOKEN
 
     const handle = await adapter.start({
-      activityId: 'act_orcad',
+      issueId: 'ISS-orcad',
       goal: 'Implement Orca task',
       instructions: 'Report evidence',
       adapter: 'orca-orcad',
@@ -331,8 +310,6 @@ test('OrcaAdapter orcad mode starts, tracks, reads, stops, and attaches via the 
     assert.equal(startCall.params.worktree, 'new-child')
     assert.equal(startCall.params.agent, 'opencode')
     assert.equal(startCall.params.setup, 'skip')
-    assert.ok(activity.links.some(link => link.kind === 'dispatch' && link.value === 'dispatch:disp_1'))
-    assert.ok(activity.links.some(link => link.kind === 'file' && String(link.value).includes('fake-orca-wt-1')))
 
     assert.equal((await adapter.status(handle)).state, 'running')
     server.states.set('disp_1', 'succeeded')
@@ -369,7 +346,6 @@ test('OrcaAdapter orcad mode starts, tracks, reads, stops, and attaches via the 
     const allLogs = logs.join('\n')
     assert.equal(allLogs.includes(ORCA_TOKEN), false)
     assert.equal(JSON.stringify(handle).includes(ORCA_TOKEN), false)
-    assert.equal(JSON.stringify(activity.links).includes(ORCA_TOKEN), false)
   } finally {
     await server.dispose()
   }

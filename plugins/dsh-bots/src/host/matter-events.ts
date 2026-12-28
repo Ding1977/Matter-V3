@@ -46,6 +46,10 @@ export const MATTER_RECONNECT_BASE_MS = 1000
 export const MATTER_RECONNECT_MAX_MS = 30_000
 /** Symmetric reconnect jitter ratio. */
 export const MATTER_RECONNECT_JITTER_RATIO = 0.2
+/** Consecutive `matter/not-ready` attempts tolerated before the consumer disables itself. */
+export const NOT_READY_MAX_ATTEMPTS = 2
+/** Short backoff step (ms) for the startup credential race (200ms → 400ms). */
+export const NOT_READY_BACKOFF_BASE_MS = 200
 
 /**
  * Compute one reconnect delay: 1s → 2s → 4s → 8s → 16s → 30s cap with ±20% jitter.
@@ -103,6 +107,8 @@ export class MatterEventConsumer {
   private stale = false
   private fallbackMode: 'auto' | 'poll' | 'reread' = 'auto'
   private modeValue: MatterEventConsumerMode = 'idle'
+  /** Consecutive `matter/not-ready` client failures before the consumer gives up (startup credential race). */
+  private notReadyAttempts = 0
 
   /**
    * @param ctx - owning Cordis context for effect cleanup.
@@ -179,6 +185,7 @@ export class MatterEventConsumer {
       try {
         client = await this.deps.getClient()
       } catch (error) {
+        if (await this.retryNotReady(error)) continue
         if (await this.handleFatal(error)) return
         this.log('warn', 'client-unavailable', { code: errorCodeOf(error) })
         await this.sleep(matterReconnectDelayMs(attempt, this.reconnectOptions()))
@@ -206,6 +213,7 @@ export class MatterEventConsumer {
           consumed = await this.consumeSse(client, signal)
         } catch (error) {
           if (this.stopped || signal.aborted) return
+          if (await this.retryNotReady(error)) continue
           if (await this.handleFatal(error)) return
           if (isSseUnsupported(error)) {
             this.fallbackMode = 'poll'
@@ -297,6 +305,7 @@ export class MatterEventConsumer {
   }
 
   private async handleFrame(client: MatterClient, frame: MatterEventFrame): Promise<void> {
+    this.notReadyAttempts = 0
     if (frame.reset === true || frame.type === 'reset') {
       await this.handleReset(client)
       return
@@ -375,6 +384,22 @@ export class MatterEventConsumer {
       await domain.global.set({ ...global, matterEventsCursor: cursor })
     })
     this.cursorValue = cursor
+  }
+
+  /**
+   * Right after plugin apply the credentials service may still be initializing,
+   * so a `matter/not-ready` client failure retries with a short backoff before
+   * the consumer treats a missing credential as fatal (mode `disabled`).
+   * @returns true when the caller should continue the loop after the backoff.
+   */
+  private async retryNotReady(error: unknown): Promise<boolean> {
+    if (!(error instanceof MatterClientError) || error.code !== 'matter/not-ready') return false
+    this.notReadyAttempts += 1
+    if (this.notReadyAttempts > NOT_READY_MAX_ATTEMPTS) return false
+    this.log('warn', 'client-unavailable', { code: 'matter/not-ready' })
+    const delay = Math.min(500, NOT_READY_BACKOFF_BASE_MS * 2 ** (this.notReadyAttempts - 1))
+    await this.sleep(delay)
+    return true
   }
 
   private async handleFatal(error: unknown): Promise<boolean> {

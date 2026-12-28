@@ -1,0 +1,2 @@
+Scope: all 61 workspace projects
+Done in 169ms using pnpm v10.34.9

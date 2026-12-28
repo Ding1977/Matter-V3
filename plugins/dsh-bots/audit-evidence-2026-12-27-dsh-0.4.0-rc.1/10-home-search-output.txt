@@ -1,0 +1,106 @@
+search controls: [
+ {
+  "tag": "INPUT",
+  "aria": "搜索 Bot 与入口",
+  "title": null,
+  "ph": "搜索",
+  "text": ""
+ },
+ {
+  "tag": "BUTTON",
+  "aria": "搜索 Bot",
+  "title": null,
+  "ph": null,
+  "text": ""
+ },
+ {
+  "tag": "BUTTON",
+  "aria": "搜索会话",
+  "title": null,
+  "ph": null,
+  "text": ""
+ },
+ {
+  "tag": "INPUT",
+  "aria": null,
+  "title": null,
+  "ph": "搜索会话",
+  "text": ""
+ },
+ {
+  "tag": "BUTTON",
+  "aria": "搜索会话",
+  "title": "搜索会话",
+  "ph": null,
+  "text": ""
+ }
+]
+buttons: [
+ {
+  "outer": "<button type=\"button\" class=\"bhn1Oq_searchButton\" aria-label=\"搜索会话\" aria-keyshortcuts=\"Alt+Meta+K\" aria-expanded=\"false\"><svg width=\"14\" height=\"14\" data-icon=\"dsw-icon-search-outline-regular\" aria-hi",
+  "parent": "bhn1Oq_search"
+ },
+ {
+  "outer": "<button type=\"button\" class=\"DyyWBb_iconButton\" aria-label=\"搜索会话\" aria-expanded=\"false\" title=\"搜索会话\"><svg width=\"15\" height=\"15\" data-icon=\"dsw-icon-search-outline-regular\" aria-hidden=\"true\"><use hre",
+  "parent": "DyyWBb_railHeaderActions"
+ }
+]
+count 2
+inputs after click [{"ph":"搜索","aria":"搜索 Bot 与入口","val":""},{"ph":"搜索会话","aria":null,"val":""},{"ph":"搜索会话、内容或 ID","aria":"搜索会话","val":""}]
+after alpha: D
+Bots
+A
+alpha
+3分钟
+主聊天
+3分钟
+工作区
+暂无会话
+更多
+主页
+
+会话进度与工作树
+
+0 个工作区 · 1 个会话
+
+项目
+全部项目
+1
+未分组
+1
+会话
+
+全部项目 · 1 个会话
+
+快捷键 ⇧+⌘+L
+刷新
+没有匹配的会话
+after content query: D
+Bots
+A
+alpha
+3分钟
+主聊天
+3分钟
+工作区
+暂无会话
+更多
+主页
+
+会话进度与工作树
+
+0 个工作区 · 1 个会话
+
+项目
+全部项目
+1
+未分组
+1
+会话
+
+全部项目 · 1 个会话
+
+快捷键 ⇧+⌘+L
+刷新
+没有匹配的会话
+{"errors":[],"pageErrors":[],"warnings":[]}

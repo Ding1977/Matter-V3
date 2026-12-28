@@ -4,12 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import { parseDocument } from 'yaml'
-import {
-  ACTIVITY_TOOL_NAMES,
-  createActivityTools,
-  installActivityTools,
-  type ActivityToolDefinition,
-} from '../src/host/tools.ts'
+import { createBotToolkit } from '../src/host/toolkit.ts'
 import {
   BOT_TO_BOT_HOP_LIMIT,
   LOOP_GUARD_BASELINE,
@@ -66,18 +61,21 @@ test('cordis.patch.yml pins the §6.2 repeat-tool-reminder baseline on the insta
     argumentsPreviewChars: LOOP_GUARD_BASELINE.argumentsPreviewChars,
   })
   // No second per-preset detector row (that would duplicate reminders).
-  for (const presetId of ['matter', 'matter-worker']) {
+  for (const presetId of ['matter-bot', 'matter-worker']) {
     assert.equal(presetPlugins(presetId).some(plugin => plugin.name.includes('repeat-tool-reminder')), false)
   }
 })
 
 test('presets keep interrupt_agent off, schedule tools only on the coordinator, and never pre-register worker/group tools', () => {
-  const matter = presetPlugins('matter')
+  const matter = presetPlugins('matter-bot')
   const worker = presetPlugins('matter-worker')
   const matterById = new Map(matter.map(plugin => [plugin.id, plugin]))
   const workerById = new Map(worker.map(plugin => [plugin.id, plugin]))
 
   assert.equal(matterById.get('tool-subagent-control')?.config?.interrupt, false)
+  assert.ok(matterById.has('preset-tools'), 'coordinator mounts the scoped Bot tool row')
+  assert.equal(matterById.has('tool-subagent'), false, 'coordinator drops tool-subagent by default')
+  assert.equal(matterById.has('tool-subagent-fork'), false, 'coordinator drops tool-subagent-fork by default')
   assert.equal(matterById.has('tool-schedule'), true, 'coordinator keeps schedule tools')
   assert.equal(workerById.has('tool-schedule'), false, 'matter-worker has no scheduling tools')
   assert.equal(workerById.has('tool-subagent-control'), false)
@@ -85,43 +83,54 @@ test('presets keep interrupt_agent off, schedule tools only on the coordinator, 
   assert.equal(matter.some(plugin => plugin.name.includes('worker')), false)
   assert.equal(worker.some(plugin => plugin.name.includes('repeat-tool-reminder')), false)
 
-  // The plugin registers only the eight Activity tools; no S5/S6 tools leak in.
-  const definitions = createActivityTools({ activity: {} as never, transition: {} as never })
-  assert.deepEqual(definitions.map(definition => definition.name), [...ACTIVITY_TOOL_NAMES])
-  for (const forbidden of ['worker_start', 'worker_status', 'worker_stop', 'worker_send', 'bot_group_ask', 'bot_group_handoff', 'schedule_create']) {
-    assert.equal(definitions.some(definition => definition.name === forbidden), false)
+  // R3 removed the activity_* tool surface; the patch row still only mounts the
+  // preset-scoped Bot tool assembly and no S5/S6 tools are pre-registered.
+  for (const forbidden of ['activity_list', 'activity_get', 'activity_transition', 'schedule_create']) {
+    assert.equal(matterById.has(forbidden), false)
   }
 })
 
-test('Activity tool guard rejects matter-worker agents and allows matter preset agents', () => {
-  const definitions = createActivityTools({ activity: {} as never, transition: {} as never })
-  let guard: ((exec: { readonly agent?: unknown; readonly name?: string }) => unknown) | undefined
+test('ownership guard rejects non-Home agents and cross-Bot resources without inspecting preset ids', async () => {
+  const definitions = [
+    { name: 'dispatch_worker', description: 'x', parameters: {}, output: { schema: {}, render: () => [] }, execute: async () => ({}) },
+    { name: 'bot_group_send', description: 'x', parameters: {}, output: { schema: {}, render: () => [] }, execute: async () => ({}) },
+  ]
+  const toolNames = definitions.map(definition => definition.name)
+  let release!: () => void
+  const ready = new Promise<void>((resolve) => { release = resolve })
   const ctx = new Context()
-  provide(ctx, 'tools', {
-    register(_definition: ActivityToolDefinition) { return () => undefined },
-    guard(callback: (exec: { readonly agent?: unknown; readonly name?: string }) => unknown) {
-      guard = callback
-      return () => undefined
-    },
+  const changes: Array<(change: unknown) => void> = []
+  provide(ctx, 'domain/changed', {})
+  ;(ctx as unknown as { on: (name: string, cb: (change: unknown) => void) => () => boolean }).on = (name, cb) => {
+    if (name === 'domain/changed') changes.push(cb)
+    return () => true
+  }
+  const toolkit = createBotToolkit({
+    ctx,
+    ready: ready.then(() => ({
+      table: (name: string) => ({
+        entries: () => name === 'bots'
+          ? [['bot_1', { id: 'bot_1', homeSessionId: 'home-1' }] as [string, unknown]][Symbol.iterator]()
+          : [][Symbol.iterator](),
+      }),
+    }) as never),
+    homeTools: definitions,
   })
-  const workerAgent = {
-    id: 'worker',
-    ctx: { preset: 'matter-worker', get: () => undefined },
-    session: { header: { agentPreset: 'matter-worker' } },
+  release()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  // The guard filters by owned tool name only; it never reads a preset id.
+  assert.equal(toolkit.guard({ agent: { id: 'home-1', session: { id: 'home-1', header: { agentPreset: 'standard' } } }, name: 'dispatch_worker' }), undefined)
+  assert.equal(toolkit.guard({ agent: { id: 'home-1', session: { id: 'home-1' } }, name: 'unrelated_tool' }), undefined)
+  const denied = toolkit.guard({ agent: { id: 'other-session', session: { id: 'other-session', header: { agentPreset: 'matter-bot' } } }, name: 'dispatch_worker', arguments: {} })
+  assert.equal(typeof denied === 'object' ? denied.info.code : undefined, 'bots/forbidden')
+  assert.equal(typeof denied === 'object' ? denied.info.reason : undefined, 'not-a-bot-session')
+  for (const change of changes) {
+    change({ domain: 'dsh_bots', table: 'worker_runs', key: 'wr_1', operation: 'put', value: { workerRunId: 'wr_1', botId: 'bot_other', issueId: 'ISS-1' } })
   }
-  const matterAgent = {
-    id: 'coordinator',
-    ctx: { preset: 'matter', get: () => undefined },
-    session: { header: { agentPreset: 'matter' } },
-  }
-  provide(ctx, 'agents', { list: () => [workerAgent, matterAgent] })
-  provide(ctx, 'agentPresets', { composedPreset: (agentCtx: unknown) => (agentCtx as { preset?: string } | undefined)?.preset })
-  installActivityTools(ctx, definitions)
-  assert.ok(guard)
-  const denied = guard({ agent: workerAgent, name: 'activity_list' }) as { info?: { code?: string } } | undefined
-  assert.equal(denied?.info?.code, 'bots/forbidden')
-  assert.equal(guard({ agent: matterAgent, name: 'activity_list' }), undefined)
-  assert.equal(guard({ agent: workerAgent, name: 'worker_status' }), undefined, 'guard only owns Activity tool names')
+  const cross = toolkit.guard({ agent: { id: 'home-1', session: { id: 'home-1' } }, name: 'dispatch_worker', arguments: { issueId: 'ISS-1' } })
+  assert.equal(typeof cross === 'object' ? cross.info.reason : undefined, 'issue-bound-to-other-bot')
+  assert.deepEqual(toolNames, ['dispatch_worker', 'bot_group_send'])
+  toolkit.dispose()
 })
 
 test('quiet reply marker, hop limit placeholder, and repeat-tool-reminder behavior match §6.2', async () => {

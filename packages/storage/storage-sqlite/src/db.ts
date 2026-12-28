@@ -127,6 +127,12 @@ ORDER BY seq ASC
 LIMIT ?
 `
 
+const ACTIVITY_FIND_BY_UID = `
+SELECT seq, entity_kind, entity_id, event, actor_id, at, payload_json, uid
+FROM activity
+WHERE workspace_id = ? AND uid = ?
+`
+
 const ACTIVITY_LIST = `
 SELECT seq, entity_kind, entity_id, event, actor_id, at, payload_json, uid
 FROM activity
@@ -320,6 +326,11 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
         "seq",
       )
       return { ...input, seq }
+    },
+    findByUid: (uid) => {
+      ensureOpen()
+      const row = prepare(ACTIVITY_FIND_BY_UID).get(workspaceId, uid)
+      return row === undefined ? undefined : activityRow(row)
     },
     list: (entityKind, entityId, limit = 100) => {
       ensureOpen()

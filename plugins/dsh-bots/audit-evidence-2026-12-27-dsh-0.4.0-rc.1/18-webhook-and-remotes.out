@@ -1,0 +1,15 @@
+DSH 0.4.0-rc.1 isolated profile rc1-full (webServer + dsh-bots automations)
+- POST /api/dsh-bots/automations/events no auth: 401 {"ok":false,"error":{"code":"webhook-unauthorized","message":"webhook bearer token is invalid"}}
+- POST ... Bearer wrong: 401 same
+- POST ... Bearer <isolated fake token> {subscriptionId:"WHK-1",eventSeq:1,summary:"rc1 webhook event"}: 200 {"ok":true,"run":{"runId":"run_dc9138f7-c63d-420f-b8f9-10574eedd284","automationId":"aut_f22cbee3-f2ca-4ef5-ba51-f6f0f9ad4002","trigger":"webhook","status":"triggered","at":1798339852199,"eventSeq":"1","subscriptionId":"WHK-1","summary":"rc1 webhook event"}}
+- same request again: 200 same runId/at (idempotent)
+- 70000-byte body: 413 {"ok":false,"error":{"code":"webhook-body-too-large","message":"webhook body is too large"}}
+- GET: 405 {"ok":false,"error":{"code":"webhook-method-not-allowed","message":"POST is required"}}
+- Before refs DSH_BOTS_WEBHOOK_TOKEN was added to isolated .credentials.yaml: 503 {"ok":false,"error":{"code":"webhook-not-ready","message":"webhook credential is not available"}}
+Remotes via rc.1 HTTP gateway (browser session):
+- agentPresets/list -> standard/chat/ptc/minimal/cordis/matter/matter-worker
+- dshBots/getBotsSnapshot -> ok, revision 2, bots:[alpha]
+- dshBots/getBoard -> ok, 7 columns
+- dshBots/listWorkerRuns -> ok []
+- dshBots/createAutomation (webhook) -> ok automationId aut_f22cbee3... webhookSubscriptionId WHK-1 webhookEndpoint /api/dsh-bots/automations/events
+- session/list -> ok items

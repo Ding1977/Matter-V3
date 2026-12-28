@@ -32,10 +32,6 @@ function outboxByKey(rows: readonly WakeOutboxRecord[], key: string): WakeOutbox
   return rows.find(row => row.idempotencyKey === key)
 }
 
-function events(env: Awaited<ReturnType<typeof createWakeEnv>>): readonly Record<string, unknown>[] {
-  return [...env.domain.table('activity_events').entries()].map(([, row]) => row)
-}
-
 function collectChanged(env: Awaited<ReturnType<typeof createWakeEnv>>): Record<string, unknown>[] {
   const seen: Record<string, unknown>[] = []
   ;(env.ctx as unknown as { on(name: string, listener: (payload: Record<string, unknown>) => void): void })
@@ -47,12 +43,12 @@ test('wake digest template is bounded, merges items, and never serializes extra 
   const entries: WakeDigestEntry[] = Array.from({ length: 5 }, (_, index) => ({
     outboxId: `outbox_${index}`,
     digestItem: {
-      activityId: `act_${index}`,
-      displayId: `#${index + 1}`,
-      kind: 'activity/blocker-cleared',
+      issueId: `ISS-${index + 1}`,
+      workerRunId: `wr_${index}`,
+      kind: 'issue/assigned',
       fact: `fact ${index} ${'x'.repeat(600)}`,
-      requiredAction: 'read activity_get and continue',
-      idempotencyKey: `activity:act_${index}:event:evt_${index}`,
+      requiredAction: 'read the Matter issue and continue',
+      idempotencyKey: `issue:ISS-${index + 1}:event:evt_${index}`,
       completedSteps: ['step-a'],
       transcript: 'TRANSCRIPT_SECRET_SHOULD_NOT_APPEAR',
       toolargs: '{"secret":"TOOLARGS_SECRET"}',
@@ -71,7 +67,7 @@ test('wake digest template is bounded, merges items, and never serializes extra 
   for (const line of digest.text.split('\n').filter(entry => entry.startsWith('- '))) {
     const parsed = JSON.parse(line.slice(2)) as Record<string, unknown>
     assert.deepEqual(Object.keys(parsed).sort(), [
-      'activityId', 'completedSteps', 'displayId', 'fact', 'idempotencyKey', 'kind', 'requiredAction',
+      'completedSteps', 'fact', 'idempotencyKey', 'issueId', 'kind', 'requiredAction', 'workerRunId',
     ])
     assert.equal(typeof parsed.fact, 'string')
     assert.ok(Buffer.byteLength(parsed.fact as string, 'utf8') <= 280)
@@ -107,24 +103,23 @@ test('retry backoff sequence and failure classification follow §16.14', () => {
   assert.deepEqual(classifyFailure(new Error('network down')), { retryable: true, code: 'unknown' })
 })
 
-test('wake outbox dedupes idempotencyKey, delivers one native followup, flushes, and writes mail markers', async () => {
+test('wake outbox dedupes idempotencyKey, delivers one native followup, flushes, and bumps revision', async () => {
   const env = await createWakeEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
     const changed = collectChanged(env)
-    const key = `activity:${activity.activityId}:event:evt_manual`
+    const key = 'issue:ISS-1:event:evt_manual'
     const first = await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       kind: 'question-answered',
       idempotencyKey: key,
       digestItem: {
-        activityId: activity.activityId,
-        displayId: '#1',
-        kind: 'activity/blocker-cleared',
+        issueId: 'ISS-1',
+        workerRunId: 'wr_1',
+        kind: 'issue/assigned',
         fact: 'SECRET_FACT_SHOULD_NOT_LOG',
-        requiredAction: 'Read activity_get and continue.',
+        requiredAction: 'Read the Matter issue and continue.',
         completedSteps: ['step one'],
       },
       extra: 'SHOULD_NOT_SURVIVE',
@@ -132,7 +127,7 @@ test('wake outbox dedupes idempotencyKey, delivers one native followup, flushes,
     assert.equal(first.created, true)
     const duplicate = await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       kind: 'question-answered',
       idempotencyKey: key,
       digestItem: { fact: 'different' },
@@ -141,9 +136,7 @@ test('wake outbox dedupes idempotencyKey, delivers one native followup, flushes,
     assert.equal(duplicate.created, false)
     assert.equal(duplicate.outbox.outboxId, first.outbox.outboxId)
     assert.equal(env.outbox().length, 1)
-    const owedEvent = events(env).find(event => event.kind === 'activity/wake-owed')
-    assert.equal(owedEvent?.mail, 'owed')
-    assert.equal(owedEvent?.summary, `wake owed outbox ${first.outbox.outboxId} kind=question-answered`)
+    assert.equal(first.outbox.issueId, 'ISS-1')
 
     await env.wake.tick()
     assert.equal(env.delivered.length, 1)
@@ -153,7 +146,7 @@ test('wake outbox dedupes idempotencyKey, delivers one native followup, flushes,
     assert.equal(messageSource(delivered.message), 'dsh-bots-wake')
     const text = messageText(delivered.message)
     assert.ok(text.includes(key))
-    assert.ok(text.includes(activity.activityId))
+    assert.ok(text.includes('ISS-1'))
     assert.ok(text.includes('NO_REPLY'))
     assert.equal(text.includes('SHOULD_NOT_SURVIVE'), false)
     assert.equal(text.includes('transcript'), false)
@@ -167,22 +160,18 @@ test('wake outbox dedupes idempotencyKey, delivers one native followup, flushes,
     assert.equal(row.messageId, (delivered.message as { readonly id: string }).id)
     assert.equal(row.sentAt, env.clock.value)
     assert.equal(row.lastError, undefined)
-    const sentEvent = events(env).find(event => event.kind === 'activity/wake-sent')
-    assert.equal(sentEvent?.mail, 'sent')
-    assert.equal(sentEvent?.mailAttempts, 1)
-    assert.equal(events(env).find(event => event.eventId === owedEvent?.eventId)?.mail, 'sent')
     assert.equal(env.domain.table('delivery_slots').get('bot_1')?.leaseUntil, 0)
     assert.equal(env.metrics.get('wake_owed'), 1)
     assert.equal(env.metrics.get('wake_sent'), 1)
     assert.equal(env.metrics.get('wake_attempts'), 1)
-    assert.ok(changed.some(payload => payload.scope === 'activity' && payload.botId === 'bot_1' && payload.activityId === activity.activityId))
+    assert.ok(changed.some(payload => payload.scope === 'bot' && payload.botId === 'bot_1'))
     assert.equal(env.logs.some(line => line.includes('SECRET_FACT_SHOULD_NOT_LOG')), false)
     assert.ok(env.logs.some(line => line.includes('outboxId=') || line.includes('botId=bot_1')))
 
     // Duplicate key never delivers a second message.
     await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: key,
       digestItem: { fact: 'dup' },
     })
@@ -193,124 +182,15 @@ test('wake outbox dedupes idempotencyKey, delivers one native followup, flushes,
   }
 })
 
-test('S2 blocker events enqueue wakes: ask + answer merge per round, ask sets mail owed, wait stays silent', async () => {
-  const env = await createWakeEnv()
-  try {
-    await env.seedBot('bot_1')
-    const first = await env.registerActivity()
-    const asked = await env.transition.ask({
-      activityId: first.activityId,
-      expectedRev: 1,
-      question: 'Ship it?',
-      options: ['yes', 'no'],
-    })
-    const askEventId = asked.blocker?.askEventId as string
-    const answered = await env.transition.answerBlocker({
-      requestId: 'wake-answer-1',
-      activityId: first.activityId,
-      expectedRev: 2,
-      askEventId,
-      answer: { kind: 'choice', value: 'yes' },
-    })
-    assert.equal(answered.blocker, null)
-    assert.equal(env.outbox().length, 0)
-
-    await env.wake.tick()
-    const rows = env.outbox()
-    assert.equal(rows.length, 2)
-    assert.ok(rows.every(row => row.state === 'sent'))
-    const clearedEvent = events(env).find(event => event.kind === 'activity/blocker-cleared' && event.activityId === first.activityId)
-    assert.ok(clearedEvent)
-    assert.equal(clearedEvent.mail, 'sent')
-    assert.equal(clearedEvent.mailAttempts, 1)
-    assert.equal(events(env).find(event => event.eventId === askEventId)?.mail, 'sent')
-    const askRow = outboxByKey(rows, `activity:${first.activityId}:event:${askEventId}`)
-    const answerRow = outboxByKey(rows, `activity:${first.activityId}:event:${clearedEvent.eventId}`)
-    assert.equal(askRow?.kind, 'wake')
-    assert.equal(askRow?.digestItem.kind, 'activity/blocker-set')
-    assert.equal(answerRow?.kind, 'question-answered')
-    assert.equal(answerRow?.digestItem.kind, 'activity/blocker-cleared')
-    // Same round merges into one digest message.
-    assert.equal(env.delivered.length, 1)
-    const text = messageText(env.delivered[0]?.message)
-    assert.ok(text.includes(`activity:${first.activityId}:event:${askEventId}`))
-    assert.ok(text.includes(`activity:${first.activityId}:event:${clearedEvent.eventId}`))
-    assert.equal(text.includes('Ship it?'), true)
-    assert.equal(text.includes('yes'), true)
-
-    // Transition clearing a blocker also writes mail:'owed' and enqueues a wake.
-    const second = await env.registerActivity()
-    await env.transition.transition({
-      activityId: second.activityId,
-      expectedRev: 1,
-      blocker: { kind: 'human', question: 'Proceed?' },
-    })
-    await env.transition.transition({
-      activityId: second.activityId,
-      expectedRev: 2,
-      blocker: null,
-    })
-    const clearEvent = events(env).find(event =>
-      event.activityId === second.activityId
-      && event.kind === 'activity/blocker-cleared',
-    )
-    assert.equal(clearEvent?.mail, 'owed')
-    await env.wake.tick()
-    const clearRow = outboxByKey(env.outbox(), `activity:${second.activityId}:event:${clearEvent?.eventId}`)
-    assert.ok(clearRow)
-    assert.equal(clearRow?.state, 'sent')
-    assert.equal(clearRow?.kind, 'question-answered')
-
-    // activity_wait is a self-suspend marker without wake mail; no outbox row is created.
-    await env.seedBot('bot_2')
-    const waited = await env.registerActivity({}, 'bot_2')
-    await env.transition.wait({
-      activityId: waited.activityId,
-      expectedRev: 1,
-      reason: 'CI running',
-      wakeRef: 'ci:1',
-    })
-    const waitEvent = events(env).find(event => event.activityId === waited.activityId && event.kind === 'activity/blocker-set')
-    assert.equal(waitEvent?.mail, 'none')
-    await env.wake.tick()
-    assert.equal(outboxByKey(env.outbox(), `activity:${waited.activityId}:event:${waitEvent?.eventId}`), undefined)
-
-    // External settlement writes mail:'owed' and wakes the Bot; the Bot's own settle stays silent.
-    const externalSettled = await env.registerActivity()
-    await env.transition.settle(
-      { activityId: externalSettled.activityId, expectedRev: 1, outcome: 'canceled' },
-      { kind: 'external', id: 'worker' },
-    )
-    const externalSettleEvent = events(env)
-      .find(event => event.activityId === externalSettled.activityId && event.kind === 'activity/settled')
-    assert.equal(externalSettleEvent?.mail, 'owed')
-    await env.wake.tick()
-    const settleRow = outboxByKey(env.outbox(), `activity:${externalSettled.activityId}:event:${externalSettleEvent?.eventId}`)
-    assert.ok(settleRow)
-    assert.equal(settleRow?.state, 'sent')
-    assert.equal(settleRow?.digestItem.kind, 'activity/settled')
-    const selfSettled = await env.registerActivity()
-    await env.transition.settle({ activityId: selfSettled.activityId, expectedRev: 1, outcome: 'canceled' })
-    const selfSettleEvent = events(env)
-      .find(event => event.activityId === selfSettled.activityId && event.kind === 'activity/settled')
-    assert.equal(selfSettleEvent?.mail, 'none')
-    await env.wake.tick()
-    assert.equal(outboxByKey(env.outbox(), `activity:${selfSettled.activityId}:event:${selfSettleEvent?.eventId}`), undefined)
-  } finally {
-    await env.dispose()
-  }
-})
-
 test('retryable failure backs off with jitter, retries from owed, and succeeds; exhausted attempts dead-letter', async () => {
   const env = await createWakeEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
     env.flushOk = false
-    const key = `activity:${activity.activityId}:event:evt_retry`
+    const key = 'issue:ISS-1:event:evt_retry'
     await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: key,
       digestItem: { kind: 'activity/note', fact: 'retry fact', requiredAction: 'act' },
     })
@@ -322,8 +202,6 @@ test('retryable failure backs off with jitter, retries from owed, and succeeds; 
     assert.equal(row?.nextAttemptAt, env.clock.value + 2000)
     assert.equal(env.delivered.length, 1) // followup is attempted before flush rejects; retry is at-least-once
     assert.equal(env.flushCalls.length, 1)
-    assert.equal(events(env).some(event => event.kind === 'activity/wake-sent'), false)
-    assert.equal(events(env).some(event => event.kind === 'activity/wake-dead'), false)
     assert.equal(env.domain.table('delivery_slots').get('bot_1')?.leaseUntil, 0)
     // Not due yet: no claim.
     env.clock.value += 1999
@@ -354,13 +232,12 @@ test('retryable failure backs off with jitter, retries from owed, and succeeds; 
   const deadEnv = await createWakeEnv({ wake: { maxAttempts: 2 } })
   try {
     await deadEnv.seedBot('bot_1')
-    const activity = await deadEnv.registerActivity()
     const changed = collectChanged(deadEnv)
     deadEnv.flushOk = false
-    const key = `activity:${activity.activityId}:event:evt_dead`
+    const key = 'issue:ISS-1:event:evt_dead'
     await deadEnv.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: key,
       digestItem: { fact: 'dead fact', requiredAction: 'act' },
     })
@@ -372,12 +249,9 @@ test('retryable failure backs off with jitter, retries from owed, and succeeds; 
     assert.equal(row?.state, 'dead')
     assert.equal(row?.attempts, 2)
     assert.equal(row?.lastError, 'flush-rejected')
-    const deadEvent = events(deadEnv).find(event => event.kind === 'activity/wake-dead')
-    assert.equal(deadEvent?.mail, 'none')
-    assert.equal(deadEvent?.mailAttempts, 2)
     assert.equal(deadEnv.metrics.get('wake_attempts'), 2)
     assert.equal(deadEnv.metrics.get('wake_dead', { reason: 'flush-rejected' }), 1)
-    assert.ok(changed.some(payload => payload.scope === 'activity' && payload.botId === 'bot_1'))
+    assert.ok(changed.some(payload => payload.scope === 'bot' && payload.botId === 'bot_1'))
     const deliveredBefore = deadEnv.delivered.length
     deadEnv.clock.value += 1_000_000
     await deadEnv.wake.tick()
@@ -393,11 +267,10 @@ test('permanent wake failures dead-letter immediately (archived session, missing
   const env = await createWakeEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
     env.archivedSessionIds.add('session-home-bot_1')
     await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: 'k-archived',
       digestItem: { fact: 'archived session' },
     })
@@ -408,8 +281,6 @@ test('permanent wake failures dead-letter immediately (archived session, missing
     assert.equal(row?.lastError, 'session-archived')
     assert.equal(env.flushCalls.length, 0)
     assert.equal(env.delivered.length, 0)
-    const deadEvent = events(env).find(event => event.kind === 'activity/wake-dead')
-    assert.equal(deadEvent?.summary, `wake dead outbox ${row?.outboxId} code=session-archived attempts=1`)
   } finally {
     await env.dispose()
   }
@@ -421,10 +292,9 @@ test('permanent wake failures dead-letter immediately (archived session, missing
     const bot = missingEnv.domain.table('bots').get('bot_1') as unknown as Record<string, unknown>
     await missingEnv.domain.table('bots').put('bot_1', { ...bot, homeSessionId: undefined } as never)
     missingEnv.agents.delete('session-home-bot_1')
-    const activity = await missingEnv.registerActivity()
     await missingEnv.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: 'k-missing',
       digestItem: { fact: 'missing home session' },
     })
@@ -442,11 +312,10 @@ test('permanent wake failures dead-letter immediately (archived session, missing
   const subagentEnv = await createWakeEnv()
   try {
     await subagentEnv.seedBot('bot_1')
-    const activity = await subagentEnv.registerActivity()
     subagentEnv.addAgent('session-home-bot_1', { origin: 'subagent' })
     await subagentEnv.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: 'k-subagent',
       digestItem: { fact: 'subagent target' },
     })
@@ -456,7 +325,6 @@ test('permanent wake failures dead-letter immediately (archived session, missing
     assert.equal(subagentEnv.delivered.length, 0)
 
     // The installed controller's session/agent-busy subagent ownership error is also permanent.
-    const second = await subagentEnv.registerActivity()
     subagentEnv.resolveOverrides.set('session-home-bot_1', {
       error: {
         code: 'session/agent-busy',
@@ -465,7 +333,7 @@ test('permanent wake failures dead-letter immediately (archived session, missing
     })
     await subagentEnv.wake.enqueue({
       botId: 'bot_1',
-      activityId: second.activityId,
+      issueId: 'ISS-2',
       idempotencyKey: 'k-subagent-error',
       digestItem: { fact: 'subagent error target' },
     })
@@ -481,13 +349,12 @@ test('permanent wake failures dead-letter immediately (archived session, missing
   const busyEnv = await createWakeEnv()
   try {
     await busyEnv.seedBot('bot_1')
-    const activity = await busyEnv.registerActivity()
     busyEnv.resolveOverrides.set('session-home-bot_1', {
       error: { code: 'session/agent-busy', details: { reason: 'generic busy' } },
     })
     await busyEnv.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: 'k-busy',
       digestItem: { fact: 'busy' },
     })
@@ -509,7 +376,6 @@ test('optional service degradation repairs a missing Home session and never thro
     const bot = env.domain.table('bots').get('bot_1') as unknown as Record<string, unknown>
     await env.domain.table('bots').put('bot_1', { ...bot, homeSessionId: undefined } as never)
     env.agents.delete('session-home-bot_1')
-    const activity = await env.registerActivity()
     env.ensureHomeSession = async (botId: string) => {
       const current = env.domain.table('bots').get(botId) as unknown as Record<string, unknown>
       await env.domain.table('bots').put(botId, { ...current, homeSessionId: 'session-repaired' } as never)
@@ -518,7 +384,7 @@ test('optional service degradation repairs a missing Home session and never thro
     }
     await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: 'k-repair',
       digestItem: { fact: 'repair' },
     })
@@ -533,10 +399,9 @@ test('optional service degradation repairs a missing Home session and never thro
   try {
     await degraded.seedBot('bot_1')
     degraded.agents.delete('session-home-bot_1')
-    const activity = await degraded.registerActivity()
     await degraded.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: 'k-degraded',
       digestItem: { fact: 'degraded' },
     })
@@ -554,11 +419,10 @@ test('delivery_slots single-flight lease blocks delivery until expiry and recove
   const env = await createWakeEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
-    const key = `activity:${activity.activityId}:event:evt_slot`
+    const key = 'issue:ISS-1:event:evt_slot'
     await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: key,
       digestItem: { fact: 'slot fact' },
     })
@@ -580,11 +444,10 @@ test('delivery_slots single-flight lease blocks delivery until expiry and recove
     assert.equal(env.delivered.length, 1)
 
     // In-flight lease still live: untouched. Expired: recovered and redelivered at-least-once.
-    const second = await env.registerActivity()
-    const secondKey = `activity:${second.activityId}:event:evt_inflight`
+    const secondKey = 'issue:ISS-2:event:evt_inflight'
     await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: second.activityId,
+      issueId: 'ISS-2',
       idempotencyKey: secondKey,
       digestItem: { fact: 'inflight fact' },
     })
@@ -617,19 +480,17 @@ test('retryOutbox replays sent/dead rows with the same id and idempotencyKey, an
   const env = await createWakeEnv({ wake: { maxAttempts: 1 } })
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
     env.flushOk = false
-    const key = `activity:${activity.activityId}:event:evt_replay`
+    const key = 'issue:ISS-1:event:evt_replay'
     const enqueued = await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: key,
       digestItem: { fact: 'replay fact', requiredAction: 'act' },
     })
     await env.wake.tick()
     const dead = env.outbox()[0]
     assert.equal(dead?.state, 'dead')
-    const eventCountBefore = events(env).length
 
     // Non-owner is refused before storage writes.
     const invocation = {
@@ -643,8 +504,7 @@ test('retryOutbox replays sent/dead rows with the same id and idempotencyKey, an
       now: () => env.clock.value,
       config: env.config,
       optionalServices: OPTIONAL_ABSENT,
-      activity: env.activity,
-      transition: env.transition,
+      store: env.store,
       mutationQueue: env.queue,
       wake: env.wake,
     })
@@ -658,8 +518,7 @@ test('retryOutbox replays sent/dead rows with the same id and idempotencyKey, an
       now: () => env.clock.value,
       config: env.config,
       optionalServices: OPTIONAL_ABSENT,
-      activity: env.activity,
-      transition: env.transition,
+      store: env.store,
       mutationQueue: env.queue,
       wake: env.wake,
     })
@@ -669,7 +528,6 @@ test('retryOutbox replays sent/dead rows with the same id and idempotencyKey, an
     assert.equal(replayed.state, 'owed')
     assert.equal(replayed.attempts, 0)
     assert.equal(replayed.replayCount, 1)
-    assert.equal(events(env).length, eventCountBefore)
     assert.equal(env.outbox().length, 1)
     env.flushOk = true
     await env.wake.tick()
@@ -680,7 +538,6 @@ test('retryOutbox replays sent/dead rows with the same id and idempotencyKey, an
     assert.equal(env.delivered.length, 2)
     assert.ok(messageText(env.delivered[0]?.message).includes(key))
     assert.ok(messageText(env.delivered[1]?.message).includes(key))
-    assert.equal(events(env).find(event => event.kind === 'activity/wake-owed')?.mail, 'sent')
 
     // Sent rows are also replayable; replaying an owed row is refused.
     const replayedSent = await env.wake.retryOutbox(enqueued.outbox.outboxId)
@@ -716,13 +573,12 @@ test('paused Bots defer wakes, archived Bots and archive hook dead-letter or can
   const env = await createWakeEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
     const bot = env.domain.table('bots').get('bot_1') as unknown as Record<string, unknown>
     await env.domain.table('bots').put('bot_1', { ...bot, paused: true } as never)
-    const key = `activity:${activity.activityId}:event:evt_paused`
+    const key = 'issue:ISS-1:event:evt_paused'
     await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: key,
       digestItem: { fact: 'paused fact' },
     })
@@ -734,10 +590,9 @@ test('paused Bots defer wakes, archived Bots and archive hook dead-letter or can
     await env.wake.tick()
     assert.equal(outboxByKey(env.outbox(), key)?.state, 'sent')
 
-    const second = await env.registerActivity()
     await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: second.activityId,
+      issueId: 'ISS-2',
       idempotencyKey: 'k-archive-hook',
       digestItem: { fact: 'hook cancel' },
     })
@@ -746,15 +601,13 @@ test('paused Bots defer wakes, archived Bots and archive hook dead-letter or can
     const deadRow = outboxByKey(env.outbox(), 'k-archive-hook')
     assert.equal(deadRow?.state, 'dead')
     assert.equal(deadRow?.lastError, 'bot-archived')
-    assert.equal(events(env).filter(event => event.kind === 'activity/wake-dead').length, 1)
 
     // Archived bot at tick time dead-letters owed rows before claim.
     await env.seedBot('bot_2')
     await env.domain.table('bots').put('bot_2', { ...(env.domain.table('bots').get('bot_2') as unknown as Record<string, unknown>), archivedAt: 123 } as never)
-    const third = await env.registerActivity({}, 'bot_2')
     await env.wake.enqueue({
       botId: 'bot_2',
-      activityId: third.activityId,
+      issueId: 'ISS-3',
       idempotencyKey: 'k-archived-bot',
       digestItem: { fact: 'archived bot' },
     })
@@ -776,14 +629,14 @@ test('scheduleDeferredReminder uses ctx.schedule instead of mail_outbox and degr
     const result = await env.wake.scheduleDeferredReminder({
       botId: 'bot_1',
       at,
-      prompt: 'check the snoozed Activity',
+      prompt: 'check the snoozed issue',
       title: 'snooze wake',
     })
     assert.deepEqual(result, { scheduled: true, scheduleId: 'schedule_1' })
     assert.equal(env.scheduleCalls.length, 1)
     assert.deepEqual(env.scheduleCalls[0], {
       title: 'snooze wake',
-      prompt: 'check the snoozed Activity',
+      prompt: 'check the snoozed issue',
       timing: { kind: 'at', at: new Date(at).toISOString() },
       target: { kind: 'session', sessionId: 'session-home-bot_1' },
     })

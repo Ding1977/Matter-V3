@@ -1,0 +1,386 @@
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+ RUN  v3.2.7 /Users/dylan/orca/workspaces/matter-v3/undine
+
+stderr | packages/client/ui-matter/tests/project-overview.interactive.spec.tsx > ProjectOverviewEditor > mounts the editable editor for a callout-bearing overview
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/body-editor.spec.tsx > IssueBodyEditor > requests the editor payload when the host locale is English
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/property-menu.interactive.spec.tsx > detail property management > picks a property icon from DSH system icons and Lucide, remembers recent icons and removes the override
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/document-create.interactive.spec.tsx > full-page document create > opens a full-page create view instead of a dialog and keeps the list mounted hidden
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/project-v3.interactive.spec.tsx > Project v3 page tabs, saved views, trash and evidence > switches from overview to project work-item views with a forced project filter
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/project-detail.interactive.spec.tsx > project list and detail rail > opens a project into the detail page, shows health as a page block, and omits the retired progress block
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/central-page.interactive.spec.tsx > MatterCentralPage > opens the selected issue as a full page in the main panel and returns to the same list
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/project-views.interactive.spec.tsx > project workspace views reuse the shared list framework > uses ListTemplate, the shared board and ListToolbar's display popover to switch list, board and timeline
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/project-overview.interactive.spec.tsx (6 tests) 1442ms
+   ✓ ProjectOverviewEditor > reloads the latest content instead of retrying a stale contentRev on conflict  1119ms
+ ✓ packages/client/ui-matter/tests/project-v3.interactive.spec.tsx (5 tests) 1033ms
+   ✓ Project v3 page tabs, saved views, trash and evidence > switches from overview to project work-item views with a forced project filter  487ms
+ ✓ packages/client/ui-matter/tests/central-page.interactive.spec.tsx (9 tests) 1307ms
+   ✓ MatterCentralPage > opens the selected issue as a full page in the main panel and returns to the same list  484ms
+ ✓ packages/client/ui-matter/tests/body-editor.spec.tsx (12 tests) 2013ms
+   ✓ IssueBodyEditor > autosave lifecycle > chains edits made during an in-flight save after unmount without notifying the old owner  964ms
+stderr | packages/client/ui-matter/tests/workspace.interactive.spec.tsx > IssueDetailView > renders the detail blocks assembled inside the page container
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/property-menu.interactive.spec.tsx (15 tests) 2393ms
+   ✓ detail property management > picks a property icon from DSH system icons and Lucide, remembers recent icons and removes the override  371ms
+   ✓ detail property management > hides a property from the visibility cascade, persists it per view and restores it  315ms
+   ✓ detail property management > creates checkbox, url, person and relation custom properties and edits their values  441ms
+ ✓ packages/client/ui-matter/tests/workspace.interactive.spec.tsx (24 tests) 2104ms
+   ✓ IssueDetailView > renders the detail blocks assembled inside the page container  332ms
+ ✓ packages/client/ui-matter/tests/project-views.interactive.spec.tsx (11 tests) 2349ms
+   ✓ project workspace views reuse the shared list framework > uses ListTemplate, the shared board and ListToolbar's display popover to switch list, board and timeline  627ms
+   ✓ project workspace views reuse the shared list framework > filters from the shared filter popover and search field, persists the active view, and clears back to all projects  351ms
+stderr | packages/client/ui-matter/tests/property-editor.spec.tsx > editable issue properties > changes status through setStatus with the current base revision
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/documents.interactive.spec.tsx (17 tests) 983ms
+stderr | packages/client/ui-matter/tests/label-system.interactive.spec.tsx > detail property pickers > colors the selected type capsule like its menu option and saves area/label toggles immediately
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/project-detail.interactive.spec.tsx (14 tests) 3401ms
+   ✓ project list and detail rail > opens a project into the detail page, shows health as a page block, and omits the retired progress block  582ms
+   ✓ project list and detail rail > edits header identity controls and project settings under the current revision  344ms
+   ✓ project list and detail rail > edits the title inline and properties through shared capsule pickers under baseRev, refreshing the list  412ms
+   ✓ project list and detail rail > creates, edits, reorders and deletes milestones inside the project rail with derived progress  321ms
+   ✓ project list and detail rail > publishes update snapshots, derives project health from latest, edits without rewriting snapshot, and falls back on delete  375ms
+stderr | packages/client/ui-matter/tests/block-body-editor.spec.tsx > BlockBodyEditor > renders a tone-less callout as info and does not emit a change without edits
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/label-system.interactive.spec.tsx (7 tests) 754ms
+   ✓ detail property pickers > colors the selected type capsule like its menu option and saves area/label toggles immediately  501ms
+ ✓ packages/client/ui-matter/tests/property-editor.spec.tsx (8 tests) 1330ms
+   ✓ editable issue properties > changes status through setStatus with the current base revision  494ms
+stderr | packages/client/ui-matter/tests/detail-display.spec.tsx > IssueDetailView display controller > shows session-linked review and timeline blocks and opens the review resource
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/issue-references-block.interactive.spec.tsx > IssueReferencesBlock in the detail page > is offered only when the source serves issue references and sits at the end of the page
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/detail-display.spec.tsx (7 tests) 975ms
+ ✓ packages/client/ui-matter/tests/timeline-view.interactive.spec.tsx (22 tests) 843ms
+ ✓ packages/client/ui-matter/tests/block-body-editor.spec.tsx (19 tests) 998ms
+   ✓ BlockBodyEditor > renders a tone-less callout as info and does not emit a change without edits  312ms
+ ✓ packages/client/ui-matter/tests/issue-references-block.interactive.spec.tsx (7 tests) 713ms
+   ✓ IssueReferencesBlock in the detail page > is offered only when the source serves issue references and sits at the end of the page  371ms
+stderr | packages/client/ui-matter/tests/issue-title.spec.tsx > issue detail title > shows only the title in the header: no issue id and no status dot
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/knowledge.interactive.spec.tsx (7 tests) 663ms
+ ✓ packages/client/ui-matter/tests/issue-timeline.interactive.spec.tsx (7 tests) 789ms
+   ✓ work-item timeline and display settings > mounts the timeline shape in the issue workspace and persists its display options  392ms
+ ✓ packages/client/ui-agent-channel/tests/approval-expiry.spec.tsx (4 tests) 641ms
+   ✓ runtime approval local expiry and busy ownership > disables both decisions once the local TTL lapses and never submits a late click  388ms
+ ✓ packages/client/ui-matter/tests/issue-title.spec.tsx (4 tests) 625ms
+   ✓ issue detail title > shows only the title in the header: no issue id and no status dot  333ms
+ ✓ packages/client/ui-matter/tests/members.interactive.spec.tsx (5 tests) 497ms
+stderr | packages/client/ui-matter/tests/issue-delete.interactive.spec.tsx > issue deletion > deletes the open issue from the detail more-actions menu and returns to the list
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/sessions-block.interactive.spec.tsx > IssueSessionsBlock in the detail page > lists worker-reported sessions with provider, worker, handoff and timestamp
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/issue-delete.interactive.spec.tsx (2 tests) 680ms
+   ✓ issue deletion > deletes the open issue from the detail more-actions menu and returns to the list  501ms
+ ✓ packages/client/ui-matter/tests/sessions-block.interactive.spec.tsx (3 tests) 581ms
+   ✓ IssueSessionsBlock in the detail page > lists worker-reported sessions with provider, worker, handoff and timestamp  391ms
+ ✓ packages/client/ui-matter/tests/popover-select-menu.interactive.spec.tsx (8 tests) 555ms
+ ✓ packages/client/ui-matter/tests/members-detail.spec.tsx (8 tests) 468ms
+ ✓ packages/client/ui-agent-channel/tests/channel-switch.spec.tsx (4 tests) 452ms
+ ✓ packages/client/ui-matter/tests/members-settings.spec.tsx (7 tests) 446ms
+ ✓ packages/client/ui-matter/tests/properties-display.spec.tsx (5 tests) 422ms
+   ✓ property display mode in document detail > defaults to standard and switches document properties to compact through the display panel  313ms
+ ✓ packages/client/ui-matter/tests/panel-switch.spec.tsx (11 tests) 308ms
+ ✓ packages/client/ui-matter/tests/members-agent-onboarding.spec.tsx (3 tests) 342ms
+ ✓ packages/client/ui-agent-channel/tests/webhook-panel.spec.tsx (2 tests) 264ms
+ ✓ packages/client/ui-matter/tests/members-directory.spec.tsx (7 tests) 331ms
+ ✓ packages/client/ui-matter/tests/members-bots.spec.tsx (5 tests) 293ms
+ ✓ packages/client/ui-matter/tests/teams.interactive.spec.tsx (12 tests) 300ms
+ ✓ packages/client/ui-matter/tests/references-lists.interactive.spec.tsx (15 tests) 299ms
+ ✓ packages/client/ui-agent-channel/tests/webhook-management.spec.tsx (12 tests) 245ms
+ ✓ packages/client/ui-agent-channel/tests/channel-policy-editor.spec.tsx (4 tests) 300ms
+ ✓ packages/client/ui-agent-channel/tests/channel-composer.spec.tsx (2 tests) 202ms
+ ✓ packages/client/ui-matter/tests/issue-links-references.interactive.spec.tsx (12 tests) 239ms
+ ✓ packages/client/ui-agent-channel/tests/runtime-approval.spec.tsx (1 test) 180ms
+ ✓ packages/client/ui-agent-channel/tests/session-panel.spec.tsx (5 tests) 158ms
+ ✓ packages/client/ui-matter/tests/members-directory-profile.spec.tsx (4 tests) 180ms
+ ✓ packages/client/ui-matter/tests/activity-clamped-text.spec.tsx (12 tests) 103ms
+ ✓ packages/client/ui-matter/tests/issue-links.interactive.spec.tsx (9 tests) 165ms
+ ✓ packages/client/ui-matter/tests/activity-view.spec.tsx (15 tests) 161ms
+ ✓ packages/client/ui-agent-channel/tests/usage-ledger.spec.tsx (5 tests) 92ms
+ ✓ packages/client/ui-matter/tests/activity-cards.spec.tsx (14 tests) 142ms
+ ✓ packages/client/ui-matter/tests/projected-body.spec.tsx (11 tests) 58ms
+ ✓ packages/client/ui-matter/tests/activity-comment-box.spec.tsx (5 tests) 112ms
+ ✓ packages/client/ui-agent-channel/tests/locale.spec.tsx (3 tests) 53ms
+ ✓ packages/client/ui-agent-channel/tests/dispatcher-health.spec.tsx (2 tests) 65ms
+ ✓ packages/client/ui-matter/tests/activity-composer.spec.tsx (8 tests) 66ms
+ ✓ packages/client/ui-matter/tests/projected-body-focus.interactive.spec.tsx (4 tests) 64ms
+ ✓ packages/client/ui-agent-channel/tests/apply.spec.ts (9 tests) 39ms
+ ✓ packages/client/ui-matter/tests/references-body.interactive.spec.tsx (11 tests) 73ms
+ ✓ packages/client/ui-matter/tests/detail-template.spec.tsx (5 tests) 42ms
+ ✓ packages/client/ui-matter/tests/activity-cards.interactive.spec.tsx (3 tests) 66ms
+ ✓ packages/client/ui-matter/tests/detail-width-setting.spec.tsx (3 tests) 17ms
+(node:9315) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/client/ui-matter/tests/slash-command.spec.tsx (8 tests) 39ms
+ ✓ packages/client/ui-agent-channel/tests/channel-auth.spec.ts (10 tests) 20ms
+(node:9323) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9324) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9321) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9326) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/client/ui-matter/tests/document-create.interactive.spec.tsx (9 tests) 10464ms
+   ✓ full-page document create > opens a full-page create view instead of a dialog and keeps the list mounted hidden  397ms
+   ✓ full-page document create > returns without creating when the title and body are empty  1018ms
+   ✓ full-page document create > creates once on immediate return and shows the document in the refreshed list  968ms
+   ✓ document create content and routing > does not create after typing and deleting the title  1019ms
+   ✓ document create content and routing > creates from body content alone with the untitled fallback title  1015ms
+   ✓ document create autosave, deep link and failure > replaces ?doc=new with the created id, does not duplicate, and reopens detail after refresh  2024ms
+   ✓ document create autosave, deep link and failure > shows a visible save error, keeps the draft, retries with the same requestId and creates one document  979ms
+   ✓ document create autosave, deep link and failure > removes the subdocument entry and ignores legacy ?parent deep links  1005ms
+   ✓ document create follow-up autosave > keeps saving title and body through updateDocument and updateDocumentContent after first create  2037ms
+(node:9360) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/identity/auth-host/tests/routes.spec.ts (9 tests) 954ms
+(node:9835) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/api/matter-server/tests/repo-docs.spec.ts (5 tests) 806ms
+   ✓ matter-server repository docs loop > runs the first tick at startup, writes repo rows without md, and is idempotent on the next tick  388ms
+(node:10065) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/agent/agent-channel-worker/tests/daemon.spec.ts (13 tests) 1143ms
+   ✓ bounds an in-flight permission RPC by permissionTimeoutMs and cancels it on task abort  809ms
+(node:10068) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/agent/agent-channel-worker/tests/worker.spec.ts (24 tests) 842ms
+ ✓ packages/agent/agent-channel-worker/tests/runtime-approval-roundtrip.spec.ts (7 tests) 1551ms
+   ✓ closes a pending Host approval fail-closed when the DSH child exits before any human decision  335ms
+ ✓ packages/api/matter-server/tests/server.spec.ts (12 tests) 1480ms
+   ✓ standalone Matter server > streams SSE frames to an authenticated bearer client  1033ms
+ ✓ packages/storage/storage-sqlite/tests/db.spec.ts (35 tests) 552ms
+ ✓ packages/api/realtime-controller/tests/realtime.spec.ts (11 tests) 724ms
+   ✓ RealtimeRemoteService.follow > keeps participant-based channel filtering on the local service path  519ms
+ ✓ packages/agent/mcp/tests/mcp.spec.ts (23 tests) 883ms
+ ✓ packages/agent/agent-channel-worker/tests/opencode-acp.spec.ts (2 tests) 384ms
+(node:10081) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10076) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10083) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10086) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10091) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/agent/agent-channel-worker/tests/dsh-acp.spec.ts (5 tests) 2379ms
+   ✓ escalates SIGTERM to SIGKILL and waits for an unresponsive ACP child to exit  1657ms
+ ✓ packages/api/matter-server/tests/identity.spec.ts (7 tests) 376ms
+ ✓ packages/identity/auth-host/tests/auth-host.spec.ts (9 tests) 361ms
+ ✓ packages/api/realtime-controller/tests/sse.spec.ts (8 tests) 445ms
+(node:10093) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/client/ui-matter/tests/source.spec.ts (24 tests) 602ms
+   ✓ remote cache invalidation > applies a reset, reconnects from the cursor, and aborts the stream on dispose  530ms
+(node:10096) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/api/references-controller/tests/service.spec.ts (24 tests) 470ms
+(node:10101) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10097) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10095) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/agent/agent-channel/tests/webhook.spec.ts (29 tests) 684ms
+(node:10103) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/storage/storage-sqlite/tests/db-main-reconcile.spec.ts (23 tests) 457ms
+(node:10105) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/interaction/events/tests/events.spec.ts (22 tests) 269ms
+stderr | packages/identity/auth-host/tests/oidc-provider.spec.ts
+oidc-provider WARNING: a quick start development-only in-memory adapter is used, you MUST change it in order to not lose all stateful provider data upon restart and to be able to share these between processes
+oidc-provider WARNING: quick start development-only signing keys are used, you are expected to provide your own in the configuration "jwks" property
+oidc-provider WARNING: a quick start development-only feature devInteractions is enabled, you are expected to disable these interactions and provide your own
+
+stdout | packages/identity/auth-host/tests/oidc-provider.spec.ts > real OIDC authorization-code + PKCE authentication against oidc-provider > links a verified external subject only from an authenticated CSRF-protected Matter session and rejects state tampering/account confusion
+oidc-provider NOTICE: default ttl.Interaction function called, you SHOULD change it in order to define the expiration for Interaction artifacts.
+
+stdout | packages/identity/auth-host/tests/oidc-provider.spec.ts > real OIDC authorization-code + PKCE authentication against oidc-provider > links a verified external subject only from an authenticated CSRF-protected Matter session and rejects state tampering/account confusion
+oidc-provider NOTICE: default ttl.Session function called, you SHOULD change it in order to define the expiration for Session artifacts.
+
+stdout | packages/identity/auth-host/tests/oidc-provider.spec.ts > real OIDC authorization-code + PKCE authentication against oidc-provider > links a verified external subject only from an authenticated CSRF-protected Matter session and rejects state tampering/account confusion
+oidc-provider NOTICE: default ttl.Grant function called, you SHOULD change it in order to define the expiration for Grant artifacts.
+
+stdout | packages/identity/auth-host/tests/oidc-provider.spec.ts > real OIDC authorization-code + PKCE authentication against oidc-provider > links a verified external subject only from an authenticated CSRF-protected Matter session and rejects state tampering/account confusion
+oidc-provider NOTICE: default ttl.AccessToken function called, you SHOULD change it in order to define the expiration for AccessToken artifacts.
+
+stdout | packages/identity/auth-host/tests/oidc-provider.spec.ts > real OIDC authorization-code + PKCE authentication against oidc-provider > links a verified external subject only from an authenticated CSRF-protected Matter session and rejects state tampering/account confusion
+oidc-provider NOTICE: default ttl.IdToken function called, you SHOULD change it in order to define the expiration for IdToken artifacts.
+
+ ✓ packages/api/references-controller/tests/acceptance.spec.ts (11 tests) 406ms
+(node:10109) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10107) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/api/issue-controller/tests/service.spec.ts (13 tests) 249ms
+ ✓ packages/agent/agent-channel/tests/channel.spec.ts (26 tests) 534ms
+ ✓ packages/pm/project/tests/project.spec.ts (11 tests) 215ms
+ ✓ packages/identity/auth-host/tests/oidc-provider.spec.ts (3 tests) 413ms
+(node:10111) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/pm/project/tests/project-v2.spec.ts (9 tests) 166ms
+(node:10113) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/agent/agent-channel-worker/tests/opencode-cli.spec.ts (4 tests) 3565ms
+   ✓ uses the dedicated session, pinned model/agent and worker cwd without auto approval  316ms
+   ✓ escalates SIGTERM to SIGKILL and waits for an unresponsive OpenCode child to exit  3011ms
+ ✓ packages/pm/issue/tests/issue.spec.ts (13 tests) 247ms
+(node:10114) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10116) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10120) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10118) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/pm/issue/tests/references.spec.ts (11 tests) 229ms
+(node:10125) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/api/issue-controller/tests/remote.spec.ts (12 tests) 240ms
+(node:10123) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/api/matter-server/tests/teams.spec.ts (3 tests) 251ms
+(node:10127) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/api/matter-server/tests/comments.spec.ts (3 tests) 188ms
+(node:10128) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/api/document-controller/tests/visibility.spec.ts (8 tests) 179ms
+ ✓ packages/api/document-controller/tests/service.spec.ts (12 tests) 302ms
+ ✓ packages/agent/agent-channel-worker/tests/remote-client.spec.ts (6 tests) 341ms
+(node:10131) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/agent/mcp/tests/reverse.spec.ts (2 tests) 208ms
+(node:10134) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/pm/project/tests/milestones.spec.ts (7 tests) 143ms
+(node:10136) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10132) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/agent/agent-channel/tests/approval.spec.ts (6 tests) 185ms
+(node:10137) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/storage/storage-sqlite/tests/db-v14-upgrade.spec.ts (5 tests) 130ms
+(node:10143) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/agent/agent-channel/tests/governance.spec.ts (4 tests) 98ms
+ ✓ packages/api/references-controller/tests/remote.spec.ts (8 tests) 113ms
+(node:10145) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/api/agent-channel-controller/tests/remote.spec.ts (4 tests) 102ms
+(node:10148) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10151) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/storage/storage-sqlite/tests/db-upgrade-v31.spec.ts (3 tests) 67ms
+ ✓ packages/storage/blocks/tests/parse-md.spec.ts (70 tests) 48ms
+(node:10153) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/pm/issue/tests/properties.spec.ts (4 tests) 67ms
+ ✓ packages/api/matter-server/tests/remote-mode.spec.ts (1 test) 132ms
+ ✓ packages/agent/mcp/tests/mcp-http.spec.ts (3 tests) 118ms
+ ✓ packages/client/ui-matter/tests/editor-bridge.spec.ts (8 tests) 86ms
+ ✓ packages/pm/project/tests/updates.spec.ts (3 tests) 68ms
+(node:10155) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10157) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10159) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10161) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/pm/issue/tests/watch.spec.ts (4 tests) 79ms
+(node:10166) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/identity/auth-host/tests/oidc.spec.ts (8 tests) 57ms
+ ✓ packages/storage/blocks/tests/render-html.spec.ts (11 tests) 13ms
+ ✓ packages/agent/tool-project/tests/project-tool.spec.ts (2 tests) 45ms
+ ✓ packages/api/document-controller/tests/remote.spec.ts (3 tests) 88ms
+ ✓ packages/api/issue-controller/tests/host.spec.ts (1 test) 35ms
+ ✓ packages/api/issue-controller/tests/principal.spec.ts (2 tests) 45ms
+ ✓ packages/client/ui-matter/tests/no-official-client-imports.spec.ts (1 test) 13ms
+ ✓ packages/pm/issue/tests/labels.spec.ts (2 tests) 31ms
+ ✓ packages/api/references-controller/tests/projection.spec.ts (18 tests) 12ms
+(node:10175) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/client/ui-agent-channel/tests/channel-stream.spec.ts (9 tests) 25ms
+(node:10176) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10174) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10179) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/api/realtime-controller/tests/visibility.spec.ts (1 test) 19ms
+(node:10178) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ packages/client/ui-matter/tests/project-views.spec.ts (11 tests) 11ms
+ ✓ packages/client/ui-matter/tests/timeline-model.spec.ts (19 tests) 20ms
+ ✓ packages/client/ui-matter/tests/doc-views.spec.ts (8 tests) 12ms
+ ✓ packages/api/document-controller/tests/principal.spec.ts (1 test) 28ms
+ ✓ packages/pm/issue/tests/milestone.spec.ts (1 test) 25ms
+ ✓ packages/api/issue-controller/tests/list-filters.spec.ts (1 test) 47ms
+ ✓ packages/agent/agent-channel-worker/tests/scheduler.spec.ts (1 test) 24ms
+ ✓ packages/client/ui-matter/tests/annotation-session.spec.ts (9 tests) 5ms
+ ✓ packages/client/ui-matter/tests/members-view-model.spec.ts (7 tests) 11ms
+ ✓ packages/client/ui-matter/tests/domain.spec.ts (24 tests) 8ms
+ ✓ packages/identity/auth-host/tests/policy.spec.ts (9 tests) 15ms
+ ✓ packages/storage/blocks/tests/markdown-references.spec.ts (5 tests) 7ms
+ ✓ packages/identity/authorize/tests/decision.spec.ts (14 tests) 3ms
+ ✓ packages/storage/blocks/tests/spec.spec.ts (11 tests) 20ms
+ ✓ packages/identity/authorize/tests/matrix.spec.ts (34 tests) 4ms
+ ✓ packages/storage/blocks/tests/references.spec.ts (8 tests) 4ms
+ ✓ packages/client/ui-agent-channel/tests/ui-conformance.spec.ts (3 tests) 5ms
+ ✓ packages/client/ui-matter/tests/detail-layout.spec.ts (10 tests) 5ms
+ ✓ packages/client/ui-matter/tests/views.spec.ts (8 tests) 5ms
+ ✓ packages/client/ui-matter/tests/list-template.spec.tsx (7 tests) 8ms
+ ✓ packages/storage/storage/tests/contract.spec.ts (5 tests) 3ms
+ ✓ packages/client/ui-matter/tests/issue-detail-template.spec.tsx (8 tests) 13ms
+ ✓ packages/identity/authorize/tests/cache.spec.ts (8 tests) 2ms
+ ✓ packages/client/ui-matter/tests/teams-domain.spec.ts (9 tests) 3ms
+ ✓ packages/storage/blocks/tests/ops.spec.ts (15 tests) 3ms
+ ✓ packages/client/ui-matter/tests/locale.spec.ts (1 test) 4ms
+ ✓ packages/client/ui-matter/tests/project-date.spec.ts (3 tests) 1ms
+ ✓ packages/storage/blocks/tests/export-md.spec.ts (8 tests) 2ms
+ ✓ packages/api/references-controller/tests/reader.spec.ts (1 test) 2ms
+ ✓ packages/agent/agent-channel-worker/tests/credentials.spec.ts (3 tests) 2ms
+ ✓ packages/client/ui-matter/tests/apply.spec.ts (9 tests) 6ms
+ ✓ packages/agent/mcp/tests/http.spec.ts (14 tests) 7323ms
+   ✓ Matter authenticated HTTP surfaces > pushes participant-only channel events to two readers and resumes a dropped reader from its last event seq  4807ms
+   ✓ Matter authenticated HTTP surfaces > revalidates the SSE token on every tick and closes the stream after revocation  556ms
+   ✓ Matter authenticated HTTP surfaces > closes an SSE stream authenticated by a browser session after logout  584ms
+   ✓ Matter authenticated HTTP surfaces > closes an existing SSE stream when the account is disabled  545ms
+
+ Test Files  152 passed (152)
+      Tests  1390 passed (1390)
+   Start at  03:58:42
+   Duration  20.08s (transform 5.14s, setup 0ms, collect 51.29s, tests 77.48s, environment 19.05s, prepare 5.98s)

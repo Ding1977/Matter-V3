@@ -298,6 +298,58 @@ describe("standalone Matter server", () => {
     await expect(Promise.resolve().then(() => issueToken({ dbFile: seeded.dbFile, workspaceId: "WS-1", login: "owner@example.com" }))).rejects.toThrow(/running/)
   })
 
+  it("accepts bot timeline writes over HTTP, returns issue/not-found and denies viewers with remote-access/denied", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    const issue = await call(server, seeded.memberToken, "matterIssues/create", {
+      request: { requestId: "i1", title: "Bot timeline", issueType: "task" },
+    })
+    const issueId = issue.body.value.id as string
+    const step = {
+      sourceKind: "dsh-todo", sourceId: "sess-1:1:0", content: "实现", status: "active",
+      sessionId: "sess-1", seq: 3, index: 0, at: 1_000,
+    }
+    const written = await call(server, seeded.memberToken, "matterIssues/appendBotTimeline", {
+      request: {
+        requestId: "bt-1", issueId, sourceKind: "dsh-todo", sourceId: "sess-1:1:0",
+        event: "bots/step", actorId: "dsh:sess-1", payload: step,
+      },
+    })
+    expect(written.body).toMatchObject({ ok: true, value: { duplicate: false, item: { eventType: "bots/step" } } })
+    const replay = await call(server, seeded.memberToken, "matterIssues/appendBotTimeline", {
+      request: {
+        requestId: "bt-2", issueId, sourceKind: "dsh-todo", sourceId: "sess-1:1:0",
+        event: "bots/step", actorId: "dsh:sess-1", payload: step,
+      },
+    })
+    expect(replay.body).toMatchObject({ ok: true, value: { duplicate: true } })
+    const activity = await call(server, seeded.viewerToken, "matterIssues/getActivity", {
+      request: { issueId, limit: 10 },
+    })
+    expect(activity.body.value.items.map((item: { eventType: string }) => item.eventType)).toEqual(["bots/step", "issue/created"])
+    const missing = await call(server, seeded.memberToken, "matterIssues/appendBotTimeline", {
+      request: {
+        requestId: "bt-3", issueId: "ISS-404", sourceKind: "dsh-todo", sourceId: "sess-1:1:0",
+        event: "bots/step", payload: step,
+      },
+    })
+    expect(missing.body).toMatchObject({ ok: false, error: { code: "issue/not-found" } })
+    const denied = await call(server, seeded.viewerToken, "matterIssues/appendBotTimeline", {
+      request: {
+        requestId: "bt-4", issueId, sourceKind: "dsh-todo", sourceId: "sess-1:1:0",
+        event: "bots/step", payload: step,
+      },
+    })
+    expect(denied.body).toMatchObject({ ok: false, error: { code: "remote-access/denied", details: { action: "issue.write" } } })
+    const forbiddenKey = await call(server, seeded.memberToken, "matterIssues/appendBotTimeline", {
+      request: {
+        requestId: "bt-5", issueId, sourceKind: "dsh-todo", sourceId: "sess-1:1:1",
+        event: "bots/step", payload: { ...step, transcript: "raw" },
+      },
+    })
+    expect(forbiddenKey.body).toMatchObject({ ok: false, error: { code: "issue/invalid" } })
+  })
+
   it("mirrors every controller Remote endpoint except the SSE stream", async () => {
     const root = join(import.meta.dirname, "..", "..", "..", "..")
     const declared: string[] = []

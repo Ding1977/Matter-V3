@@ -1,0 +1,131 @@
+{
+  "url": "http://127.0.0.1:52109/?token=<redacted>",
+  "startedAt": "2026-12-27T16:32:11.793Z",
+  "screenshots": [
+    "01-iss-board-wide-dark-zh.png",
+    "02-iss-card-step-progress.png",
+    "03-iss-detail-timeline-blocks.png",
+    "04-prj-board.png",
+    "05-light.png",
+    "06-narrow-390-board.png",
+    "07-en.png"
+  ],
+  "boardFacts": {
+    "page": "issues",
+    "slotErrors": 0,
+    "groups": [
+      "todo",
+      "done"
+    ],
+    "cards": [
+      {
+        "id": "ISS-2",
+        "text": "R3 空态工单 c9472b29 ISS-2"
+      },
+      {
+        "id": "ISS-1",
+        "text": "R3 闭环验证工单 c9472b29 ISS-1 高"
+      }
+    ],
+    "hasBoardLayout": true,
+    "boardClasses": [
+      "SlzsPj_board",
+      "SlzsPj_boardCol",
+      "SlzsPj_boardHead",
+      "SlzsPj_boardCount"
+    ],
+    "hasCustomBotsBoard": false,
+    "selfBuiltBotsPanel": false,
+    "textSample": "工单 查看和推进工作区里的工单 全部工单 2 待办 1 R3 空态工单 c9472b29 ISS-2 已完成 1 R3 闭环验证工单 c9472b29 ISS-1 高"
+  },
+  "issueBoardReused": true,
+  "detailFacts": {
+    "detail": "ISS-1",
+    "blocks": [
+      "properties",
+      "body",
+      "sessions",
+      "activity",
+      "references",
+      "dsh-bots/workers"
+    ],
+    "activityEvents": [
+      "issue/status",
+      "link/created",
+      "bots/report",
+      "bots/step",
+      "bots/step",
+      "issue/assigned",
+      "issue/created"
+    ],
+    "activityText": "活动 R R3 Bot 更新了状态 刚刚 状态 待办 → 已完成 R R3 Owner 关联了文档 刚刚 DOC-2 · deliverable R R3 Bot 刚刚 R3 loop comment c9472b29: worker steps and report projected to the Timeline. Agent 提交了执行报告 刚刚 报告 成功 R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42 Agent 更新了执行步骤 刚刚 步骤 进行中 进度 1/2 Implement the fix Agent 更新了执行步骤 刚刚 步骤 已完成 进度 1/2 Read the issue and plan R R3 Bot 更新了指派 刚刚 负责人 USR-2 R R3 Owner 创建了此工单 刚刚 状态 · 待办 Enter 发送，Shift+Enter 换行 发送",
+    "stepCards": [
+      "Agent 更新了执行步骤 刚刚 步骤 进行中 进度 1/2 Implement the fix",
+      "Agent 更新了执行步骤 刚刚 步骤 已完成 进度 1/2 Read the issue and plan"
+    ],
+    "reportCards": [
+      "Agent 提交了执行报告 刚刚 报告 成功 R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42"
+    ],
+    "workersBlock": "ready",
+    "workersRuns": [
+      "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2"
+    ],
+    "workersText": "R3 Probe Bot c9472b29成功第 1 次尝试现在 R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42 打开会话"
+  },
+  "issueDetailBlocks": true,
+  "timelineEventsShown": true,
+  "issueCardShowsStep": true,
+  "workersBlockReady": true,
+  "emptyWorkersState": {
+    "detail": "ISS-2",
+    "workersState": "empty",
+    "role": "status",
+    "text": "暂无 Worker 运行",
+    "activityEvents": [
+      "issue/created"
+    ]
+  },
+  "emptyStateOk": true,
+  "projectFacts": {
+    "page": "projects",
+    "hasProjectBoard": true,
+    "hasProjectList": false,
+    "text": "项目 查看与创建项目 全部项目 1 新建项目 进行中 1 R3 闭环验证项目 c9472b29 R3C9 进行中 50% · 1/2 已完成",
+    "projectIds": [
+      "PRJ-1"
+    ]
+  },
+  "projectBoardShown": true,
+  "lightFacts": {
+    "bodyBg": "rgb(255, 255, 255)",
+    "bodyColor": "rgb(15, 17, 21)",
+    "slotErrors": 0,
+    "page": "issues"
+  },
+  "lightTheme": true,
+  "narrowFacts": {
+    "page": "issues",
+    "detail": "ISS-1",
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "noHorizontalOverflow": true,
+    "mainText": "工单 ISS-1 R3 闭环验证工单 c9472b29 R3 闭环验证工单 c9472b29 默认视图 显示 属性 状态 已完成 优先级 高 类型 任务 负责人 U USR-2 开始 — 截止 — GitHub — 项目 PRJ-1 里程碑 — 标签 — 领域 — 处理会话 暂无处理会话 活动 R R3 Bot 更新了状态 刚刚 状态 待办 → 已完成 R R3 Owner 关联了文档 刚刚 DOC-2 · deliverable R R3 Bot 刚刚 R3 loop comment c9472b29: worker steps and report projected to the Tim",
+    "boardVisible": true,
+    "workersBlock": "ready"
+  },
+  "narrowNoOverflow": true,
+  "enFacts": {
+    "hasWorkItems": true,
+    "hasUpdatedStep": true,
+    "hasSubmittedReport": true,
+    "hasWorkerRuns": true,
+    "cjkInChrome": false,
+    "slotErrors": 0,
+    "textSample": "New Session ⌥ ⌘ N Plugins Automation tasks Bots Work items Projects Groups Documents Members Teams More Workspaces Ungrouped More Work items ISS-1 R3 闭环验证工单 c9472b29 R3 闭环验证工单 c9472b29 Default view Display Properties Status Done Priority High Type Task Assignees U USR-2 Start — Due — GitHub — Project PRJ-1 Milestone — Labels — Areas — Sessions No worker sessions yet Activity R R3 Bot changed the status just now Status To do → Done R R3 Owner linked a document just now DOC-2 · deliverable R R3 Bo"
+  },
+  "englishCopy": true,
+  "consoleErrors": [],
+  "slotErrors": 0,
+  "ok": true,
+  "finishedAt": "2026-12-27T16:32:53.704Z"
+}

@@ -1,0 +1,85 @@
+Matter Bots S7c — DSH 0.4.0-alpha.1 隔离实测记录（2026-12-26）
+
+环境与安全
+- 安装版 DSH 0.4.0-alpha.1：/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh。
+- 隔离：全新临时 DSH_HOME + 临时 HOME（Config.botsRoot 落临时 HOME）+ 临时 Chrome profile + 自定义 s7c profile（--from-default-profile web 模板；bundles=@deepseek-ai/dsh-base、@deepseek-ai/dsh-web-app、@matter/dsh-bots，profile node_modules/@matter/dsh-bots 符号链接到本 worktree 插件）。
+- s7c profile 的 cordis.patch.yml 仅把 dsh-bots 的 wake.pollMs / scheduler.pollMs 拉长到 3600000，避免隔离验收期间自动唤醒或触发真实模型回合；未配置真实 Matter/Orca 凭据，未调用真实模型/付费服务。
+- 临时 workspace 存储（storages/workspace.json）播种两个隔离项目目录 demo-proj / demo-other，并保留 DSH 自动创建的空白会话；所有创建 Bot、打开设置、搜索、导航均经真实已认证 Web 页面与真实 Typert Remote / Host 服务执行，磁盘落盘 Bots 记录位于临时 DSH_HOME 的 dsh_bots storage domain。
+- 浏览器：系统 Chrome（headless）+ 全局 playwright-core；独立 context：dark/light colorScheme、1440x900 与 390x844。结束后停止临时 DSH server 并删除临时 DSH_HOME/HOME/profile/Chrome/脚本/截图源目录；未改用户 ~/.dsh/profiles 或主 worktree。
+
+一、暗色宽屏 1440x900 与功能实测（真实已认证页面，zh）
+DARK root 1 wide true slotErrors 0
+DARK projects [{"id":"ws-demo-proj-0001","current":"page","text":"demo-proj3分钟1 个对话"},{"id":"ws-demo-other-0001","current":null,"text":"demo-other10分钟暂无对话"}]
+DARK conversations [{"id":"session-0e5549fe-736e-43fe-8634-3e70ab091192","current":"page","text":"新对话3分钟demo-proj"}]
+DARK rail ["dsh-bots","dsh-bots-groups","plugins","schedules"]
+DARK backDisabled true forwardDisabled true
+DARK legacyHidden "" (hidden attribute present) settingsSlot 更多
+SEARCH groups ["projects","conversations"]
+SEARCH text 3 个结果 | 项目 | demo-proj | /private/.../demo-proj | demo-other | /private/.../demo-other | 对话 | 新对话 | 3分钟 | demo-proj · 3分钟 | 历史消息搜索暂不可用：gateway/internal | ↑↓ 选择 · Enter 打开 · Esc 关闭
+SEARCH history status error
+SEARCH after pick query "" panelCount 0 selectedProject ws-demo-proj-0001
+SEARCH keyboard focus session:session-0e5549fe-736e-43fe-8634-3e70ab091192
+SEARCH conversation opened query "" currentConversation 1
+ACCOUNT menu D | 本地用户 | 所有者模式 | 设置 | ⌥ | ⌘ | ,
+SETTINGS dialog count 1 hasGeneral true
+SETTINGS closed dialogs 0
+HISTORY before rail backDisabled true
+HISTORY panel open backDisabled false forwardDisabled true boardPanel 1
+HISTORY after back backDisabled true forwardDisabled false conversationCurrent 1
+HISTORY after forward forwardDisabled true
+HISTORY after Alt+Left forwardDisabled false
+WORKSPACE browser hidden null (expanded) text 工作区 | demo-proj | 新会话 | demo-other
+WORKSPACE browser hidden again "" (collapsed)
+MORE menu 浏览更多插件 | 创建你的插件
+STREAM botsBeforeA 0 botsOnB ["小助手"] botsOnA ["小助手"] (page A updated without reload/focus after page B real createBot)
+STREAM search groups ["bots"]
+DARK slotErrors A/B 0 0
+DARK console/page errors {"errorsA":[],"errorsB":[]}
+- 统一搜索历史消息失败说明：隔离 web 模板的 session-query-sqlite 配置 openAt: never，官方 sessions.search 返回 gateway/internal；搜索面板按设计降级为本地四组结果可用 + 非阻塞灰字提示「历史消息搜索暂不可用：gateway/internal」。
+- 几何实测（暗/亮一致）：root 280px（rail 56px + main 224px），搜索框 179x30 radius 8px，项目/对话行宽 214px 高 42px radius 8px，账户按钮 28x62（圆+头像），[data-slot-error]=0。
+
+二、亮色宽屏 1440x900
+LIGHT bg {"root":"rgb(255, 255, 255)","main":"rgba(0, 0, 0, 0)","fg":"rgb(15, 17, 21)"}
+LIGHT projects 2 conversations 2 bots ["小助手"]
+LIGHT slotErrors 0 errors []
+几何同暗色（token 切换，无字面颜色）。
+
+三、窄屏 390x844（drawer）
+NARROW drawer before rootCount 1 opener 1
+NARROW drawer open true role dialog scrollWidth 390 innerWidth 390
+NARROW search box {"x":58,"y":76,"width":179,"height":278} drawer scrollWidth 390
+NARROW account menu box {"x":51,"y":728,"width":220,"height":95}
+NARROW after Esc root 1 openerFocus true slotErrors 0 errors []
+- 390 宽无横向溢出；统一搜索结果与账户菜单均在 viewport 内；drawer 初始焦点/Tab 焦点陷阱/Esc 关闭与焦点恢复由既有 shell 逻辑 + 单测保持。
+
+四、官方壳回退（重启同一隔离 profile，DSH_BOTS_SIDEBAR_SHELL=official）
+OFFICIAL botsRoot 0 slotErrors 0
+OFFICIAL has board entry true has groups entry true sidebar text 新会话 | ... | 插件 | 自动化任务 | Bots 看板 | 群聊 | 更多 | 工作区 | demo-proj | 新会话 | demo-other | ...
+OFFICIAL matter slots [{plugin:@matter/dsh-bots}, {plugin:@matter/dsh-bots}, {plugin:@matter/dsh-bots}]
+OFFICIAL boardBtn count 2 -> board panel 1
+OFFICIAL groupsBtn count 2 -> groups panel 1
+OFFICIAL slotErrors after 0 errors []
+- 官方壳下新三组（项目/对话/账户区等）不挂载（沿用 S7a 回退语义），Bots 看板/群聊入口与 keyed main 面板仍可用且无 slot error。
+
+五、服务端日志与告警
+- 默认新壳 server 日志仅：dsh web: http://127.0.0.1:<port>/?token=<redacted> 与 DSH 内置 llm-deepseek-api-key 模型列表探测行；无 dsh-bots warning/error。
+- 官方回退 server 日志仅同样两行；无 dsh-bots warning/error。
+- 所有页面 console error=0、console warning=0、pageerror=0、[data-slot-error]=0。
+
+六、证据截图（plugins/dsh-bots/audit-evidence-2026-12-26-s7c/）
+- 01-wide-dark-home.png：暗色宽侧栏首页（项目 2 行、对话 新对话选中、rail 核心入口顺序、底部账户）
+- 02-search-results-dark.png：统一搜索结果（项目/对话分组、总数、历史搜索暂不可用提示）
+- 03-search-conversation-dark.png：搜索「新对话」结果与键盘焦点
+- 04-account-menu-dark.png：底部账户菜单（本地用户/所有者模式/设置快捷键）
+- 05-settings-dialog-dark.png：账户菜单「设置」打开官方设置面板（真实 role=dialog）
+- 06-bots-board-panel-dark.png：rail 切换 Bots 看板面板（前进/后退状态）
+- 07-workspace-browser-expanded-dark.png：项目加号展开完整官方工作区浏览器（官方能力保留）
+- 08-more-menu-dark.png：更多菜单（官方 sidebar.panellist.actions 内容）
+- 09-stream-bot-pageA-dark.png：双页跨包流：B 页创建 Bot 后 A 页实时出现小助手
+- 10-search-bot-dark.png：统一搜索 Bot 结果
+- 11-wide-light.png：亮色宽侧栏（背景 rgb(255,255,255)）
+- 12-search-light.png：亮色统一搜索面板
+- 13-narrow-drawer-dark.png：390x844 窄屏 drawer 打开（无横向溢出）
+- 14-narrow-search-dark.png：窄屏统一搜索结果
+- 15-narrow-account-dark.png：窄屏账户菜单
+- 16-official-fallback-dark.png：DSH_BOTS_SIDEBAR_SHELL=official 官方壳回退（Bots 看板/群聊入口在官方侧栏）

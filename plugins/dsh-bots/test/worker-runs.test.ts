@@ -4,11 +4,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { ActivitySidecarRecord, ActivityUsageRecord } from '../src/host/activity.ts'
 import type { SchedulerJobRecord } from '../src/host/scheduler.ts'
 import { BotAdminService } from '../src/host/remote.ts'
 import { DshBotsUsageCollector, type DshBotsUsageState, type UsageProjectionHandle } from '../src/host/usage.ts'
 import { WorkerFailure } from '../src/host/worker-types.ts'
+import { provide } from './support.ts'
 import { createWorkerEnv, waitUntil } from './worker-support.ts'
 
 function git(cwd: string, args: readonly string[]): string {
@@ -35,41 +35,48 @@ function jobs(env: Awaited<ReturnType<typeof createWorkerEnv>>): readonly Schedu
   return [...env.domain.table('scheduler_jobs').entries()].map(([, row]) => row as unknown as SchedulerJobRecord)
 }
 
-test('startRun validates request bounds, Bot/Activity ownership, and adapter availability', async () => {
+/** Bind a Bot to one Matter issue through `bot_links` (the R3 ownership record). */
+async function bindIssue(env: Awaited<ReturnType<typeof createWorkerEnv>>, botId: string, issueId: string): Promise<void> {
+  await env.domain.table('bot_links').put(`bl_${botId}_${issueId}`, {
+    linkId: `bl_${botId}_${issueId}`, botId, issueId, kind: 'issue', value: issueId, createdAt: env.clock.value,
+  } as never)
+}
+
+test('startRun validates request bounds, Bot/issue ownership, and adapter availability', async () => {
   const env = await createWorkerEnv()
   try {
     await env.seedBot('bot_1')
     await env.seedBot('bot_2')
-    const activity = await env.registerActivity({}, 'bot_1')
-    const other = await env.registerActivity({}, 'bot_2')
+    await bindIssue(env, 'bot_1', 'ISS-1')
+    await bindIssue(env, 'bot_2', 'ISS-2')
 
     await assert.rejects(env.workers.startRun({
-      botId: 'bot_1', activityId: activity.activityId, goal: '',
+      botId: 'bot_1', issueId: 'ISS-1', goal: '',
     }), (error: unknown) => {
       assert.equal((error as { code?: unknown }).code, 'bots/invalid')
       return true
     })
     await assert.rejects(env.workers.startRun({
-      botId: 'bot_1', activityId: activity.activityId, goal: 'x'.repeat(3000),
+      botId: 'bot_1', issueId: 'ISS-1', goal: 'x'.repeat(3000),
     }), (error: unknown) => {
       assert.equal((error as { code?: unknown }).code, 'bots/invalid')
       assert.equal((error as { details?: { reason?: string } }).details?.reason, 'too-large')
       return true
     })
     await assert.rejects(env.workers.startRun({
-      botId: 'bot_1', activityId: other.activityId, goal: 'Do it',
+      botId: 'bot_1', issueId: 'ISS-2', goal: 'Do it',
     }), (error: unknown) => {
       assert.equal((error as { code?: unknown }).code, 'bots/forbidden')
       return true
     })
     await assert.rejects(env.workers.startRun({
-      botId: 'bot_1', activityId: activity.activityId, goal: 'Do it', adapter: 'bogus' as never,
+      botId: 'bot_1', issueId: 'ISS-1', goal: 'Do it', adapter: 'bogus' as never,
     }), (error: unknown) => {
       assert.equal((error as { code?: unknown }).code, 'bots/invalid')
       return true
     })
     await assert.rejects(env.workers.startRun({
-      botId: 'bot_1', activityId: activity.activityId, goal: 'Do it', adapter: 'orca-orcad',
+      botId: 'bot_1', issueId: 'ISS-1', goal: 'Do it', adapter: 'orca-orcad',
     }), (error: unknown) => {
       assert.equal((error as { code?: unknown }).code, 'agent_unavailable')
       return true
@@ -77,7 +84,7 @@ test('startRun validates request bounds, Bot/Activity ownership, and adapter ava
     // Detect returning unavailable prevents creating a WorkerRun.
     env.fake.overrides.detect = () => ({ available: false, detail: 'preset-missing:matter-worker' })
     await assert.rejects(env.workers.startRun({
-      botId: 'bot_1', activityId: activity.activityId, goal: 'Do it',
+      botId: 'bot_1', issueId: 'ISS-1', goal: 'Do it',
     }), (error: unknown) => {
       assert.equal((error as { code?: unknown }).code, 'agent_unavailable')
       assert.equal((error as { details?: { adapter?: string } }).details?.adapter, 'dsh-session')
@@ -86,21 +93,21 @@ test('startRun validates request bounds, Bot/Activity ownership, and adapter ava
     assert.equal(env.runs().length, 0)
     delete env.fake.overrides.detect
 
-    // Missing activity id resolves the newest active Activity of the Bot.
+    // Missing issue id resolves the Bot's most recently bound Matter issue.
     env.clock.value += 5
-    const newer = await env.registerActivity({ title: 'Newest' }, 'bot_1')
-    const created = await env.workers.startRun({ botId: 'bot_1', goal: 'Default activity' })
-    assert.equal(created.activityId, newer.activityId)
+    await bindIssue(env, 'bot_1', 'ISS-newest')
+    const created = await env.workers.startRun({ botId: 'bot_1', goal: 'Default issue' })
+    assert.equal(created.issueId, 'ISS-newest')
     assert.equal(created.adapter, 'dsh-session')
     assert.equal(created.state, 'queued')
 
     // Archived Bot cannot create workers.
     await env.domain.table('bots').put('bot_arch', {
       id: 'bot_arch', hostId: 'local', name: 'Arch', folder: 'arch', homeDir: join(env.botsRoot, 'arch'),
-      agentPreset: 'matter', homeSessionState: 'ready', homeSessionId: 'session-home-bot_arch',
+      agentPreset: 'matter-bot', homeSessionState: 'ready', homeSessionId: 'session-home-bot_arch',
       whoCanAsk: [], paused: false, archivedAt: 1, createdAt: 1, updatedAt: 1, rev: 1,
     } as never)
-    await assert.rejects(env.workers.startRun({ botId: 'bot_arch', activityId: activity.activityId, goal: 'x' }), (error: unknown) => {
+    await assert.rejects(env.workers.startRun({ botId: 'bot_arch', issueId: 'ISS-1', goal: 'x' }), (error: unknown) => {
       assert.equal((error as { code?: unknown }).code, 'bots/not-found')
       return true
     })
@@ -109,12 +116,11 @@ test('startRun validates request bounds, Bot/Activity ownership, and adapter ava
   }
 })
 
-test('worker_start runs the fake adapter end-to-end and settles idempotently without changing the Activity main state', async () => {
+test('worker_start runs the fake adapter end-to-end and settles idempotently with outbox wake', async () => {
   const env = await createWorkerEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
-    const before = env.domain.table('activity_sidecar').get(activity.activityId) as unknown as ActivitySidecarRecord
+    await bindIssue(env, 'bot_1', 'ISS-1')
     env.fake.overrides.wait = () => ({
       state: 'succeeded',
       result: {
@@ -125,7 +131,7 @@ test('worker_start runs the fake adapter end-to-end and settles idempotently wit
     })
     const run = await env.workers.startRun({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       goal: 'Implement X',
       instructions: 'Run tests',
       acceptance: 'All green',
@@ -133,6 +139,7 @@ test('worker_start runs the fake adapter end-to-end and settles idempotently wit
       budgets: { maxTokens: 100_000 },
     })
     assert.equal(run.state, 'queued')
+    assert.equal(run.issueId, 'ISS-1')
     assert.equal(env.runs().length, 1)
     assert.equal(jobs(env).length, 1)
     assert.equal(jobs(env)[0]?.kind, 'worker_start')
@@ -158,18 +165,11 @@ test('worker_start runs the fake adapter end-to-end and settles idempotently wit
     assert.equal(env.fake.starts[0]?.ctx.worktree, join(env.botsRoot, 'bot_1'))
     assert.deepEqual(env.fake.starts[0]?.ctx.permissionSnapshot, { preset: 'workspace-write', sandbox: 'workspace-write', approval: 'ask' })
 
-    const after = env.domain.table('activity_sidecar').get(activity.activityId) as unknown as ActivitySidecarRecord
-    assert.equal(after.status, before.status)
-    assert.equal(after.rev, before.rev)
-    assert.equal(after.blocker, before.blocker)
-
-    const kinds = env.events().map(event => event.kind)
-    assert.equal(kinds.filter(kind => kind === 'worker/started').length, 1)
-    assert.equal(kinds.filter(kind => kind === 'worker/settled').length, 1)
-    assert.equal(kinds.filter(kind => kind === 'activity/wake-owed').length, 1)
     assert.equal(env.outbox().length, 1)
     const wakeRow = env.outbox()[0]
-    assert.equal(wakeRow?.idempotencyKey, `activity:${activity.activityId}:worker:${run.workerRunId}:settle`)
+    assert.equal(wakeRow?.idempotencyKey, `worker:${run.workerRunId}:settle`)
+    assert.equal(wakeRow?.issueId, 'ISS-1')
+    assert.equal(wakeRow?.workerRunId, run.workerRunId)
     assert.equal(wakeRow?.kind, 'worker-settled')
     assert.equal(wakeRow?.digestItem.kind, 'worker/settled')
     assert.match(wakeRow?.digestItem.fact ?? '', /Implemented X/)
@@ -188,20 +188,20 @@ test('worker_start runs the fake adapter end-to-end and settles idempotently wit
     const duplicate = await env.scheduler.submitJob({
       kind: 'worker_start',
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       workerRunId: run.workerRunId,
       idempotencyKey: 'dup-worker-start',
       payload: { workerRunId: run.workerRunId },
     })
     await env.scheduler.tick()
     await env.scheduler.whenIdle()
-    assert.equal(env.events().filter(event => event.kind === 'worker/settled').length, 1)
     assert.equal(env.outbox().length, 1)
     const again = await env.wake.enqueue({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
+      workerRunId: run.workerRunId,
       kind: 'worker-settled',
-      idempotencyKey: `activity:${activity.activityId}:worker:${run.workerRunId}:settle`,
+      idempotencyKey: `worker:${run.workerRunId}:settle`,
       digestItem: { kind: 'worker/settled', fact: 'dup' },
     })
     assert.equal(again.created, false)
@@ -209,21 +209,21 @@ test('worker_start runs the fake adapter end-to-end and settles idempotently wit
     assert.equal(duplicate.created, true)
     const stopped = await env.workers.stopRun('bot_1', run.workerRunId, 'late stop')
     assert.equal(stopped.state, 'succeeded')
-    assert.equal(env.events().filter(event => event.kind === 'worker/settled').length, 1)
+    assert.equal(env.outbox().length, 1)
   } finally {
     await env.dispose()
   }
 })
 
-test('startRun creates a managed worktree before adapter start and passes it as the worker cwd', async () => {
+test('startRun resolves a local worktree through the gap adapter when ctx.worktrees is absent', async () => {
   const repo = makeRepo()
   const env = await createWorkerEnv({ worktree: { enabled: true } })
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
+    await bindIssue(env, 'bot_1', 'ISS-1')
     const run = await env.workers.startRun({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       goal: 'Work in repo',
       repo: repo.repo,
     })
@@ -235,17 +235,85 @@ test('startRun creates a managed worktree before adapter start and passes it as 
     assert.ok(realCwd)
     assert.equal(realCwd?.startsWith(join(realpathSync(env.botsRoot), 'worktrees', 'repo', 'worker-')), true)
     assert.equal(env.fake.starts[0]?.ctx.worktree, realCwd)
+    assert.equal(env.fake.starts[0]?.ctx.worktreeStrategy, 'worktree-adapter')
+    assert.equal(settled?.worktreeAdapter, 'worktree-adapter')
     assert.equal(settled?.handle?.worktree, realCwd)
     assert.ok(settled?.worktreeId?.includes('::'))
-    const rows = [...env.domain.table('worktrees').entries()].map(([, row]) => row as Record<string, unknown>)
-    assert.equal(rows.length, 1)
-    assert.equal(rows[0]?.ownerBotId, 'bot_1')
-    assert.equal(rows[0]?.ownerActivityId, activity.activityId)
-    assert.equal(rows[0]?.workerRunId, run.workerRunId)
-    assert.equal(rows[0]?.state, 'active')
-    const links = await env.activity.listLinks(activity.activityId)
-    assert.ok(links.some(link => link.kind === 'file' && link.value === realCwd))
+    // #186: the legacy `worktrees` table declaration is gone — the gap adapter writes no rows.
+    assert.throws(() => env.domain.table('worktrees' as never), /declares no table/)
+    const listed = await env.worktree.list(repo.repo)
+    assert.equal(listed.some(item => !item.isMain && item.path === realpathSync(realCwd as string)), true)
     assert.equal(realpathSync(repo.repo).length > 0, true)
+  } finally {
+    await env.dispose()
+    repo.dispose()
+  }
+})
+
+test('startRun prefers native ctx.worktrees for local workers and falls back to the gap adapter when rejected', async () => {
+  const repo = makeRepo()
+  const env = await createWorkerEnv({ worktree: { enabled: true } })
+  try {
+    await env.seedBot('bot_1')
+    await bindIssue(env, 'bot_1', 'ISS-1')
+    // Native path: the adapter creates the worktree through ctx.worktrees.create on the worker agent.
+    const nativeCalls: Array<{ repo: string; branch?: string }> = []
+    let nativeReject = false
+    provide(env.ctx, 'worktrees', {
+      async create(agent: { id: string; session?: { readonly header?: { readonly cwd?: string } } }, request?: { name?: string; from?: string }) {
+        if (nativeReject) throw Object.assign(new Error('host unsupported'), { code: 'WORKTREE_HOST_UNSUPPORTED' })
+        nativeCalls.push({ repo: String(agent.session?.header?.cwd ?? ''), ...(request?.name === undefined ? {} : { branch: request.name }) })
+        return { path: '/tmp/native-worker-wt', branch: request?.name ?? 'dsh-wt', baseCommit: 'a'.repeat(40), repositoryRoot: repo.repo }
+      },
+    })
+    // FakeAdapter: for the native strategy it calls ctx.worktrees.create(agent, request)
+    // exactly like the real DshAdapter and reports the created path + adapter label.
+    let sessionSeq = 0
+    const strategies: Array<string | undefined> = []
+    env.fake.overrides.start = async (spec, ctx) => {
+      strategies.push(ctx.worktreeStrategy)
+      sessionSeq += 1
+      const sessionId = `fake-native-session-${sessionSeq}`
+      if (ctx.worktreeStrategy === 'dsh-worktrees') {
+        // 2nd run hits nativeReject -> throw before any create, mirroring the adapter classification.
+
+        const worktrees = env.ctx.get('worktrees') as { create(agent: unknown, request?: { name?: string; from?: string }): Promise<{ path: string }> }
+        const runId = ctx.workerRunId.replace(/^wr_/, '').slice(0, 8)
+        try {
+          const created = await worktrees.create({ id: sessionId, session: { header: { cwd: ctx.worktree } } }, { name: spec.worktree?.branch ?? `worker-${runId}`, ...(spec.worktree?.base === undefined ? {} : { from: spec.worktree.base }) })
+          return { externalId: sessionId, sessionId, worktree: created.path, worktreeAdapter: 'dsh-worktrees' }
+        } catch (error) {
+          // Mirror the real DshAdapter's classification of a native rejection.
+          throw Object.assign(new Error('native worktree rejected'), { code: 'worktree_native_rejected', retryable: false, worktreeErrorCode: (error as { code?: string }).code })
+        }
+      }
+      return { externalId: sessionId, sessionId, ...(ctx.worktree === undefined ? {} : { worktree: ctx.worktree }), ...(ctx.worktreeStrategy === 'worktree-adapter' ? { worktreeAdapter: 'worktree-adapter' as const } : {}) }
+    }
+    const run = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Native', repo: repo.repo })
+    await env.scheduler.tick()
+    await env.scheduler.whenIdle()
+    const settled = await env.workers.getRun(run.workerRunId)
+    assert.equal(settled?.state, 'succeeded')
+    assert.equal(settled?.worktree, '/tmp/native-worker-wt')
+    assert.equal(settled?.worktreeAdapter, 'dsh-worktrees')
+    // The adapter receives the repository as cwd and the dsh-worktrees strategy; it creates the worktree itself.
+    assert.deepEqual(strategies, ['dsh-worktrees'])
+    assert.equal(nativeCalls.length, 1)
+    assert.equal(realpathSync(nativeCalls[0]?.repo ?? ''), realpathSync(repo.repo))
+    assert.match(nativeCalls[0]?.branch ?? '', /^worker-/)
+
+    // Native rejection (WORKTREE_HOST_UNSUPPORTED) degrades once to the WorktreeManager gap adapter.
+    nativeReject = true
+    const fallbackRun = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Fallback', repo: repo.repo })
+    await env.scheduler.tick()
+    await env.scheduler.whenIdle()
+    const fallback = await env.workers.getRun(fallbackRun.workerRunId)
+    assert.equal(fallback?.state, 'succeeded')
+    assert.equal(fallback?.worktreeAdapter, 'worktree-adapter')
+    assert.equal(fallback?.worktree?.startsWith(join(realpathSync(env.botsRoot), 'worktrees', 'repo', 'worker-')), true)
+    assert.deepEqual(strategies, ['dsh-worktrees', 'dsh-worktrees', 'worktree-adapter'])
+    assert.ok(env.logs.some(line => line.includes('worktree-native-fallback') && line.includes('code=worktree_native_rejected')))
+    assert.throws(() => env.domain.table('worktrees' as never), /declares no table/)
   } finally {
     await env.dispose()
     repo.dispose()
@@ -256,7 +324,7 @@ test('retryable failures back off and retry via the scheduler, then dead-letter 
   const env = await createWorkerEnv({ scheduler: { maxAttempts: 2 } })
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
+    await bindIssue(env, 'bot_1', 'ISS-1')
     let calls = 0
     env.fake.overrides.wait = () => {
       calls += 1
@@ -265,7 +333,7 @@ test('retryable failures back off and retry via the scheduler, then dead-letter 
       }
       return { state: 'succeeded', result: { status: 'succeeded', summary: 'retry worked' } }
     }
-    const retryRun = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'Retry me' })
+    const retryRun = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Retry me' })
     await env.scheduler.tick()
     await env.scheduler.whenIdle()
     let live = await env.workers.getRun(retryRun.workerRunId)
@@ -276,7 +344,6 @@ test('retryable failures back off and retry via the scheduler, then dead-letter 
     assert.equal(jobAfterFirst?.state, 'queued')
     assert.equal(jobAfterFirst?.runAt, env.clock.value + 2000)
     assert.equal(env.outbox().length, 0)
-    assert.ok(env.events().some(event => event.kind === 'worker/failed' && event.mail === 'none'))
     env.clock.value += 1999
     await env.scheduler.tick()
     await env.scheduler.whenIdle()
@@ -288,7 +355,6 @@ test('retryable failures back off and retry via the scheduler, then dead-letter 
     assert.equal(live?.state, 'succeeded')
     assert.equal(live?.attempt, 2)
     assert.equal(live?.result?.summary, 'retry worked')
-    assert.equal(env.events().filter(event => event.kind === 'worker/started').length, 2)
     assert.equal(env.outbox().length, 1)
 
     // Exhausted retryable failure dead-letters with wake.
@@ -297,7 +363,7 @@ test('retryable failures back off and retry via the scheduler, then dead-letter 
       attempts += 1
       return { state: 'failed', error: { code: 'timeout', message: 'always timeout', retryable: true } }
     }
-    const deadRun = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'Always fail' })
+    const deadRun = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Always fail' })
     await env.scheduler.tick()
     await env.scheduler.whenIdle()
     env.clock.value += 2000
@@ -309,7 +375,6 @@ test('retryable failures back off and retry via the scheduler, then dead-letter 
     assert.equal(dead?.error?.code, 'timeout')
     assert.equal(attempts, 2)
     assert.equal(jobs(env).find(job => job.workerRunId === deadRun.workerRunId)?.state, 'dead')
-    assert.ok(env.events().some(event => event.kind === 'worker/dead' && event.activityId === activity.activityId))
     assert.ok(env.outbox().some(row => row.idempotencyKey.includes(deadRun.workerRunId)))
 
     // Nonretryable failure fails on the first attempt.
@@ -317,7 +382,7 @@ test('retryable failures back off and retry via the scheduler, then dead-letter 
       state: 'failed',
       error: { code: 'approval_rejected', message: 'approval denied', retryable: false },
     })
-    const failedRun = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'Approval fail' })
+    const failedRun = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Approval fail' })
     await env.scheduler.tick()
     await env.scheduler.whenIdle()
     const failed = await env.workers.getRun(failedRun.workerRunId)
@@ -326,7 +391,6 @@ test('retryable failures back off and retry via the scheduler, then dead-letter 
     assert.equal(failed?.error?.code, 'approval_rejected')
     assert.equal(jobs(env).find(job => job.workerRunId === failedRun.workerRunId)?.state, 'dead')
     assert.equal(jobs(env).find(job => job.workerRunId === failedRun.workerRunId)?.attempts, 1)
-    assert.ok(env.events().some(event => event.kind === 'worker/failed' && event.activityId === activity.activityId && String(event.summary).includes('code=approval_rejected')))
 
     // Replaying a terminal run preserves its id, resets attempts, and uses worker_retry.
     env.fake.overrides.wait = () => ({ state: 'succeeded', result: { status: 'succeeded', summary: 'replayed ok' } })
@@ -348,7 +412,7 @@ test('retryable failures back off and retry via the scheduler, then dead-letter 
     env.fake.overrides.start = () => {
       throw new WorkerFailure('agent_unavailable', 'worker preset broke', false)
     }
-    const startFail = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'Start fail' })
+    const startFail = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Start fail' })
     await env.scheduler.tick()
     await env.scheduler.whenIdle()
     const failedStart = await env.workers.getRun(startFail.workerRunId)
@@ -360,92 +424,33 @@ test('retryable failures back off and retry via the scheduler, then dead-letter 
   }
 })
 
-test('budget caps from the Activity sidecar and WorkerSpec budgets stop workers and dead-letter with wake', async () => {
+test('WorkerSpec token cap is enforced against the DSH usage projection when a worker session has usage', async () => {
   const env = await createWorkerEnv({ scheduler: { maxAttempts: 2 } })
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
-    const current = env.domain.table('activity_sidecar').get(activity.activityId) as unknown as ActivitySidecarRecord
-    await env.domain.table('activity_sidecar').put(activity.activityId, { ...current, budget: { maxTokens: 100 } } as never)
-    const before = env.domain.table('activity_sidecar').get(activity.activityId) as unknown as ActivitySidecarRecord
-    await env.activity.appendUsage({
-      activityId: activity.activityId,
-      botId: 'bot_1',
-      sessionId: 'session-home-bot_1',
-      at: env.clock.value,
-      input: 150,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      toolCalls: 0,
-    })
-
-    const budgetRun = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'Too expensive' })
-    await env.scheduler.tick()
-    await env.scheduler.whenIdle()
-    const dead = await env.workers.getRun(budgetRun.workerRunId)
-    assert.equal(dead?.state, 'dead')
-    assert.equal(dead?.error?.code, 'budget-exceeded')
-    assert.equal(env.fake.starts.length, 0, 'pre-run budget stops before adapter start')
-    assert.equal(jobs(env).find(job => job.workerRunId === budgetRun.workerRunId)?.state, 'dead')
-    assert.equal(jobs(env).find(job => job.workerRunId === budgetRun.workerRunId)?.lastError, 'budget-exceeded')
-    assert.equal(env.metrics.get('scheduler_jobs_dead', { reason: 'budget-exceeded' }), 1)
-    assert.ok(env.events().some(event => event.kind === 'activity/budget-exceeded'))
-    const wakeRow = env.outbox().find(row => row.idempotencyKey === `activity:${activity.activityId}:worker:${budgetRun.workerRunId}:settle`)
-    assert.equal(wakeRow?.digestItem.kind, 'activity/budget-exceeded')
-    const after = env.domain.table('activity_sidecar').get(activity.activityId) as unknown as ActivitySidecarRecord
-    assert.equal(after.status, before.status)
-    assert.equal(after.rev, before.rev)
-
-    // WorkerSpec budget is intersected even when the Activity has no budget.
-    const plainActivity = await env.registerActivity({ title: 'Plain' })
-    await env.activity.appendUsage({
-      activityId: plainActivity.activityId,
-      botId: 'bot_1',
-      at: env.clock.value,
-      input: 50,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      toolCalls: 0,
-    })
-    const specBudgetRun = await env.workers.startRun({
-      botId: 'bot_1',
-      activityId: plainActivity.activityId,
-      goal: 'Spec budget',
-      budgets: { maxTokens: 40 },
-    })
-    await env.scheduler.tick()
-    await env.scheduler.whenIdle()
-    const specDead = await env.workers.getRun(specBudgetRun.workerRunId)
-    assert.equal(specDead?.state, 'dead')
-    assert.equal(specDead?.error?.code, 'budget-exceeded')
-    assert.equal(jobs(env).find(job => job.workerRunId === specBudgetRun.workerRunId)?.state, 'dead')
-
-    // Post-run budget crossing: adapter reports success after adding usage over the cap.
-    const runActivity = await env.registerActivity({ title: 'Run budget' })
-    const runCurrent = env.domain.table('activity_sidecar').get(runActivity.activityId) as unknown as ActivitySidecarRecord
-    await env.domain.table('activity_sidecar').put(runActivity.activityId, { ...runCurrent, budget: { maxTokens: 100 } } as never)
-    env.fake.overrides.wait = async () => {
-      await env.activity.appendUsage({
-        activityId: runActivity.activityId,
-        botId: 'bot_1',
-        at: env.clock.value,
-        input: 200,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        toolCalls: 0,
-      })
-      return { state: 'succeeded', result: { status: 'succeeded', summary: 'should still be dead' } }
+    await bindIssue(env, 'bot_1', 'ISS-1')
+    const inside = {
+      turns: 1, toolCalls: 0, inputTokens: 150, outputTokens: 0, cacheRead: 0, cacheWrite: 0, lastAssistantText: 'over budget',
     }
-    const postRun = await env.workers.startRun({ botId: 'bot_1', activityId: runActivity.activityId, goal: 'Cross budget' })
+    env.fake.overrides.start = () => ({ externalId: 'sess-budget', sessionId: 'sess-budget' })
+    env.fake.overrides.wait = () => ({ state: 'succeeded', result: { status: 'succeeded', summary: 'over budget' } })
+    // The worker runner checks the usage projection cache keyed by worker session id.
+    const fakeUsage = { peek: (sessionId: string) => sessionId === 'sess-budget' ? ({ state: inside }) as never : undefined }
+    ;(env.workers as unknown as { deps: { usageProjection: unknown } }).deps.usageProjection = fakeUsage
+    const run = await env.workers.startRun({
+      botId: 'bot_1',
+      issueId: 'ISS-1',
+      goal: 'Too expensive',
+      budgets: { maxTokens: 100 },
+    })
     await env.scheduler.tick()
     await env.scheduler.whenIdle()
-    const postDead = await env.workers.getRun(postRun.workerRunId)
-    assert.equal(postDead?.state, 'dead')
-    assert.equal(postDead?.error?.code, 'budget-exceeded')
-    delete env.fake.overrides.wait
+    const settled = await env.workers.getRun(run.workerRunId)
+    assert.equal(settled?.state, 'dead')
+    assert.equal(settled?.error?.code, 'budget-exceeded')
+    const wakeRow = env.outbox().find(row => row.idempotencyKey === `worker:${run.workerRunId}:settle`)
+    assert.equal(wakeRow?.digestItem.kind, 'activity/budget-exceeded')
+    assert.equal(wakeRow?.workerRunId, run.workerRunId)
   } finally {
     await env.dispose()
   }
@@ -456,7 +461,7 @@ test('stopRun cancels active and queued workers; sendRun steers active sessions 
   try {
     await env.seedBot('bot_1')
     await env.seedBot('bot_2')
-    const activity = await env.registerActivity()
+    await bindIssue(env, 'bot_1', 'ISS-1')
     let resolveWait!: (status: { state: 'canceled' | 'succeeded'; result?: { status: 'succeeded'; summary: string } }) => void
     const deferredWait = new Promise<{ state: 'canceled' | 'succeeded'; result?: { status: 'succeeded'; summary: string } }>((resolve) => { resolveWait = resolve })
     env.fake.overrides.wait = () => deferredWait
@@ -465,7 +470,7 @@ test('stopRun cancels active and queued workers; sendRun steers active sessions 
       env.fake.stops[env.fake.stops.length - 1] = { handle, reason }
       resolveWait({ state: 'canceled' })
     }
-    const activeRun = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'Long task' })
+    const activeRun = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Long task' })
     await env.scheduler.tick()
     await waitUntil(() => env.fake.waitCalls.length === 1)
     assert.equal((await env.workers.getRun(activeRun.workerRunId))?.state, 'running')
@@ -496,7 +501,6 @@ test('stopRun cancels active and queued workers; sendRun steers active sessions 
     assert.equal(canceled?.state, 'canceled')
     assert.equal(canceled?.error?.code, 'canceled')
     assert.equal(jobs(env).find(job => job.workerRunId === activeRun.workerRunId)?.state, 'canceled')
-    assert.ok(env.events().some(event => event.kind === 'worker/failed' && event.activityId === activity.activityId))
     const outboxCount = env.outbox().length
     assert.ok(env.outbox().some(row => row.idempotencyKey.includes(activeRun.workerRunId)))
     await assert.rejects(env.workers.sendRun('bot_1', activeRun.workerRunId, 'too late'), (error: unknown) => {
@@ -506,7 +510,7 @@ test('stopRun cancels active and queued workers; sendRun steers active sessions 
 
     // Queued stop cancels directly without adapter stop.
     env.fake.overrides.wait = () => ({ state: 'succeeded', result: { status: 'succeeded', summary: 'late' } })
-    const queuedRun = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'Never started' })
+    const queuedRun = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Never started' })
     const stoppedQueued = await env.workers.stopRun('bot_1', queuedRun.workerRunId)
     assert.equal(stoppedQueued.state, 'canceled')
     assert.equal(jobs(env).find(job => job.workerRunId === queuedRun.workerRunId)?.state, 'canceled')
@@ -518,7 +522,7 @@ test('stopRun cancels active and queued workers; sendRun steers active sessions 
     const secondWait = new Promise<{ state: 'canceled' }>((resolve) => { resolveSecond = resolve })
     env.fake.overrides.wait = () => secondWait
     env.fake.overrides.stop = () => { resolveSecond({ state: 'canceled' }) }
-    const noSendRun = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'No send' })
+    const noSendRun = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'No send' })
     await env.scheduler.tick()
     await waitUntil(() => env.fake.waitCalls.length === 2)
     await assert.rejects(env.workers.sendRun('bot_1', noSendRun.workerRunId, 'hi'), (error: unknown) => {
@@ -537,20 +541,20 @@ test('reconcile attaches running workers by session id, settles terminal results
   const env = await createWorkerEnv({ scheduler: { maxAttempts: 2 } })
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
+    await bindIssue(env, 'bot_1', 'ISS-1')
 
     // Seed a crashed running run + stale running scheduler job.
     const now = env.clock.value
     const baseRun = {
-      workerRunId: 'wr_recover_ok', activityId: activity.activityId, botId: 'bot_1', hostId: 'local',
+      workerRunId: 'wr_recover_ok', issueId: 'ISS-1', botId: 'bot_1', hostId: 'local',
       adapter: 'dsh-session' as const, state: 'running' as const, attempt: 1, maxAttempts: 2,
-      spec: { activityId: activity.activityId, goal: 'Recover', adapter: 'dsh-session' as const },
+      spec: { issueId: 'ISS-1', goal: 'Recover', adapter: 'dsh-session' as const },
       handle: { externalId: 'session-rec', sessionId: 'session-rec', worktree: '/tmp/wt' },
       createdAt: now - 100, updatedAt: now - 10, rev: 4,
     }
     await env.domain.table('worker_runs').put('wr_recover_ok', baseRun as never)
     await env.domain.table('scheduler_jobs').put('job_recover_ok', {
-      jobId: 'job_recover_ok', kind: 'worker_start', botId: 'bot_1', activityId: activity.activityId,
+      jobId: 'job_recover_ok', kind: 'worker_start', botId: 'bot_1', issueId: 'ISS-1',
       workerRunId: 'wr_recover_ok', idempotencyKey: 'worker:wr_recover_ok:start', priority: 0,
       state: 'running', runAt: now - 100, attempts: 1, maxAttempts: 2,
       leaseOwner: 'dead_host', leaseUntil: now - 1, payload: '{"workerRunId":"wr_recover_ok"}',
@@ -563,8 +567,7 @@ test('reconcile attaches running workers by session id, settles terminal results
     assert.equal(recovered?.state, 'succeeded')
     assert.equal(recovered?.result?.summary, 'Recovered result')
     assert.equal(jobs(env).find(job => job.jobId === 'job_recover_ok')?.state, 'done')
-    assert.ok(env.events().some(event => event.kind === 'worker/settled' && String(event.summary).includes('Recovered result')))
-    assert.ok(env.outbox().some(row => row.idempotencyKey === `activity:${activity.activityId}:worker:wr_recover_ok:settle`))
+    assert.ok(env.outbox().some(row => row.idempotencyKey === 'worker:wr_recover_ok:settle'))
     assert.deepEqual(env.fake.attachCalls[0], { sessionId: 'session-rec', workerId: 'session-rec' })
 
     // Attach fails -> requeue with a worker_retry job.
@@ -582,7 +585,7 @@ test('reconcile attaches running workers by session id, settles terminal results
     assert.equal(retryJob?.state, 'queued')
     assert.equal(retryJob?.maxAttempts, 1)
 
-    // Failed retryable at max attempts -> dead + event + wake.
+    // Failed retryable at max attempts -> dead + wake.
     env.fake.overrides.attach = (ref) => ({ externalId: ref.sessionId as string, sessionId: ref.sessionId })
     env.fake.overrides.status = () => ({ state: 'failed', error: { code: 'timeout', message: 'still dead', retryable: true } })
     await env.domain.table('worker_runs').put('wr_exhausted', {
@@ -593,7 +596,7 @@ test('reconcile attaches running workers by session id, settles terminal results
     const exhausted = await env.workers.getRun('wr_exhausted')
     assert.equal(exhausted?.state, 'dead')
     assert.equal(exhausted?.error?.code, 'timeout')
-    assert.ok(env.events().some(event => event.kind === 'worker/dead' && event.activityId === activity.activityId))
+    assert.ok(env.outbox().some(row => row.idempotencyKey === 'worker:wr_exhausted:settle'))
 
     // Queued run without an active scheduler job gets a worker_retry job.
     env.fake.overrides.status = () => ({ state: 'running' })
@@ -629,12 +632,12 @@ test('scheduler capacity gates concurrent worker jobs and archive cancels queued
   const env = await createWorkerEnv({ scheduler: { maxConcurrentWorkersPerHost: 1, maxConcurrentWorkersPerBot: 2 } })
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
+    await bindIssue(env, 'bot_1', 'ISS-1')
     const resolvers: Array<(status: { state: 'succeeded'; result: { status: 'succeeded'; summary: string } }) => void> = []
     env.fake.overrides.wait = () => new Promise((resolve) => { resolvers.push(resolve) })
-    const first = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'First' })
+    const first = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'First' })
     env.clock.value += 1
-    const second = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'Second' })
+    const second = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Second' })
     await env.scheduler.tick()
     await waitUntil(() => resolvers.length === 1)
     assert.equal((await env.workers.getRun(first.workerRunId))?.state, 'running')
@@ -650,7 +653,7 @@ test('scheduler capacity gates concurrent worker jobs and archive cancels queued
     assert.equal((await env.workers.getRun(second.workerRunId))?.state, 'succeeded')
 
     env.fake.overrides.wait = () => ({ state: 'succeeded', result: { status: 'succeeded', summary: 'x' } })
-    const queued = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'Archive' })
+    const queued = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Archive' })
     const changed = await env.workers.handleBotArchivedInDomain(env.domain, 'bot_1', env.clock.value)
     assert.equal(changed, 1)
     const archivedRun = await env.workers.getRun(queued.workerRunId)
@@ -661,23 +664,23 @@ test('scheduler capacity gates concurrent worker jobs and archive cancels queued
   }
 })
 
-test('usage collector attributes worker session usage to the owning Bot, Activity, and WorkerRun', async () => {
+test('usage collector resolves worker session attribution to the owning Bot, issue, and WorkerRun', async () => {
   const env = await createWorkerEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
-    const run = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'Usage' })
+    await bindIssue(env, 'bot_1', 'ISS-1')
+    const run = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Usage' })
     await env.domain.table('worker_runs').put(run.workerRunId, {
       ...run, state: 'running', handle: { externalId: 'session-worker-usage', sessionId: 'session-worker-usage' },
     } as never)
     const mapped = await env.workers.resolveWorkerSession('session-worker-usage')
-    assert.deepEqual(mapped, { botId: 'bot_1', activityId: activity.activityId, workerRunId: run.workerRunId })
+    assert.deepEqual(mapped, { botId: 'bot_1', issueId: 'ISS-1', workerRunId: run.workerRunId })
     let state: DshBotsUsageState = {
       turns: 0, toolCalls: 0, inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0,
     }
     const handle: UsageProjectionHandle = { stateOf: () => state, dispose() {} }
     const collector = new DshBotsUsageCollector(env.ctx, {
-      activity: env.activity,
+      store: env.store,
       registration: Promise.resolve(handle),
       now: () => env.clock.value,
       resolveWorkerSession: (sessionId) => env.workers.resolveWorkerSession(sessionId),
@@ -693,37 +696,26 @@ test('usage collector attributes worker session usage to the owning Bot, Activit
     })
     await collector.whenCaptured()
     collector.dispose()
-    const rows = (await env.activity.listUsage({ botId: 'bot_1' }))
-      .filter(row => row.sessionId === 'session-worker-usage')
-    assert.equal(rows.length, 1)
-    const usage = rows[0] as ActivityUsageRecord
-    assert.equal(usage.activityId, activity.activityId)
-    assert.equal(usage.workerRunId, run.workerRunId)
-    assert.equal(usage.botId, 'bot_1')
-    assert.equal(usage.turnId, 'turn:1')
-    assert.equal(usage.input, 120)
-    assert.equal(usage.output, 30)
-    assert.equal(usage.cacheRead, 10)
-    assert.equal(usage.cacheWrite, 4)
     assert.deepEqual(collector.previewOf('session-worker-usage'), { text: 'Worker finished', at: 2222 })
+    assert.equal(collector.peek('session-worker-usage')?.state.inputTokens, 120)
   } finally {
     await env.dispose()
   }
 })
 
-test('dshBots listWorkerRuns reads real worker_runs rows with Bot and Activity filters', async () => {
+test('dshBots listWorkerRuns reads real worker_runs rows with Bot and issue filters', async () => {
   const env = await createWorkerEnv()
   try {
     await env.seedBot('bot_1')
     await env.seedBot('bot_2')
-    const first = await env.registerActivity({}, 'bot_1')
-    const second = await env.registerActivity({}, 'bot_1')
-    const other = await env.registerActivity({}, 'bot_2')
-    const runA = await env.workers.startRun({ botId: 'bot_1', activityId: first.activityId, goal: 'A' })
+    await bindIssue(env, 'bot_1', 'ISS-1')
+    await bindIssue(env, 'bot_1', 'ISS-2')
+    await bindIssue(env, 'bot_2', 'ISS-3')
+    const runA = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'A' })
     env.clock.value += 1
-    const runB = await env.workers.startRun({ botId: 'bot_1', activityId: second.activityId, goal: 'B' })
+    const runB = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-2', goal: 'B' })
     env.clock.value += 1
-    const runC = await env.workers.startRun({ botId: 'bot_2', activityId: other.activityId, goal: 'C' })
+    const runC = await env.workers.startRun({ botId: 'bot_2', issueId: 'ISS-3', goal: 'C' })
     const service = new BotAdminService(env.ctx, {
       ready: Promise.resolve(env.domain),
       now: () => env.clock.value,
@@ -738,9 +730,60 @@ test('dshBots listWorkerRuns reads real worker_runs rows with Bot and Activity f
     assert.equal(all[0]?.maxAttempts, 6)
     const bot1 = await service.listWorkerRuns({ botId: 'bot_1' })
     assert.equal(bot1.length, 2)
-    const activityFiltered = await service.listWorkerRuns({ activityId: second.activityId })
-    assert.equal(activityFiltered.length, 1)
-    assert.equal(activityFiltered[0]?.workerRunId, runB.workerRunId)
+    const issueFiltered = await service.listWorkerRuns({ issueId: 'ISS-2' })
+    assert.equal(issueFiltered.length, 1)
+    assert.equal(issueFiltered[0]?.workerRunId, runB.workerRunId)
+  } finally {
+    await env.dispose()
+  }
+})
+
+
+test('settlement writes §2.2 worker_runs fields (status mirror, summary, prUrl) and fires observeWorkerTerminal', async () => {
+  const terminals: Array<Record<string, unknown>> = []
+  const env = await createWorkerEnv({
+    projection: {
+      async observeWorkerTerminal(input: Record<string, unknown>) {
+        terminals.push(input)
+      },
+    },
+  })
+  try {
+    await env.seedBot('bot_1')
+    await bindIssue(env, 'bot_1', 'ISS-1')
+    env.fake.overrides.wait = () => ({
+      state: 'succeeded',
+      result: {
+        status: 'succeeded',
+        summary: 'done: https://example.invalid/pr/9',
+        evidence: [{ kind: 'command', ref: 'pnpm test' }],
+        links: [{ kind: 'pr', value: 'https://example.invalid/pr/9' }],
+      },
+    })
+    const run = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-1', goal: 'Settle fields' })
+    await env.scheduler.tick()
+    await env.scheduler.whenIdle()
+    const settled = await env.workers.getRun(run.workerRunId)
+    assert.equal(settled?.state, 'succeeded')
+    assert.equal(settled?.status, 'succeeded')
+    assert.equal(settled?.summary, 'done: https://example.invalid/pr/9')
+    assert.equal(settled?.prUrl, 'https://example.invalid/pr/9')
+    assert.equal(settled?.maxAttempts, 6)
+    assert.equal(typeof settled?.startedAt, 'number')
+    assert.equal(typeof settled?.finishedAt, 'number')
+    assert.equal(typeof settled?.rev, 'number')
+    // The worker_runs row carries the projection-derived status mirror and bounded PR link.
+    const raw = env.domain.table('worker_runs').get(run.workerRunId) as unknown as Record<string, unknown>
+    assert.equal(raw.status, 'succeeded')
+    assert.equal(raw.prUrl, 'https://example.invalid/pr/9')
+    assert.equal(raw.summary, 'done: https://example.invalid/pr/9')
+    assert.equal(typeof raw.sessionId, 'string')
+    // TaskProjection wiring: settlement calls observeWorkerTerminal with bounded summary/evidence/links.
+    assert.equal(terminals.length, 1)
+    assert.equal(terminals[0]?.workerRunId, run.workerRunId)
+    assert.equal(terminals[0]?.status, 'succeeded')
+    assert.equal(typeof terminals[0]?.summary, 'string')
+    assert.ok(Array.isArray(terminals[0]?.links))
   } finally {
     await env.dispose()
   }

@@ -1,5 +1,7 @@
 # Matter Bots：DSH 多会话多 Agent 调度 Bot 插件与 Activity 统一状态设计 · 规格说明（Spec）
 
+> **已被取代（superseded）**：本文为历史设计存档，不再维护；现行权威为 [Matter Bots 目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md)、[Matter Bots 重构设计任务书](2026-12-26-matter-bots-redesign-design-brief.md) 与 [v1 规格补全](2026-12-26-matter-bots-v1-spec.md)。R1–R6（#180–#185）已按上述设计落地并删除旧实现，收尾与删除清单完成结果见 [#186 收尾报告](../../plugins/dsh-bots/audit-2026-12-28-186-closeout-report.md)。§2.2/§4.3/§6.3/§15/§16/§17/§18 的契约与清单被上述文档取代，各章顶部的修订注记给出指向（v1 规格 §7 为修订规则）。
+
 > 状态：待评审，2026-12-24（2026-12-25 更名为 **Matter Bots**；预设模式名为 **Matter 模式**）。本文汇总「参考 Orca/Arca bots 源码，把多会话多 Agent 调度 Bot 做成符合 DSH 规范的插件」的全部讨论结论，供评审与后续分期落地使用；不涉及第三方/社区市场插件。
 > 关联权威文档：Matter 与 Orca 的边界与幂等约定见 [orca-interop.md](../../docs/subsystems/orca-interop.md)，Agent Channel 见 [agent-channel.md](../../docs/subsystems/agent-channel.md)，工单与状态机见 [pm.md](../../docs/subsystems/pm.md)，身份与权限见 [identity.md](../../docs/subsystems/identity.md)。本文只记录本插件自身的架构决策，不重复上述契约。
 
@@ -21,6 +23,8 @@
 共性构件：控制面/调度器、会话与成员注册表、任务台账、队列与并发/租约/重试/死信、会话间通信、审批与人工门、隔离（独立上下文/worktree/权限收窄）、持久化与观测。
 
 ### 2.2 DSH 0.4.0-alpha.1 原生编排能力（安装版实测核对）
+
+> **修订注记（#186）**：本表为 2026-12-24 的历史核对；现行能力清单以 [DSH 原生重做调研](2026-12-26-matter-bots-native-redesign.md) §2 与 [审定报告](../../plugins/dsh-bots/audit-2026-12-26-dsh-native-foundation-review.md) 为准。旧表「用会话内 `subagent` 替代 Worker」的读法已被 R4 取代：Worker 是独立顶层 DSH 会话（`sessionController.create({ cwd, agentPreset })`），不是 subagent（见 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §3.2 与 [R4 报告](../../plugins/dsh-bots/audit-2026-12-28-r4-report.md)）。`dsh-timeline`、`dsh-webhook`、`dsh-im`、`ctx.worktrees` 与 `exec-host` 均为实验性能力，只按 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §3.4 显式启用并走降级路径，不写成 v1 无条件依赖。
 
 | 能力 | 包 / 工具 | 边界 |
 |---|---|---|
@@ -104,6 +108,8 @@ plugins/dsh-bots/
 
 ### 4.3 Host 服务与依赖
 
+> **修订注记（#186）**：现行域服务以 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §3 为准：`BotRegistry`、`TaskProjectionService`、`WorkerService`、`CommsService`、`AutomationService`、`DeliveryService`、`AccessService`、`ObserveService`。旧表的 `BotActivity`/`BotTransition` 已删除（R3）；`BotScheduler` 收薄为 Worker 队列（`scheduler_jobs`，R4）；`BotGroups` 收薄为房间↔Agent Channel 映射（`group_rooms`，R5）；`WorkerAdapters` 改为 DSH 原生会话投影观察（`dsh-bots-worker`，R4）。旧表只保留作历史对照，不再作为服务清单权威。
+
 | 服务 | 职责 | 依赖的 DSH 原生服务 |
 |---|---|---|
 | `BotRegistry` | Bot 记录、家目录、Home 会话绑定、权限/模型设置 | `agents`、`credentials`、`workspaceRegistry` |
@@ -162,6 +168,8 @@ Bots 列表内容（方案 A 主面板与方案 C 侧栏分组共用，复用 Ac
 
 ### 4.6 方案 C（已选方向）：替换 `sidebar` 壳，重建左侧导航栏
 
+> **本组设计已废弃（#186）**：R6 两列侧栏走 [设计任务书](2026-12-26-matter-bots-redesign-design-brief.md) §8.2.1 与 [R6 报告](../../plugins/dsh-bots/audit-2026-12-28-r6-report.md) 的官方 `ui-sidebar` 两列 fork（rail 56px + 右列 224px），自绘壳 `shell/*`/`primitives/*`/`sidebar.css` 已删除；本节的替换 `sidebar` 壳与本节以下的旧自绘方案只作历史记录。
+
 方向已定：在侧栏里内嵌 Orca 式「Bots 分组 + 项目分组 + 对话分组」，采用**替换侧栏壳**——保留官方工作区浏览器，只换包住它的外壳。侧栏的信息架构与验收要点按 §4.7 的 Orca 参考截图对齐（方向已定）；精确间距/字号、与官方工作区的合并方式、亮色主题、窄屏、回退开关等剩余细节仍待评审（§4.7），未定细节定稿前不进入 M5 实现。
 
 - **替换点**：`sidebar` 是 `ui-layout`（`AppFrame`）声明的 `single` 槽位，`AppFrame` 只做 `renderSlot('sidebar', { collapsed, width, drawer, animating })`，并以 `ctx.slots.entries('sidebar').length > 0` 判断侧栏是否占用；官方 `ui-sidebar` 只是当前占据者（bundle 行 id `ui-sidebar`）。`ui-workspace` 的 `WorkspaceBrowser` 挂在子槽位 `sidebar.workspaces` 上，不直接属于壳。
@@ -179,6 +187,8 @@ Bots 列表内容（方案 A 主面板与方案 C 侧栏分组共用，复用 Ac
 方案结论：方案 C 已选定（信息架构按 §4.7 的 Orca 参考截图对齐）；方案 A（`sidebar.panellist` 入口 + `main` Bots 面板）保留为低风险备选、M5 之前不生效；方案 B（接管工作区浏览器）不采用。
 
 ### 4.7 Sidebar 深化设计（信息架构已定，剩余细节待评审）
+
+> **本组设计已废弃（#186）**：R6 两列官方侧栏已落地（[R6 报告](../../plugins/dsh-bots/audit-2026-12-28-r6-report.md)），本节的 Orca 参考分组与待评审细节被 [设计任务书](2026-12-26-matter-bots-redesign-design-brief.md) §8.2.1 的两列槽位映射取代。
 
 **方向与参考（2026-12-25 老板拍板：侧边栏先参考 Orca 的）**：方案 C 仍是方向（替换 `sidebar` 壳，保留官方壳回退）；信息架构按 Orca 参考截图对齐。参考截图路径：`/Users/dylan/Library/Application Support/orca/agent-session-attachments/810a25d8-8013-4c1e-bf8b-d19b9a01a75e/截屏2026-12-25 20.38.32.png`（本机附件路径，不入仓；以下文字描述与验收要点为准）。
 
@@ -345,6 +355,8 @@ BotRecord { agentPreset, launch, permissionMode, homeDir, soul/memory }
 
 ### 6.3 机制归属表
 
+> **修订注记（#186）**：机制归属以 [设计任务书](2026-12-26-matter-bots-redesign-design-brief.md) §2.6 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 的权威/投影矩阵为准。Timeline 是 ISS 下的 step（DSH `todo/write`/`todos` 投影）+ 报告 + 活动 + 评论，不再由插件自建 `dsh-timeline` locator 或把完整报告存入 sidecar；旧表「计划外置」「完整报告存 sidecar」等归属已删，只保留作历史对照。
+
 | 机制 | DSH 原生 | 插件职责 |
 |---|---|---|
 | 子代理隔离与摘要回收 | `dsh-subagent*`、`dsh-tool-subagent` | 定义 worker 结果契约与摘要上限；完整报告存 sidecar |
@@ -417,6 +429,8 @@ BotRecord { agentPreset, launch, permissionMode, homeDir, soul/memory }
 
 ### 8.4 两个来源如何融入主状态
 
+> **本组设计已废弃（#186）**：R6 两列官方侧栏 + R3 看板复用 Matter；Activity 执行子状态与七列看板在 R3 删除，任务/项目/Timeline/活动/评论真相归 Matter ISS/PRJ/Timeline/Activity/Comment（[设计任务书](2026-12-26-matter-bots-redesign-design-brief.md) §2.6、[R3 报告](../../plugins/dsh-bots/audit-2026-12-27-r3-report.md)）。
+
 Orca Item → 合并态（`planned`/`working`/`done`/`canceled` 被 ISS 吸收，只有两个变子状态）：
 
 | Orca | 合并后 |
@@ -440,6 +454,8 @@ DSH Timeline → `execution` 子状态：
 - Timeline 根任务 `done` 不自动使 ISS `done`，必须再走完成动作并带证据；人把 ISS 置 `done` 而执行子状态仍为 `active` 时，显示不一致并唤醒 Bot 收尾。
 
 ### 8.5 统一状态的守卫与合法组合
+
+> **本组设计已废弃（#186）**：R6 两列官方侧栏 + R3 看板复用 Matter；Activity 状态机与 13 组合守卫随 R3 删除，现行门禁为 `evaluateTransitionGate` 映射到 Matter `setStatus`/交付物门禁（[Bots 子系统页](../../docs/subsystems/bots.md)）。
 
 1. `backlog` ⇒ `blocker=none` 且 `execution=none`。
 2. `blocker ≠ none` ⇒ `status ∈ {todo, in_progress, in_review}`；终态必须清空 blocker。
@@ -544,6 +560,8 @@ Matter 契约以 [agent-channel.md](../../docs/subsystems/agent-channel.md) 与 
 7. **Sidebar 深化设计**：方案 C 是方向，信息架构已按 §4.7 的 Orca 参考截图定稿（顶部栏 / 左侧 icon rail / Bots 分组 / 项目分组 / 对话分组 / 底部用户；含 7 条参考验收要点）；仍待评审的是精确间距/字号/色值、与官方工作区的合并方式、亮色主题、窄屏与平台响应式、回退开关、Bots 分组细节等（§4.7 待评审表），这些细节定稿前不进入 M5 实现。方案 A 仅作低风险备选、M5 之前不生效，方案 B（接管工作区浏览器）不采用。
 
 ## 15. 架构总览与完整性检查（2026-12-25）
+
+> **修订注记（#186）**：本节架构图、职责速查与「已完成」清单均为 2026-12-25 的历史记录。现行架构与融合数据流见 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §2/§4 与 [设计任务书](2026-12-26-matter-bots-redesign-design-brief.md) §8.2；§15.3 的「已完成」是当时的回填记录，不代表现行状态，现行状态见 [Bots 子系统页](../../docs/subsystems/bots.md) 与 [#186 收尾报告](../../plugins/dsh-bots/audit-2026-12-28-186-closeout-report.md)。
 
 ### 15.1 系统架构图
 
@@ -671,7 +689,11 @@ flowchart TB
 
 ## 16. 接口契约回填（P0）
 
+> **修订注记（#186）**：§16.1–§16.20 的每小节标题下都加了「已被取代」一行；`dshBots` 方法表以 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §3.1 与 `plugins/dsh-bots/src/host/remote.ts` 为准，表清单以 §2 为准，Worker/Group/Automation/UI/工作树以 §3.3/§6 为准；错误码命名与 Typert 生成约定仍有效（指向 §3.1）。只加注不逐节重写旧契约。
+
 ### 16.1 P0-1：Host↔Client 通道 · Bot Remote API（`dshBots`）
+
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；现行方法表以 [v1 规格 §3.1](2026-12-26-matter-bots-v1-spec.md) 与 `plugins/dsh-bots/src/host/remote.ts` 为准（R3/R5 删除 Activity/看板/群聊/自动化历史方法，新增 `listChannelLinks`）；保留错误码命名与 Typert 约定。
 
 **已定（2026-12-25，替代 §15.3 P0-1 的待补状态）**：
 
@@ -826,6 +848,8 @@ export interface WorkerRunDto {
 
 ### 16.2 P0-2：BotRegistry 与 Bot 生命周期（已定）
 
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；现行契约以 [v1 规格 §2.4/§3.1](2026-12-26-matter-bots-v1-spec.md) 与 [Bots 子系统页](../../docs/subsystems/bots.md) 为准（R2 新增 `legacyHomeSessionId`/`matterMemberId`、旧 Home 只读与新建 `matter-bot` Home；R1 重命名 `matter`→`matter-bot`）。
+
 **BotRecord（`bots` 表，zod schema；字段名与 §16.1 DTO 映射）**：
 
 ```ts
@@ -871,6 +895,8 @@ export interface BotRecord {
 
 ### 16.3 P0-3：唤醒投递通道（已定）
 
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；现行 BotWake 只留 `mail_outbox` 业务意图与有界 digest、物理投递走原生 `followup/steer`+`sessions.flush`（[v1 规格 §2.2/§3.3](2026-12-26-matter-bots-v1-spec.md)，R5 收薄）。
+
 - **投递路径**：走 DSH 0.4 原生会话 API（与 `dsh-schedule` 相同），**不依赖** `session_send_message` 工具，因此无需启用 Web 默认禁用的 `tool-session-control`：
   1. 声明消息来源：`declare module '@deepseek-ai/dsh-llm' { interface MessageSourceMap { 'dsh-bots-wake': { kind: 'dsh-bots-wake' } & ContextFormed } }`。
   2. `const message = createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'dsh-bots-wake' } })`。
@@ -885,6 +911,8 @@ export interface BotRecord {
 - **状态机**：`owed → inflight → sent`；`owed/inflight → dead`；`sent/dead → owed` 仅人工重放（`retryOutbox` Remote 方法随 M4 追加）。
 
 ### 16.4 P0-4：Activity 挂载、工具面、事件与 links（已定）
+
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；Activity 域与 `activity_*` 10 工具 R3 删除，工具面以 [v1 规格 §3.2](2026-12-26-matter-bots-v1-spec.md) 为准（Bot Home 仅 `dispatch_worker`；Matter 任务走既有工具面）。
 
 - **懒登记（挂载）**：`ActivityRegistrar` 订阅 `ctx.sessionProjections.onEventChanged`（或等价投影变更回调），仅看 Bot Home 会话；当官方 `timeline` 投影 view 出现新的顶层树根且无 sidecar 行 → 在 domain 写链内分配 `activityId = act_<uuid>` 与 `#n`，插入 `activity_sidecar`（`status: 'todo'`、`source: 'timeline'`、locator `(ownerSessionId, treeId, rootTaskId)`），追加 `activity/registered`；唯一性由 `(ownerSessionId, treeId, rootTaskId)` 索引 + 写链保证。`activity_adopt` 建立无 root task 的 sidecar（`source: 'adopt'`），Bot 之后建树时按同 `activityId` 绑 locator。
 - **`activity_sidecar` 行（key `activityId`）**：`{ activityId, ownerSessionId, treeId?, rootTaskId?, number?, botId, title, description?, priority?, source: 'timeline'|'adopt'|'promote'|'orca', status: ActivityStatus, issueId?, matterRev?, statusConfirmedAt?, blocker: ActivityBlocker | null, snoozeUntil?, budget?: { maxTokens?, maxCostMicros? }, createdAt, updatedAt, rev }`。`rev` 为本地乐观锁（每次本地写 +1）；`matterRev` 是 Matter 工单 `rev` 的缓存，仅用于写 Matter 的 `baseRev` 与冲突检测，两者独立。
@@ -909,9 +937,13 @@ export interface BotRecord {
 
 ### 16.5 P0-5：分期修订（已定）
 
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；现行阶段以 [v1 规格 §6](2026-12-26-matter-bots-v1-spec.md)（R1–R6/#180–#186，均已交付）为准。
+
 P0-5 的修订直接落在 §13 分期表：M0 骨架 + 契约与 Typert 链路；M1 纳入 BotRegistry、Home 会话、唤醒投递、Activity 懒挂载/事件/links 与 `dshBots` 读模型；M2 阻塞子状态；M3 Matter 绑定与事件回流；M4 Worker/Automation/Group；M5 UI（方案 C，前置 §4.7 剩余细节评审；信息架构已定）。
 
 ### 16.6 P1-6：存储模型与表清单（已定）
+
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；现行表清单以 [v1 规格 §2](2026-12-26-matter-bots-v1-spec.md) 与 `plugins/dsh-bots/src/host/domain.ts` 为准（v5，13 张声明表；#186 已删除 `activity_*`/`group_messages`/`group_requests`/`group_matter_links`/`counters`/`worktrees` 声明，旧目录保留为冻结归档）。
 
 单一 domain `dsh_bots`（`defineDomain`，version 1，`layout: 'per-record'`，因 events/messages/runs 行数大且稀疏）；global 单例 `{ revision: number, matterEventsCursor: number, lastCleanupAt: number }`（`matterEventsCursor` 初始 0；`revision` 在每次客户端可见变更时 +1）。不声明 `invalidRecords: 'backup-and-skip'`（默认拒绝，保证权威数据完整）。
 
@@ -942,6 +974,8 @@ P0-5 的修订直接落在 §13 分期表：M0 骨架 + 契约与 Typert 链路�
 
 ### 16.7 P1-7：BotScheduler（已定）
 
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；`BotScheduler` 收薄为 Worker 队列（`scheduler_jobs`），以 [v1 规格 §2.2](2026-12-26-matter-bots-v1-spec.md) 与 [Bots 子系统页](../../docs/subsystems/bots.md) 为准。
+
 - **边界**：`dsh-schedule` 负责“何时触发”（cron/rrule/at/after，自己投递并唤醒）；`BotScheduler` 负责“派发工作的并发与重试”（worker 启动/停止/重试、需要排队的内部作业）；唤醒消息投递由 §16.3 outbox 独立负责；三者不互相复制。
 - **`scheduler_jobs` 字段**：`{ jobId, kind: 'worker_start'|'worker_retry'|'adapter_sync'|'group_deliver'|'cleanup', botId, activityId?, workerRunId?, idempotencyKey (唯一), priority, state: 'queued'|'leased'|'running'|'waiting'|'done'|'dead'|'canceled', runAt, dependsOn?: readonly string[], attempts, maxAttempts, leaseOwner?, leaseUntil?, lastError?, payload (≤4 KiB), createdAt, updatedAt, rev }`。
 - **循环与领取**：每 `scheduler.pollMs`（默认 500ms）+ enqueue 时唤醒事件触发扫描；候选 `queued && runAt <= now && deps all done`；按 `priority` 降序、`createdAt` 升序；容量闸门：Host 在跑 `worker_start` 数 ≤ `scheduler.maxConcurrentWorkersPerHost`（默认 4），同一 Bot 在跑数 ≤ `maxConcurrentWorkersPerBot`（默认 2）；领取在写链内 `queued → leased`（`leaseOwner = instanceId`、`leaseUntil = now + leaseMs(30s)`），防重领。
@@ -951,6 +985,8 @@ P0-5 的修订直接落在 §13 分期表：M0 骨架 + 契约与 Typert 链路�
 - **事件**：与 activity 绑定的 job 写 `activity_events`（`scheduler/queued|leased|retried|done|dead` 可并入 worker 事件，不新增模型可见内容）；指标见 §16.13。
 
 ### 16.8 P1-8：WorkerRun 与 WorkerAdapters（已定）
+
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；Worker 是独立顶层 DSH 会话、状态由 Host-only `dsh-bots-worker` 投影派生、`worker_*` 4→1 收敛为 `dispatch_worker`（[v1 规格 §2.2/§3.2](2026-12-26-matter-bots-v1-spec.md)、[R4 报告](../../plugins/dsh-bots/audit-2026-12-28-r4-report.md)）。
 
 - **执行面优先级（2026-12-25 拍板）**：首期 Worker **优先 DSH 内部会话**（DshAdapter，adapter 名 `dsh-session`，默认）；**外部 agent 作为外部执行面/备选**，首期只列 `opencode2`（OpenCode CLI）、`claude-acp`、`codex-acp`。WorkBuddy / MiniMax / ZCode 等其它 CLI 后置/未启用（见本节末）；`OrcaAdapter` / `MatterAdapter` 仍后置（S5b）。
 - **`worker_runs` 字段**：`{ workerRunId, activityId, botId, adapter: 'dsh-session'|'opencode2'|'claude-acp'|'codex-acp'|'orca-orcad'|'matter-channel', state: WorkerState, attempt, maxAttempts, spec: WorkerSpec, handle?: WorkerHandle, result?: WorkerResult, error?: { code, message, retryable }, permissionSnapshot?: { preset, sandbox, approval }, leaseOwner?, leaseUntil?, heartbeatAt?, createdAt, startedAt?, finishedAt?, rev }`。`WorkerState = 'queued'|'starting'|'running'|'waiting'|'succeeded'|'failed'|'canceled'|'dead'`。
@@ -1034,6 +1070,8 @@ export interface WorkerAdapter {
 
 ### 16.9 P1-9：BotGroups（M4b，已定）
 
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；Agent Channel 是群聊权威，`BotGroups` 收薄为 `group_rooms` 映射 + 房间策略与 `listChannelLinks`，`bot_group_*` 工具与群聊消息表 R5 删除（[v1 规格 §2.1/§3.1](2026-12-26-matter-bots-v1-spec.md)）。
+
 - **表**：
   - `group_rooms`：`{ roomId, name, memberBotIds[], channelId? (Matter CHN-n), settings: { replyMode: 'mentions'|'all' (默认 mentions), maxRequestDepth: 4, chainBudgets?: { maxTokens?, maxToolCalls?, maxCostMicros? } }, createdBy, createdAt, rev }`。
   - `group_messages`：`{ messageId, roomId, threadId?, seq (room 内单调，由 counters `room:<roomId>` 分配), author: { kind: 'owner'|'bot'|'system', id, name? }, text (上限 8 KiB), mentions: readonly botId[], followUps: 'steer'|'queue' (默认 queue), replyTo?, requestId?, createdAt, deliveredTo: readonly { botId, messageId? }[] }`。
@@ -1044,6 +1082,8 @@ export interface WorkerAdapter {
 - **Matter Channel 映射**：房间可选绑定一个 Matter Channel `CHN-n`；出站消息以稳定 `requestId = room:<roomId>:msg:<seq>` 幂等写 `matter_channel/post`；入站消息经 §16.10 SSE 按 `channel/message` 生成 room 消息并记录 `group_matter_links` 去重；Matter 的 `seq` 与房间 `seq` 独立。
 
 ### 16.10 P1-10：Matter 事件回流（已定）
+
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；Matter 任务/评论真相归 Matter 域，Bots 只做绑定、受控写桥与 Timeline 投影（[v1 规格 §3.5/§4](2026-12-26-matter-bots-v1-spec.md)）。
 
 - **订阅源**：Matter SSE `GET /api/v1/events?since=<cursor>`（`Authorization: Bearer <PAT>`；需 `resource.view` scope；本轮 `@matter/realtime-controller` 已实现 outbox 游标、`reset` 帧、15s ping）。不使用 `matter_session` cookie（Host 无浏览器会话）。SSE 不可用时退回 `matter_watch/poll` 或 30s 定时重读已绑定工单（`matter.pollFallbackMs`）。
 - **游标**：domain global `matterEventsCursor`（取帧的 `id` 即事件 seq）；每处理完一帧持久化；断线按游标重连，重连退避 1s→30s + jitter；`reset` 帧 → 重置为可重放下界并全量重读所有已绑定活动/已绑定频道的快照后重建投影缓存。
@@ -1058,6 +1098,8 @@ export interface WorkerAdapter {
 - **凭据**：`ctx.credentials` 引用 `MATTER_BOT_PAT`（不写 Config/gateway 日志），所需 scope：`resource.view`（事件）、`issue.write`（绑定后状态/评论）、`channel.read`/`channel.work`（群聊与 MatterAdapter）；`Config.matter.baseUrl` 给出 Matter 地址，`workspaceId` 可选限定。
 
 ### 16.11 P1-11：Config 与 profile 变更清单（已定）
+
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；现行 Config 以 `plugins/dsh-bots/src/host/config.ts` 与 [插件 README](../../plugins/dsh-bots/README.md) 为准（`ui.sidebarShell` 取值 `two-column|official`，`automations` 配置已移除）。
 
 **`Config`（schemastery；JSON-synced 字段才可由 UI 读取，Key 与端点地址不进 Config 明文）**：
 
@@ -1099,6 +1141,8 @@ export interface WorkerAdapter {
 
 ### 16.12 P1-12：身份与权限模型（已定）
 
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；owner-only Remote、whoCanAsk 与 `matterMemberId` 映射以 [Bots 子系统页](../../docs/subsystems/bots.md) 与 [身份与权限](../../docs/subsystems/identity.md) 为准。
+
 - **Owner**：DSH 本机 owner（`PeerScope.principal` 缺省即 owner）。Bot 管理（创建/编辑/归档/回答未绑定 blocker）默认 owner-only；非 owner 调 `dshBots` 一律 `bots/forbidden`。
 - **Who can ask**：`WhoCanAskEntry = { kind: 'member' | 'channel-member' | 'group'; id: string; name?: string; source?: 'matter' | 'manual' }`；默认空数组（仅 owner）。命中规则：owner 永远可问；Matter 频道消息须发送者为 `channel-member` 白名单或 owner；群聊消息仅同房间成员 Bot（不进入 whoCanAsk）；非白名单的外部消息只记录不唤醒。
 - **权限快照（min 交集）**：新建 Bot Home 会话时应用 `BotRecord.permissionMode ?? Config.defaultPermissionMode ?? Host 默认`，并冻结为会话的 `permission.defaultPreset`；Worker 会话/子代理用 `WorkerSpec.permissionMode ?? BotRecord.permissionMode ?? workerPreset 默认`，结果记入 `worker_runs.permissionSnapshot`；Bot 创建子 Bot 或群聊请求时权限取 `min(创建者会话权限, 群组权限, 子 Bot 指定权限)`（按 DSH permission-presets 的 sandbox/approval 严格度取交集）；权限**只收窄不扩大**，`ctx.tools.guard()` 防工具越权；Bot 不能给自己或后代提权。
@@ -1108,6 +1152,8 @@ export interface WorkerAdapter {
 
 ### 16.13 P2-13：可观测性与投影 schema（已定）
 
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；现行投影为 host-only `dsh-bots-usage` 与 `dsh-bots-worker`，计数/用量从投影与 Agent Channel 账本派生（[Bots 子系统页](../../docs/subsystems/bots.md)）。
+
 - **投影**：不新增 wire 投影单元（客户端读模型走 §16.1 Remote）；`Projection` 服务注入 `sessionProjections` 仅用于读取官方 `timeline` 投影（key `timeline` 的 wire view 取树根 rollup/进度/阻塞）；另注册一个 **host-only** 单元 `dsh-bots-usage`（key `dsh-bots-usage`，`stateVersion: 1`，无 `wire`），纯同步 `apply(state, event)` 折叠 Home/Worker 会话日志得到 `{ turns, toolCalls, inputTokens, outputTokens, cacheRead, cacheWrite, lastAssistantText? }`，对无关事件返回同一 state 引用，供 `lastMessagePreview` 与 usage 采集使用。**不订阅 `session/event` 重扫、不读 `session.events` 全量、不轮询 `agent/status`**；usage 写入由 durable 事件（`turn/end`、`tool/result`）或投影变更读到 `stateOf()` 后触发（`whenIdle()` 不等价于一次 follow-up 结束，不用它做结算依据）。
 - **`activity_usage` 行**：`{ usageId, activityId?, botId, sessionId?, workerRunId?, turnId?, at, input, output, reasoning?, cacheRead, cacheWrite, toolCalls, costMicros?, currency? }`；采集来源：Bot Home 会话 turn 结束/工具结果 + Worker 会话结算；Matter Handoff Worker 的 usage 同步映射到 Matter `ChannelUsageRecord`（由 Matter 侧记账，插件只存本地投影）。
 - **指标（Host 进程内计数/日志聚合，可经 `dshBots/changed` 或 CLI/调试页读取）**：`wake_owed / wake_sent / wake_dead{reason}`、`wake_attempts`、`activity_transition_total{to}`、`activity_settle_total{outcome}`、`worker_start_total{adapter}`、`worker_settle_total{adapter,status}`、`scheduler_queue_depth`、`scheduler_jobs_dead`、`stuck_in_progress_ms`（> 阈值计入）、`repeat_tool_calls`（来自 `dsh-repeat-tool-reminder` 触发计数）、`stateless_turns`（回合结束未调用任何 activity 写命令）、`compaction_count`（Home 会话压缩事件计数）、`spawned_bots_total`、`cost_micros_total{bucket}`。
@@ -1115,6 +1161,8 @@ export interface WorkerAdapter {
 - **审计**：`activity_events` 与 `bot_events` 为操作/状态审计（只追加，actor、requestId、baseRev、摘要）；UI 的“最近事件”读 `activity_events` 尾部 N 条摘要。
 
 ### 16.14 P2-14：错误分类与幂等规范（已定）
+
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；错误码命名（`bots/*`）与 `requestId`/`expectedRev`/`baseRev` 幂等约定仍有效，以 [v1 规格 §3.1](2026-12-26-matter-bots-v1-spec.md) 与 `plugins/dsh-bots/src/shared/error-codes.ts` 为准。
 
 - **错误码（`RemoteError` / `HarnessError` code）**：
 
@@ -1153,6 +1201,8 @@ export interface WorkerAdapter {
 
 ### 16.15 P2-15：数据保留、归档、级联与迁移（已定）
 
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；现行迁移以 [v1 规格 §2.3](2026-12-26-matter-bots-v1-spec.md) 与 `plugins/dsh-bots/scripts/migrate-v1.mjs` 为准（默认 dry-run、备份后 `--apply`、旧表目录冻结保留）。
+
 - **保留期（可配，默认）**：`activity_events` 90 天（活跃活动永不清理）、`bot_events` 180 天、`worker_runs` 终态后 90 天、`activity_usage` 180 天、`group_messages` 180 天、`mail_outbox` sent 7 天 / dead 30 天、`matter_intents` confirmed/stale 30 天、`idempotency_keys` 7 天。清理任务每日一次（启动时若距上次清理 > 24h 也跑一次，`global.lastCleanupAt`），分批删除、只删本域表，不触碰 Matter/Orca/DSH 会话日志与家目录。
 - **归档（`archiveBot`）**：写 `archivedAt`；Bot 从默认列表/看板/Sidebar 快照隐藏；取消该 Bot 未执行的 `scheduler_jobs` 与 `owed/inflight` 的 `mail_outbox`；Home 会话仍保留可访问；不删家目录、不删活动/事件。
 - **物理删除（`purgeBot`）**：仅当 `archivedAt` 存在且该 Bot 无活跃活动（非终态）、无 running/leased worker、无 owed/inflight outbox、无 open group request 时允许；级联删除 `bots` 行及该 Bot 的 `scheduler_jobs` / `delivery_slots` / `group_membership`；`activity_sidecar/events/links/usage` 保留到各自保留期（审计），`homeSessionId` 会话与日志不归插件删除（DSH 会话存储所有）；`deleteHome: true` 时移入回收站/删除家目录（默认 false，需显式）。
@@ -1160,6 +1210,8 @@ export interface WorkerAdapter {
 - **DSH 升级核对**：每次跟随 DSH 新版本时，读安装目录 安装目录升级指南索引并只检查涉及 `slots`（`sidebar.*`、`sidebar.workspaces` 等）、`@Remote`/Typert、storageDomain、session projection、agent preset、message source、exec-host 与 remote-connection 的条目，按相邻版本逐级应用；`engines.dsh` 只是范围提示，不当作精确起始版本；插件自己的 changelog 独立维护。文档交付按本仓 14 层架构：包 `README.md`（契约）、涉及子系统页（`docs/subsystems/llm.md` 或新建 `dsh-bots.md` 按需）、实现后 Agent Note、破坏性变更升级指南与 `scripts/doc-budgets.manifest.json` 预算；门禁含 `verify-mermaid` / `doc-budgets` / `hygiene` / `packages`。
 
 ### 16.16 P2-16：测试策略（已定）
+
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；现行测试在 `plugins/dsh-bots/test/`（`npm run check`），四上下文工具快照见 `test/preset-tools.test.ts`。
 
 | 层 | 覆盖 |
 |---|---|
@@ -1173,6 +1225,8 @@ export interface WorkerAdapter {
 
 ### 16.17 P2-17：范围边界（Non-goals，已定）
 
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；v1 范围与 P1/P2 清单以 [v1 规格 §1/§6](2026-12-26-matter-bots-v1-spec.md) 与 [目标设计草案 §5](../../plugins/dsh-bots/docs/bots-target-design.md) 为准。
+
 - 多设备访问分层（§16.19）：v1 通过 DSH remote connection（二维码/令牌登录、owner cookie、配对审批）让同一 owner 的多个设备访问同一 Host；Bot 可运行在 DSH 执行主机（SSH，L2，M4）；**不做** Orca 式账号共享 / Relay / Orca Cloud 离线暂存（L3 延后，仅预留 `bot_shares` 与 `dsh-api-remote-access` policy 钩子）。
 - 不建 Matter 侧 Bot 表/写口（成员页仅只读投影）；不反向驱动 Matter 成员管理。
 - 不依赖任何社区/市场插件（§2.3 调研约束）。
@@ -1185,6 +1239,8 @@ export interface WorkerAdapter {
 
 ### 16.18 P2-18：UI 补充（已定）
 
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；现行 UI 以 [设计任务书 §8](2026-12-26-matter-bots-redesign-design-brief.md) 与 [R6 报告](../../plugins/dsh-bots/audit-2026-12-28-r6-report.md) 为准（官方 `ui-sidebar` 两列 fork + 公开槽位 Bots 客户端，看板复用 Matter）。
+
 - **问题卡片与回答流程**（M2，主面板/覆盖层或 Bots 详情内）：显示 `blocker.kind='human'` 的 `question` / `options` / `since`；未绑定活动提供「回答」动作 → 调 `answerBlocker({ requestId, activityId, expectedRev, askEventId, answer })`（提交中禁用，冲突 `bots/conflict` 后重读，不乐观写）；已绑定活动不提供输入框，显示「去 Matter 回复」与 `ISS-n`（`bots/blocker-in-matter` 仅作兜底提示）。
 - **Activity 看板**（M1 数据面，M5 UI）：列为 `planned / in_progress / waiting / needs_you / in_review / done / archived`（由 `status` + `blocker` 推导，只读，不做拖拽改状态以免出现第二写入口）；卡片显示 `displayId`、`title`、`execution.rollup`/进度、blocker 徽标、更新相对时间；支持按 Bot 过滤与分页（`getBoard`）。
 - **Bot 设置面**（M5）：Bot 详情/设置页展示 Agent（`agentPreset`、模型/推理档、`permissionMode`）、Soul 与记忆（`soulPreview`、`memoryTopicCount`）、访问（`whoCanAsk`、`skills`）；`agentPreset` 在首个 turn 后锁定并提示「只对之后新建的会话生效」；写入走 `updateBot`；Matter 成员页保持只读投影。
@@ -1195,6 +1251,8 @@ export interface WorkerAdapter {
 **§4.7 增补待评审项**：问题卡片/回答流程、Activity 看板、Bot 设置面的视觉与交互归属（侧栏 Bots 分组 vs 主面板切换、空态文案），与 §4.7 待评审细节表同批评审。
 
 ### 16.19 跨设备 Bot 与执行主机（参考 Orca，已定）
+
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；跨设备/远程 SSH 为 **P1**，v1 只保留 `hostId` 字段与 `execHost` 显式启用边界（[v1 规格 §3.3/§3.4/§8.6](2026-12-26-matter-bots-v1-spec.md)）。
 
 **Orca 的分层做法（`/Users/dylan/projects/orca` 源码核对）**：
 
@@ -1222,6 +1280,8 @@ export interface WorkerAdapter {
 - L2 profile 增补：desktop/web 的 bundles 加 `@deepseek-ai/dsh-client-ui-exec-host`（shipped 默认禁用）；准备 `~/.ssh/config` 与 `known_hosts` / `ssh.hostKeys`。
 
 ### 16.20 工作树管理：Orca 调研与 dsh-bots 适配（已定）
+
+> **已被取代**：本节已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代。已被 [v1 规格](2026-12-26-matter-bots-v1-spec.md) §2–§5 与 [目标设计草案](../../plugins/dsh-bots/docs/bots-target-design.md) §4 取代；本机工作树走实验性 `ctx.worktrees`，缺失/被拒/远程时用 `WorktreeManager` 缺口适配器（`worktree-adapter`），`worktrees` 表声明 #186 已删除、旧目录冻结保留（[v1 规格 §3.3/§3.4](2026-12-26-matter-bots-v1-spec.md)、[R4 报告](../../plugins/dsh-bots/audit-2026-12-28-r4-report.md)）。
 
 **Orca 模块架构（源码核对；仓库 `/Users/dylan/projects/orca`）**：
 
@@ -1311,6 +1371,8 @@ export interface WorktreeManager {
 
 ## 17. DSH 架构 / 代码 / 设计规范合规评估（2026-12-25）
 
+> **修订注记（#186）**：现行规则基线以 [设计任务书](2026-12-26-matter-bots-redesign-design-brief.md) §3 规则表与 DSH `core-guidelines`（G/B/F/P 编号）为权威，客户端规则另见 DSH `packages/client/AGENTS.md`（feature 插件不 runtime import 另一插件值，只走 `import type`/Cordis 服务/slots）。旧 §17.2「不 import 任何 Harness Client 包（含 `ui-primitives`）」已被取代：R6 按平台模块基线使用官方 `@deepseek-ai/dsh-client-ui-primitives/client`（[v1 规格 §5.2](2026-12-26-matter-bots-v1-spec.md)、`plugins/dsh-bots/scripts/build.mjs` 只放行该包）。旧 §17.5 的 S0 实测记录已归档为历史证据，不再是现行合规依据。
+
 ### 17.1 依据
 
 - DSH 0.4.0-alpha.1 安装版 `Harness plugin practices`：Principles（session log 唯一真源、注册归 context 所有、框架驱动、最弱扩展点、数据兼容、UI 是 Harness UI）、Stability、Performance、UI、Tool definitions、UI plugins 章节，以及 User actions / Upgrade across DSH releases / Verification 规则。
@@ -1368,6 +1430,8 @@ export interface WorktreeManager {
 - 仓库级 `pnpm run hygiene/typecheck` 在 S0 worktree 因既有 `packages/llm/llm-gateway` 的 TS2307/implicit-any 报错未通过（与插件无关）；`verify-md-wrap`/`verify-md-links`/`verify-doc-budgets` 通过。
 
 ## 18. 子计划拆分（2026-12-25）
+
+> **修订注记（#186）**：S0–S8 已完成/停机，旧子计划表与依赖图保留为历史对照；现行阶段为 #179–#186（R1–R6）且已全部完成，见 [v1 规格 §6](2026-12-26-matter-bots-v1-spec.md) 与 [#186 收尾报告](../../plugins/dsh-bots/audit-2026-12-28-186-closeout-report.md)。S8c 仅设计，指向 [S8c 共享 L3 预留设计](2026-12-26-matter-bots-s8c-shared-l3-reservation-design.md)（未进入 v1，`bot_shares` 表声明保留未启用）。
 
 ### 18.1 拆分原则
 

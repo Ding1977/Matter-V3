@@ -1,0 +1,24 @@
+# #186 收尾 outputs（2026-12-28）
+
+PASS deletion-checklist R1: root tool registration / preset-name mask / subagent default removed (grep 0 hits; cordis.patch.yml no tool-subagent)
+PASS deletion-checklist R3: activity_* modules/tools, BoardPanel/ItemDetail/board-store/workspace-store, getBoard/getActivity/answerBlocker removed (files absent, src grep 0 code hits)
+PASS deletion-checklist R4: worker_* 4->1 dispatch_worker only; WorktreeManager gap adapter only; worktrees table declaration removed; exportLegacyWorktreeRows reads worktrees dir
+PASS deletion-checklist R5: group_messages/group_requests/group_matter_links/counters declarations removed; bot_group_* removed; recentRuns/webhookSecretHash/groupContext code removed
+PASS deletion-checklist R6: self-built shell/primitives/sidebar.css/sidebar-model/BOTS_POLL_MS/dsh-bots-groups removed; cordis.patch.yml only two-row decision-A patch
+PASS deletion-checklist legacy tests/fixtures: 10 removed test files absent; old references only as negative assertions/comments
+PASS deletion-checklist legacy constant: GROUP_MESSAGE_MAX_BYTES removed (0 hits)
+PASS domain-declaration: 13 live v5 tables incl. bot_shares reserved (bot_shares kept per v1 spec §2.1 #20; R6 report wording noted in report)
+PASS domain-version: version 5, compatibleVersions [1,2,3,4] unchanged (no bump; per-record backend ignores undeclared dirs)
+PASS domain-open-legacy-dirs: v5 domain opens over legacy table dirs; 6 legacy docs byte-identical after open+write+close; removed tables throw 'declares no table' (domain-legacy-dirs.txt 19/19 PASS)
+PASS migrate-v1-frozen-exports: dry-run counts + groups/worktrees/activity exports still include legacy rows from dirs (domain-legacy-dirs.txt, migrate-dryrun/)
+PASS old-spec §7.1 notes: top + §2.2/§4.3/§4.6/§4.7/§6.3/§8.4/§8.5/§15/§16.1-§16.20/§17/§18 (32 notes; old text preserved; verify-md-links ok)
+PASS README rewrite: 850 -> 152 lines, §7.2 structure ①–⑨ + Host runtime + history pointer; all links resolve
+PASS docs retention: docs/ (composition/internals png+svg, capability-comparison.md, bots-target-design.md, upstream-propose-two-column-sidebar.md) kept; target-design top links present
+PASS agent-notes: proposed task-model note moved to implemented/ (Status implemented, current tense); new 2026-12-28-matter-bots-186-closeout.md; no old S0-S8 notes to archive (archived lane skipped)
+PASS stale-docs cleanup: docs/subsystems/bots.md updated (13 tables, #186 notes, worktree export signature); new docs/persistence-changes/2026-12-28-dsh-bots-v5-table-removal.md linked from bots.md; architecture/dependency-catalog/pm/subsystems index have no stale module references
+PASS npm-check: cd plugins/dsh-bots && npm run check -> build (Typert 5 + host + client 201 KiB + fork 37 KiB), typecheck 0 errors, 225 pass / 0 fail (check.txt)
+PASS check-docs: verify-md-wrap/md-links/doc-budgets/concrete-terms/doc-reachability/subsystem-pages/archived-agent-notes/agent-note-format/agent-note-classification/skill-invocation-metadata ok; verify-doc-refs 34 baseline-existing only (same as baseline; docs-gate.txt)
+PASS ui-gates: verify-client-ui-i18n 26 baseline-existing (dsh-bots 0 new); verify-css-selectors 4 baseline-existing (dsh-calendar); verify-theme-attributes ok (i18n-gate.txt, ui-gates.txt)
+PASS git-diff-check: no output (git-diff-check.txt)
+PASS packages-untouched: git status --short packages empty
+NOTE env: fresh worktree needed root `pnpm install --frozen-lockfile` for @types/jsdom used by plugins/dsh-bots test typecheck (root node_modules); documented in report

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ActivitySidecarRecord, ActivityUsageRecord } from '../src/host/activity.ts'
 import { MatterChannelAdapter, workerResultFromHandoff } from '../src/host/matter-channel-adapter.ts'
 import { HttpMatterChannelClient } from '../src/host/matter-channel-client.ts'
 import { MatterClientError } from '../src/host/matter-client.ts'
@@ -8,15 +7,11 @@ import { WorkerFailure } from '../src/host/worker-types.ts'
 import { FAKE_MATTER_CHANNEL_TOKEN, FakeMatterChannelServer } from './matter-channel-support.ts'
 import { createWorkerEnv, waitUntil } from './worker-support.ts'
 
-function sidecarLinks(env: Awaited<ReturnType<typeof createWorkerEnv>>, activityId: string): readonly Record<string, unknown>[] {
-  return [...env.domain.table('activity_links').entries()]
-    .map(([, row]) => row as unknown as Record<string, unknown>)
-    .filter(row => row.activityId === activityId)
-}
-
-async function setIssueId(env: Awaited<ReturnType<typeof createWorkerEnv>>, activityId: string, issueId: string): Promise<void> {
-  const current = env.domain.table('activity_sidecar').get(activityId) as unknown as ActivitySidecarRecord
-  await env.domain.table('activity_sidecar').put(activityId, { ...current, issueId } as never)
+/** Bind a Bot to one Matter issue through `bot_links` (the R3 ownership record). */
+async function bindIssue(env: Awaited<ReturnType<typeof createWorkerEnv>>, botId: string, issueId: string): Promise<void> {
+  await env.domain.table('bot_links').put(`bl_${botId}_${issueId}`, {
+    linkId: `bl_${botId}_${issueId}`, botId, issueId, kind: 'issue', value: issueId, createdAt: env.clock.value,
+  } as never)
 }
 
 test('MatterAdapter detect reports unavailable configuration or credentials without throwing', async () => {
@@ -46,7 +41,7 @@ test('MatterAdapter detect reports unavailable configuration or credentials with
   assert.equal((await available.detect()).available, true)
 
   await assert.rejects(noChannel.start({
-    activityId: 'act_1', goal: 'do work',
+    issueId: 'ISS-1', goal: 'do work',
   }, { workerRunId: 'wr_x', botId: 'bot_1', signal: new AbortController().signal }), (error: unknown) => {
     assert.ok(error instanceof WorkerFailure)
     assert.equal(error.code, 'agent_unavailable')
@@ -61,8 +56,7 @@ test('MatterAdapter start links issue + dsp, settles completed result, maps usag
   const env = await createWorkerEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity({ title: 'Matter handoff activity' }, 'bot_1')
-    await setIssueId(env, activity.activityId, 'ISS-9')
+    await bindIssue(env, 'bot_1', 'ISS-9')
     const client = new HttpMatterChannelClient({
       baseUrl: server.baseUrl,
       token: async () => FAKE_MATTER_CHANNEL_TOKEN,
@@ -78,14 +72,13 @@ test('MatterAdapter start links issue + dsp, settles completed result, maps usag
       },
       resolveCredential: () => FAKE_MATTER_CHANNEL_TOKEN,
       client,
-      activity: env.activity,
       now: () => env.clock.value,
     })
     env.workers.registerAdapter(adapter)
 
     const run = await env.workers.startRun({
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-9',
       goal: 'Implement the Matter Handoff path',
       instructions: 'Run tests and report evidence',
       adapter: 'matter-channel',
@@ -107,8 +100,7 @@ test('MatterAdapter start links issue + dsp, settles completed result, maps usag
     assert.match(bodyMd, /Run tests and report evidence/)
     assert.ok(handoff)
     await waitUntil(() => server.handoff(handoff.id)?.linkedIssueId === 'ISS-9')
-    assert.equal(server.handoff(handoff.id)?.linkedIssueId, 'ISS-9', 'linked issue is attached when the Activity has an issueId')
-    await waitUntil(() => sidecarLinks(env, activity.activityId).some(link => link.kind === 'dsp' && link.value === handoff.id))
+    assert.equal(server.handoff(handoff.id)?.linkedIssueId, 'ISS-9', 'linked issue is attached from spec.issueId')
 
     // A runtime approval is visible in Matter only; it never becomes an Activity blocker.
     const approval = server.addApproval(handoff.id)
@@ -130,37 +122,19 @@ test('MatterAdapter start links issue + dsp, settles completed result, maps usag
     assert.ok(settled.result?.links?.some(item => item.kind === 'pr' && item.value.includes('/pull/7')))
     assert.equal(settled.handle?.handoffId, handoff.id)
 
-    const sidecar = env.domain.table('activity_sidecar').get(activity.activityId) as unknown as ActivitySidecarRecord
-    assert.equal(sidecar.blocker, null, 'APR runtime approval is not an Activity blocker')
-    assert.equal(sidecar.status, 'todo', 'settlement does not mutate the Activity main status')
-    const links = sidecarLinks(env, activity.activityId)
-    assert.ok(links.some(link => link.kind === 'dsp' && link.value === handoff.id))
-    assert.equal(links.some(link => link.kind === 'apr'), false)
-
-    const usage = [...env.domain.table('activity_usage').entries()].map(([, row]) => row as unknown as ActivityUsageRecord)
-      .filter(row => row.workerRunId === run.workerRunId)
-    assert.equal(usage.length, 1)
-    assert.equal(usage[0]?.input, 120)
-    assert.equal(usage[0]?.output, 0)
-    assert.equal(usage[0]?.toolCalls, 3)
-    assert.equal(usage[0]?.costMicros, 5000)
-    assert.equal(usage[0]?.currency, 'USD')
-    assert.equal(usage[0]?.activityId, activity.activityId)
-    assert.equal(usage[0]?.botId, 'bot_1')
-
-    const events = env.events().filter(event => event.activityId === activity.activityId && event.kind === 'worker/settled')
-    assert.equal(events.length, 1)
-    const outbox = env.outbox().filter(row => row.activityId === activity.activityId)
+    // R3 retired Activity links/blockers/usage ledger: the approval stays in Matter only,
+    // and the worker run record carries the settled evidence/links.
+    const outbox = env.outbox().filter(row => row.workerRunId === run.workerRunId)
     assert.equal(outbox.length, 1)
     assert.equal(outbox[0]?.kind, 'worker-settled')
+    assert.equal(outbox[0]?.issueId, 'ISS-9')
 
     // Duplicate result delivery and repeated same-attempt start stay idempotent.
     server.duplicateResultMessage(handoff.id, 'duplicate result must not settle twice')
     const statusAgain = await adapter.status({ externalId: handoff.id, handoffId: handoff.id, channelId: server.channelId })
     assert.equal(statusAgain.state, 'succeeded')
-    assert.equal(env.events().filter(event => event.kind === 'worker/settled').length, 1)
     const repeated = await adapter.start({
-      activityId: activity.activityId,
+      issueId: 'ISS-9',
       goal: 'Implement the Matter Handoff path',
       adapter: 'matter-channel',
     }, { workerRunId: run.workerRunId, botId: 'bot_1', signal: new AbortController().signal, attempt: 1 })
@@ -180,7 +154,7 @@ test('MatterAdapter maps failed and dead handoffs to WorkerRun failed/dead state
     const env = await createWorkerEnv()
     try {
       await env.seedBot('bot_1')
-      const activity = await env.registerActivity({ title: `Matter ${terminal}` }, 'bot_1')
+      await bindIssue(env, 'bot_1', 'ISS-9')
       const client = new HttpMatterChannelClient({ baseUrl: server.baseUrl, token: async () => FAKE_MATTER_CHANNEL_TOKEN })
       const adapter = new MatterChannelAdapter({
         options: {
@@ -191,10 +165,9 @@ test('MatterAdapter maps failed and dead handoffs to WorkerRun failed/dead state
           pollMs: 20,
         },
         client,
-        activity: env.activity,
-      })
+        })
       env.workers.registerAdapter(adapter)
-      const run = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'fail me', adapter: 'matter-channel' })
+      const run = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-9', goal: 'fail me', adapter: 'matter-channel' })
       await env.scheduler.tick()
       await waitUntil(() => server.handoffList().length === 1)
       const handoff = server.latestHandoff()
@@ -206,11 +179,7 @@ test('MatterAdapter maps failed and dead handoffs to WorkerRun failed/dead state
       assert.equal(settled?.state, terminal === 'failed' ? 'failed' : 'dead')
       assert.equal(settled?.error?.code, terminal === 'failed' ? 'worker_failed' : 'dead_letter')
       assert.equal(settled?.error?.retryable, false)
-      assert.ok(env.events().some(event => event.kind === (terminal === 'failed' ? 'worker/failed' : 'worker/dead')))
       assert.equal(env.outbox().length, 1)
-      const sidecar = env.domain.table('activity_sidecar').get(activity.activityId) as unknown as ActivitySidecarRecord
-      assert.equal(sidecar.status, 'todo')
-      assert.equal(sidecar.blocker, null)
     } finally {
       await env.dispose()
       await server.dispose()
@@ -224,7 +193,7 @@ test('MatterAdapter stop cancels a queued handoff and WorkerRun settles canceled
   const env = await createWorkerEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity({ title: 'Cancel me' }, 'bot_1')
+    await bindIssue(env, 'bot_1', 'ISS-9')
     const client = new HttpMatterChannelClient({ baseUrl: server.baseUrl, token: async () => FAKE_MATTER_CHANNEL_TOKEN })
     const adapter = new MatterChannelAdapter({
       options: {
@@ -235,14 +204,18 @@ test('MatterAdapter stop cancels a queued handoff and WorkerRun settles canceled
         pollMs: 20,
       },
       client,
-      activity: env.activity,
     })
     env.workers.registerAdapter(adapter)
-    const run = await env.workers.startRun({ botId: 'bot_1', activityId: activity.activityId, goal: 'cancel me', adapter: 'matter-channel' })
+    const run = await env.workers.startRun({ botId: 'bot_1', issueId: 'ISS-9', goal: 'cancel me', adapter: 'matter-channel' })
     await env.scheduler.tick()
     await waitUntil(() => server.handoffList().length === 1)
     const handoff = server.latestHandoff()
     assert.ok(handoff)
+    // Wait until the adapter start returned and the run entered `running` so
+    // stopRun takes the active-adapter path (which cancels the handoff).
+    for (let i = 0; i < 200 && (await env.workers.getRun(run.workerRunId))?.state !== 'running'; i += 1) {
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
     const stopped = await env.workers.stopRun('bot_1', run.workerRunId, 'owner stopped')
     assert.equal(stopped.state, 'canceled')
     assert.equal(stopped.error?.code, 'canceled')
@@ -250,7 +223,6 @@ test('MatterAdapter stop cancels a queued handoff and WorkerRun settles canceled
     await env.scheduler.whenIdle()
     const canceled = await env.workers.getRun(run.workerRunId)
     assert.equal(canceled?.state, 'canceled')
-    assert.equal(env.events().filter(event => event.kind === 'worker/failed').length, 1)
     // Stopping a terminal handoff is a no-op for cancellation conflict/not-found.
     await adapter.stop({ externalId: handoff.id, handoffId: handoff.id, channelId: server.channelId }, 'again')
   } finally {
@@ -275,7 +247,7 @@ test('MatterAdapter wait reports timeout, attach resolves handoff, send is omitt
       client,
     })
     assert.equal((adapter as unknown as { send?: unknown }).send, undefined)
-    const handle = await adapter.start({ activityId: 'act_wait', goal: 'wait forever' }, {
+    const handle = await adapter.start({ issueId: 'ISS-wait', goal: 'wait forever' }, {
       workerRunId: 'wr_wait',
       botId: 'bot_wait',
       signal: new AbortController().signal,

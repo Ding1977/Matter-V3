@@ -1,0 +1,223 @@
+{
+  "startedAt": "2026-12-27T16:32:10.542Z",
+  "checks": {
+    "projectAndIssueCreated": true,
+    "botsLoaded": true,
+    "assignViaBridge": true,
+    "ownershipGuard": true,
+    "workerSucceeded": true,
+    "timelineStepProjected": true,
+    "timelineStepProgress": true,
+    "timelineReportProjected": true,
+    "reportLinksCarried": true,
+    "batchSourceIds": true,
+    "projectionIntentsConfirmed": true,
+    "workerRunsReadable": true,
+    "commentCreated": true,
+    "staleConflictNoOverwrite": true,
+    "closedDone": true,
+    "timelineIdempotent": true,
+    "noTranscriptKeys": true,
+    "ok": true
+  },
+  "steps": {
+    "project": {
+      "id": "PRJ-1",
+      "key": "R3C9",
+      "title": "R3 闭环验证项目 c9472b29"
+    },
+    "bot": {
+      "id": "bot_794cac58-a7da-4c37-a2be-e70e254740a7",
+      "name": "R3 Probe Bot c9472b29",
+      "matterMemberId": "USR-2",
+      "homeSessionId": "session-7e0f5b3b-8230-4ea8-bb8f-db2f2d7284e9"
+    },
+    "assign": {
+      "issue": {
+        "issueId": "ISS-1",
+        "status": "todo",
+        "rev": 2,
+        "assignees": [
+          "USR-2"
+        ]
+      },
+      "intentState": "confirmed",
+      "duplicate": false,
+      "replayDuplicate": true
+    },
+    "ownershipForbidden": {
+      "ok": false,
+      "code": "bots/forbidden",
+      "details": {
+        "reason": "issue-not-bound:ISS-1"
+      }
+    },
+    "workerStarted": {
+      "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+      "issueId": "ISS-1",
+      "state": "queued"
+    },
+    "workerSettled": {
+      "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+      "state": "succeeded",
+      "attempt": 1,
+      "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+      "summary": "R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+      "evidence": [],
+      "links": [
+        "pr"
+      ]
+    },
+    "timeline": {
+      "eventTypes": [
+        "bots/report",
+        "bots/step",
+        "bots/step",
+        "issue/assigned",
+        "issue/created"
+      ],
+      "totalItems": 5,
+      "steps": [
+        {
+          "content": "Implement the fix",
+          "status": "active",
+          "progress": {
+            "done": 1,
+            "total": 2
+          },
+          "sourceId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:1",
+          "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+          "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+          "index": 1
+        },
+        {
+          "content": "Read the issue and plan",
+          "status": "done",
+          "progress": {
+            "done": 1,
+            "total": 2
+          },
+          "sourceId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:0",
+          "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+          "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+          "index": 0
+        }
+      ],
+      "reports": [
+        {
+          "summary": "R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+          "status": "succeeded",
+          "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+          "sourceId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2:1",
+          "evidence": [],
+          "links": [
+            {
+              "kind": "pr",
+              "value": "https://example.invalid/pr/42"
+            }
+          ]
+        }
+      ]
+    },
+    "projectionIntents": [
+      {
+        "intentId": "mi_tl_3ab3c1ec56c469aa97ba",
+        "kind": "timeline-step",
+        "state": "confirmed",
+        "attempts": 1,
+        "sourceId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:0",
+        "requestId": "bot-timeline:bots/step:session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:0"
+      },
+      {
+        "intentId": "mi_tl_d3683999a9b075932d5c",
+        "kind": "timeline-step",
+        "state": "confirmed",
+        "attempts": 1,
+        "sourceId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:1",
+        "requestId": "bot-timeline:bots/step:session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:1"
+      },
+      {
+        "intentId": "mi_tl_6806362df70cae3258f2",
+        "kind": "timeline-report",
+        "state": "confirmed",
+        "attempts": 1,
+        "sourceId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2:1",
+        "requestId": "bot-timeline:bots/report:wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2:1"
+      }
+    ],
+    "listWorkerRuns": [
+      {
+        "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+        "issueId": "ISS-1",
+        "botId": "bot_794cac58-a7da-4c37-a2be-e70e254740a7",
+        "status": "succeeded",
+        "attempt": 1,
+        "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+        "summary": "R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. ht",
+        "evidence": [],
+        "links": [
+          {
+            "kind": "pr",
+            "value": "https://example.invalid/pr/42"
+          }
+        ]
+      }
+    ],
+    "comment": {
+      "intentState": "confirmed"
+    },
+    "doc": {
+      "id": "DOC-2"
+    },
+    "staleConflict": {
+      "stale": {
+        "ok": false,
+        "code": "bots/conflict",
+        "details": {
+          "rev": 3,
+          "requestId": "r3-close-stale-c9472b29",
+          "issueId": "ISS-1",
+          "entity": "issue"
+        }
+      },
+      "afterStatus": "todo",
+      "afterRev": 3,
+      "baseRevBefore": 3
+    },
+    "close": {
+      "status": "done",
+      "rev": 4,
+      "gate": {
+        "allowed": true,
+        "code": "ok",
+        "reason": "allowed"
+      },
+      "intentState": "confirmed"
+    },
+    "replay": {
+      "duplicate": true,
+      "beforeReplay": 8,
+      "afterReplay": 8
+    },
+    "workerLog": [
+      {
+        "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+        "call": 1,
+        "toolCount": 14,
+        "hasTodoWrite": true
+      },
+      {
+        "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+        "call": 2,
+        "toolCount": 14,
+        "hasTodoWrite": true
+      }
+    ]
+  },
+  "issueId": "ISS-1",
+  "issueTitle": "R3 闭环验证工单 c9472b29",
+  "projectId": "PRJ-1",
+  "emptyIssueId": "ISS-2",
+  "emptyIssueTitle": "R3 空态工单 c9472b29",
+  "finishedAt": "2026-12-27T16:32:11.244Z"
+}

@@ -1,24 +1,28 @@
 /**
- * Bot detail and settings dialog (S7b / §16.18).
- *
- * Reads `dshBots/getBot` and writes only through `dshBots/updateBot` with
- * optimistic `expectedRev` and idempotent `requestId`. Missing DTO fields hide
- * their whole section; SOUL/MEMORY, skills, whoCanAsk, permission mode and
- * Matter bindings stay read-only projections.
+ * Bot detail and settings (R2): inline panel detail or modal dialog sharing
+ * one form. Reads `dshBots/getBot` and writes only through `dshBots/updateBot`
+ * with optimistic `expectedRev` and idempotent `requestId`. Missing DTO fields
+ * hide their whole section; SOUL/MEMORY, skills, whoCanAsk, member binding,
+ * permission mode, folder, and legacy Home stay read-only projections.
+ * Home session actions: open native conversation, create/repair Home, and
+ * archive/restore, each through the injected owner-only Remote callbacks.
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type {
+  ArchiveBotRequestDto,
   BotDetailDto,
   BotLaunchDto,
+  RestoreBotRequestDto,
   UpdateBotPatchDto,
   UpdateBotRequestDto,
 } from '../../shared/remote-types.ts'
 import { newRequestId, type RemoteOutcome } from '../bots-store.ts'
 import { truncateText, type Translate } from '../model.ts'
-import { IconClose, IconRetry, IconWarning } from '../primitives/icons.tsx'
-import { useModalLayer } from '../primitives/modal-layer.ts'
-import { focusWithoutRing } from '../primitives/platform.ts'
+import {
+  IconCloseOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Modal, Switch, focusWithoutRing,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import css from './BotsWorkspace.module.css'
 
 export interface BotDetailDialogProps {
   readonly botId: string
@@ -28,6 +32,16 @@ export interface BotDetailDialogProps {
   readonly onClose: () => void
   readonly onChanged?: () => void
   readonly onToast?: (text: string, tone?: 'success' | 'warning' | 'error') => void
+  /** Panel presentation keeps the form inline; `dialog` (default) wraps it as a modal. */
+  readonly mode?: 'dialog' | 'inline'
+  /** Open a native DSH session (Bot Home / legacy read-only Home / Home repair). */
+  readonly onOpenSession?: (sessionId: string) => void
+  /** Create or repair the Bot's `matter-bot` Home session. */
+  readonly onEnsureHome?: (botId: string) => Promise<RemoteOutcome<BotDetailDto>>
+  /** Archive the Bot (owner-only, expectedRev). */
+  readonly onArchive?: (request: ArchiveBotRequestDto) => Promise<RemoteOutcome<BotDetailDto>>
+  /** Restore an archived Bot (owner-only, expectedRev). */
+  readonly onRestore?: (request: RestoreBotRequestDto) => Promise<RemoteOutcome<BotDetailDto>>
 }
 
 interface SaveErrorState {
@@ -77,7 +91,7 @@ function JsonValue({ value }: { readonly value: unknown }) {
           return String(value)
         }
       })()
-  return <code className="dsh-bots-settings-json" title={text}>{truncateText(text, 160) ?? text}</code>
+  return <code className={css.settingsJson} title={text}>{truncateText(text, 160) ?? text}</code>
 }
 
 /**
@@ -86,6 +100,7 @@ function JsonValue({ value }: { readonly value: unknown }) {
  */
 export function BotDetailDialog({
   botId, t, loadBotDetail, saveBot, onClose, onChanged, onToast,
+  mode = 'dialog', onOpenSession, onEnsureHome, onArchive, onRestore,
 }: BotDetailDialogProps) {
   const titleId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const nameId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
@@ -106,12 +121,14 @@ export function BotDetailDialog({
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<SaveErrorState | undefined>(undefined)
   const [savedInfo, setSavedInfo] = useState<string | undefined>(undefined)
+  const [homeBusy, setHomeBusy] = useState(false)
+  const [homeError, setHomeError] = useState<string | undefined>(undefined)
 
   const close = useCallback(() => {
     if (!savingRef.current) onClose()
   }, [onClose])
-  useModalLayer(dialogRef, true, close)
-  // Move initial focus from the loading-state Close button to the name field once rendered.
+  // Move initial focus from the loading-state Close button to the name field once rendered
+  // (the official Modal layer owns Escape/Tab/return focus for dialog mode).
   useEffect(() => {
     if (!autoFocusPending.current) return
     const target = dialogRef.current?.querySelector<HTMLElement>('[data-modal-autofocus]')
@@ -268,6 +285,46 @@ export function BotDetailDialog({
     setSaving(false)
   }
 
+  const runHomeAction = async (
+    action: (() => Promise<RemoteOutcome<BotDetailDto>>) | undefined,
+  ): Promise<void> => {
+    if (action === undefined || homeBusy) return
+    setHomeBusy(true)
+    setHomeError(undefined)
+    let outcome: RemoteOutcome<BotDetailDto>
+    try {
+      outcome = await action()
+    } catch (error: unknown) {
+      outcome = { ok: false, error: { code: 'load-failed', message: error instanceof Error ? error.message : String(error) } }
+    }
+    if (!mountedRef.current) return
+    setHomeBusy(false)
+    if (outcome.ok) {
+      setDetail(outcome.value)
+      initForm(outcome.value)
+      setSaveError(undefined)
+      onChanged?.()
+    } else {
+      setHomeError(codeOf(outcome.error))
+    }
+  }
+
+  const ensureHome = (): void => {
+    void runHomeAction(onEnsureHome === undefined ? undefined : () => onEnsureHome(botId))
+  }
+  const archive = (): void => {
+    if (detail === undefined) return
+    void runHomeAction(onArchive === undefined
+      ? undefined
+      : () => onArchive({ requestId: newRequestId(), botId, expectedRev: detail.rev }))
+  }
+  const restore = (): void => {
+    if (detail === undefined) return
+    void runHomeAction(onRestore === undefined
+      ? undefined
+      : () => onRestore({ requestId: newRequestId(), botId, expectedRev: detail.rev }))
+  }
+
   const dialogTitle = t('bot.detail.title')
   const agentPreset = detail?.agentPreset ?? detail?.agent
   const showAgent = detail !== undefined && (
@@ -294,9 +351,12 @@ export function BotDetailDialog({
     ? []
     : [
         detail.hostId === undefined ? undefined : { key: 'hostId', label: t('bot.detail.hostId'), value: detail.hostId },
+        detail.folder === undefined ? undefined : { key: 'folder', label: t('bot.detail.folder'), value: detail.folder },
         detail.homeDir === undefined ? undefined : { key: 'homeDir', label: t('bot.detail.homeDir'), value: detail.homeDir },
         detail.homeSessionId === undefined ? undefined : { key: 'homeSession', label: t('bot.detail.homeSession'), value: detail.homeSessionId },
+        detail.legacyHomeSessionId === undefined ? undefined : { key: 'legacyHomeSession', label: t('bot.detail.legacyHomeSession'), value: detail.legacyHomeSessionId },
         detail.homeSessionState === undefined ? undefined : { key: 'homeSessionState', label: t('bot.detail.homeSessionState'), value: detail.homeSessionState },
+        detail.matterMemberId === undefined ? undefined : { key: 'matterMemberId', label: t('bot.detail.matterMemberId'), value: detail.matterMemberId },
         detail.channelName === undefined && detail.channelId === undefined
           ? undefined
           : {
@@ -306,40 +366,34 @@ export function BotDetailDialog({
             },
       ].filter((row): row is { key: string; label: string; value: string } => row !== undefined)
 
-  return (
-    <div className="dsh-bots-dialog-layer dsh-bots-bot-layer" data-bot-detail={botId}>
-      <div className="dsh-bots-dialog-mask" aria-hidden="true" onClick={close} />
-      <div
-        ref={dialogRef}
-        className="dsh-bots-dialog dsh-bots-detail-dialog dsh-bots-bot-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-      >
-        <div className="dsh-bots-dialog-head">
-          <h2 id={titleId} className="dsh-bots-dialog-title">{dialogTitle}</h2>
-          <button
-            type="button"
-            className="dsh-bots-icon-btn"
-            data-bot-detail-close=""
-            aria-label={t('bot.detail.close')}
-            disabled={saving}
-            onClick={close}
-          >
-            <IconClose size={14} />
-          </button>
-        </div>
+  const inline = mode === 'inline'
+  const body = (
+    <>
+        {inline && (
+          <div className={css.dialogHead}>
+            <h2 id={titleId} className={css.dialogTitle} data-bot-detail-title="">{detail?.name ?? dialogTitle}</h2>
+            <button
+              type="button"
+              className={css.iconBtn}
+              data-bot-detail-close=""
+              aria-label={t('bot.detail.back')}
+              disabled={saving}
+              onClick={close}
+            >
+              <IconCloseOutlineRegular size={14} />
+            </button>
+          </div>
+        )}
 
         {loading && detail === undefined ? (
-          <div className="dsh-bots-state" role="status" data-bot-state="loading">
-            <span className="dsh-bots-spinner" aria-hidden="true" />
+          <div className={css.state} role="status" data-bot-state="loading">
+            <span className={css.spinner} aria-hidden="true" />
             <span>{t('bot.detail.loading')}</span>
           </div>
         ) : loadError !== undefined && detail === undefined ? (
-          <div className="dsh-bots-state dsh-bots-bots-error" role="alert" data-bot-state="error">
-            <IconWarning size={14} />
-            <span className="dsh-bots-state-text">
+          <div className={[css.state, css.stateError].filter(Boolean).join(' ')} role="alert" data-bot-state="error">
+            <IconWarningOutlineRegular size={14} />
+            <span className={css.stateText}>
               {loadError === 'bots/not-found'
                 ? t('bot.detail.notFound')
                 : loadError === 'bots/forbidden'
@@ -347,28 +401,28 @@ export function BotDetailDialog({
                   : loadError === 'bots/not-ready'
                     ? t('bot.detail.notReady')
                     : t('bot.detail.error')}
-              <span className="dsh-bots-state-code"> {loadError}</span>
+              <span className={css.stateCode}> {loadError}</span>
             </span>
-            <button type="button" className="dsh-bots-retry" onClick={retryLoad}>
-              <IconRetry size={12} /> {t('bots.retry')}
+            <button type="button" className={css.retry} data-bot-retry="" onClick={retryLoad}>
+              <IconRefreshOutlineRegular size={12} /> {t('bots.retry')}
             </button>
           </div>
         ) : detail !== undefined ? (
           <form
-            className="dsh-bots-settings-form"
+            className={css.settingsForm}
             data-bot-state="ready"
             onSubmit={(event) => { void submit(event) }}
             noValidate
           >
-            <div className="dsh-bots-settings-body">
-              <section className="dsh-bots-detail-section" data-settings-section="general">
-                <h3 className="dsh-bots-detail-heading">{t('bot.detail.sectionGeneral')}</h3>
-                <div className="dsh-bots-settings-field">
-                  <label className="dsh-bots-field-label" htmlFor={nameId}>{t('bot.detail.name')}</label>
+            <div className={css.settingsBody}>
+              <section className={css.detailSection} data-settings-section="general">
+                <h3 className={css.detailHeading}>{t('bot.detail.sectionGeneral')}</h3>
+                <div className={css.settingsField}>
+                  <label className={css.fieldLabel} htmlFor={nameId}>{t('bot.detail.name')}</label>
                   <input
                     ref={nameInputRef}
                     id={nameId}
-                    className="dsh-bots-input"
+                    className={css.input}
                     data-bot-name-input=""
                     data-modal-autofocus
                     type="text"
@@ -381,34 +435,30 @@ export function BotDetailDialog({
                     }}
                   />
                 </div>
-                <div className="dsh-bots-settings-field dsh-bots-settings-switch-row">
-                  <div className="dsh-bots-settings-switch-text">
-                    <span className="dsh-bots-settings-switch-label">{t('bot.detail.paused')}</span>
-                    <span className="dsh-bots-detail-muted">{t('bot.detail.pausedHint')}</span>
+                <div className={[css.settingsField, css.switchRow].filter(Boolean).join(' ')}>
+                  <div className={css.switchText}>
+                    <span className={css.switchLabel}>{t('bot.detail.paused')}</span>
+                    <span className={css.muted}>{t('bot.detail.pausedHint')}</span>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={paused}
-                    data-bot-paused-switch=""
-                    className={`dsh-bots-switch${paused ? ' is-checked' : ''}`}
-                    disabled={saving}
-                    aria-label={t('bot.detail.paused')}
-                    onClick={() => {
-                      setPaused(value => !value)
-                      setSaveError(undefined)
-                    }}
-                  >
-                    <span className="dsh-bots-switch-thumb" aria-hidden="true" />
-                    <span className="dsh-bots-switch-text">
+                  <span className={css.switchRowEnd} data-bot-paused-switch="">
+                    <Switch
+                      checked={paused}
+                      onChange={(next) => {
+                        setPaused(next)
+                        setSaveError(undefined)
+                      }}
+                      disabled={saving}
+                      label={t('bot.detail.paused')}
+                    />
+                    <span className={css.switchText}>
                       {paused ? t('bot.detail.pausedOn') : t('bot.detail.pausedOff')}
                     </span>
-                  </button>
+                  </span>
                 </div>
                 {metaRows.length > 0 && (
-                  <dl className="dsh-bots-settings-meta">
+                  <dl className={css.meta}>
                     {metaRows.map(row => (
-                      <div key={row.key} className="dsh-bots-settings-meta-row" data-settings-meta={row.key}>
+                      <div key={row.key} className={css.metaRow} data-settings-meta={row.key}>
                         <dt>{row.label}</dt>
                         <dd title={row.value}>{truncateText(row.value, 200) ?? row.value}</dd>
                       </div>
@@ -416,26 +466,26 @@ export function BotDetailDialog({
                   </dl>
                 )}
                 {(detail.channelName !== undefined || detail.channelId !== undefined) && (
-                  <p className="dsh-bots-detail-muted">{t('bot.detail.matterNote')}</p>
+                  <p className={css.muted}>{t('bot.detail.matterNote')}</p>
                 )}
               </section>
 
               {showAgent && (
-                <section className="dsh-bots-detail-section" data-settings-section="agent">
-                  <h3 className="dsh-bots-detail-heading">{t('bot.detail.sectionAgent')}</h3>
+                <section className={css.detailSection} data-settings-section="agent">
+                  <h3 className={css.detailHeading}>{t('bot.detail.sectionAgent')}</h3>
                   {agentPreset !== undefined && (
-                    <div className="dsh-bots-settings-readonly" data-settings-readonly="agentPreset">
-                      <span className="dsh-bots-field-label">{t('bot.detail.agentPreset')}</span>
-                      <span className="dsh-bots-settings-value" title={agentPreset}>{truncateText(agentPreset, 160) ?? agentPreset}</span>
-                      <span className="dsh-bots-detail-muted" data-agent-preset-hint="">{t('bot.detail.agentPresetLocked')}</span>
+                    <div className={css.readonly} data-settings-readonly="agentPreset">
+                      <span className={css.fieldLabel}>{t('bot.detail.agentPreset')}</span>
+                      <span className={css.value} data-settings-value="" title={agentPreset}>{truncateText(agentPreset, 160) ?? agentPreset}</span>
+                      <span className={css.muted} data-agent-preset-hint="">{t('bot.detail.agentPresetLocked')}</span>
                     </div>
                   )}
                   {showModel && (
-                    <div className="dsh-bots-settings-field">
-                      <label className="dsh-bots-field-label" htmlFor={modelId}>{t('bot.detail.model')}</label>
+                    <div className={css.settingsField}>
+                      <label className={css.fieldLabel} htmlFor={modelId}>{t('bot.detail.model')}</label>
                       <input
                         id={modelId}
-                        className="dsh-bots-input"
+                        className={css.input}
                         data-bot-model-input=""
                         type="text"
                         value={model}
@@ -450,12 +500,12 @@ export function BotDetailDialog({
                     </div>
                   )}
                   {launchOptionEntries.length > 0 && (
-                    <div className="dsh-bots-settings-readonly" data-settings-readonly="launchOptions">
-                      <span className="dsh-bots-field-label">{t('bot.detail.launchOptions')}</span>
-                      <ul className="dsh-bots-settings-options">
+                    <div className={css.readonly} data-settings-readonly="launchOptions">
+                      <span className={css.fieldLabel}>{t('bot.detail.launchOptions')}</span>
+                      <ul className={css.settingsOptions}>
                         {launchOptionEntries.map(([key, value]) => (
                           <li key={key}>
-                            <span className="dsh-bots-settings-option-key">{key}</span>
+                            <span className={css.settingsOptionKey}>{key}</span>
                             <JsonValue value={value} />
                           </li>
                         ))}
@@ -463,28 +513,28 @@ export function BotDetailDialog({
                     </div>
                   )}
                   {detail.permissionMode !== undefined && (
-                    <div className="dsh-bots-settings-readonly" data-settings-readonly="permissionMode">
-                      <span className="dsh-bots-field-label">{t('bot.detail.permissionMode')}</span>
-                      <span className="dsh-bots-settings-value" title={detail.permissionMode}>{detail.permissionMode}</span>
-                      <span className="dsh-bots-detail-muted">{t('bot.detail.permissionHint')}</span>
+                    <div className={css.readonly} data-settings-readonly="permissionMode">
+                      <span className={css.fieldLabel}>{t('bot.detail.permissionMode')}</span>
+                      <span className={css.value} data-settings-value="" title={detail.permissionMode}>{detail.permissionMode}</span>
+                      <span className={css.muted}>{t('bot.detail.permissionHint')}</span>
                     </div>
                   )}
                 </section>
               )}
 
               {showSoul && (
-                <section className="dsh-bots-detail-section" data-settings-section="soul">
-                  <h3 className="dsh-bots-detail-heading">{t('bot.detail.sectionSoul')}</h3>
+                <section className={css.detailSection} data-settings-section="soul">
+                  <h3 className={css.detailHeading}>{t('bot.detail.sectionSoul')}</h3>
                   {soulPreview !== undefined && (
-                    <div className="dsh-bots-settings-readonly" data-settings-readonly="soulPreview">
-                      <span className="dsh-bots-field-label">{t('bot.detail.soulPreview')}</span>
-                      <p className="dsh-bots-soul-preview" title={detail.soulPreview}>{soulPreview}</p>
+                    <div className={css.readonly} data-settings-readonly="soulPreview">
+                      <span className={css.fieldLabel}>{t('bot.detail.soulPreview')}</span>
+                      <p className={css.soulPreview} data-bot-soul-preview="" title={detail.soulPreview}>{soulPreview}</p>
                     </div>
                   )}
                   {detail.memoryTopicCount !== undefined && (
-                    <div className="dsh-bots-settings-readonly" data-settings-readonly="memoryTopicCount">
-                      <span className="dsh-bots-field-label">{t('bot.detail.memoryTopics')}</span>
-                      <span className="dsh-bots-settings-value">
+                    <div className={css.readonly} data-settings-readonly="memoryTopicCount">
+                      <span className={css.fieldLabel}>{t('bot.detail.memoryTopics')}</span>
+                      <span className={css.value} data-settings-value="">
                         {t('bot.detail.memoryCount', { count: detail.memoryTopicCount })}
                       </span>
                     </div>
@@ -493,50 +543,50 @@ export function BotDetailDialog({
               )}
 
               {showAccess && (
-                <section className="dsh-bots-detail-section" data-settings-section="access">
-                  <h3 className="dsh-bots-detail-heading">{t('bot.detail.sectionAccess')}</h3>
+                <section className={css.detailSection} data-settings-section="access">
+                  <h3 className={css.detailHeading}>{t('bot.detail.sectionAccess')}</h3>
                   {(detail.whoCanAsk !== undefined || detail.whoCanAskCount !== undefined) && (
-                    <div className="dsh-bots-settings-readonly" data-settings-readonly="whoCanAsk">
-                      <span className="dsh-bots-field-label">{t('bot.detail.whoCanAsk')}</span>
+                    <div className={css.readonly} data-settings-readonly="whoCanAsk">
+                      <span className={css.fieldLabel}>{t('bot.detail.whoCanAsk')}</span>
                       {detail.whoCanAsk !== undefined ? (
                         detail.whoCanAsk.length === 0 ? (
-                          <span className="dsh-bots-detail-muted">{t('bot.detail.whoCanAskEmpty')}</span>
+                          <span className={css.muted}>{t('bot.detail.whoCanAskEmpty')}</span>
                         ) : (
-                          <ul className="dsh-bots-detail-list">
+                          <ul className={css.detailList}>
                             {detail.whoCanAsk.map((entry, index) => (
                               <li key={`${entry.kind}:${entry.name}:${index}`} data-who-can-ask={entry.kind}>
-                                <span className="dsh-bots-chip">{entry.kind}</span>
+                                <span className={css.chip}>{entry.kind}</span>
                                 <span>{truncateText(entry.name, 120) ?? entry.name}</span>
-                                {entry.source !== undefined && <span className="dsh-bots-detail-muted">{entry.source}</span>}
+                                {entry.source !== undefined && <span className={css.muted}>{entry.source}</span>}
                               </li>
                             ))}
                           </ul>
                         )
                       ) : (
-                        <span className="dsh-bots-settings-value">
+                        <span className={css.value} data-settings-value="">
                           {t('bot.detail.whoCanAskCount', { count: detail.whoCanAskCount ?? 0 })}
                         </span>
                       )}
                     </div>
                   )}
                   {(detail.skills !== undefined || detail.skillsCount !== undefined) && (
-                    <div className="dsh-bots-settings-readonly" data-settings-readonly="skills">
-                      <span className="dsh-bots-field-label">{t('bot.detail.skills')}</span>
+                    <div className={css.readonly} data-settings-readonly="skills">
+                      <span className={css.fieldLabel}>{t('bot.detail.skills')}</span>
                       {detail.skills !== undefined ? (
                         detail.skills.length === 0 ? (
-                          <span className="dsh-bots-detail-muted">{t('bot.detail.skillsEmpty')}</span>
+                          <span className={css.muted}>{t('bot.detail.skillsEmpty')}</span>
                         ) : (
-                          <ul className="dsh-bots-detail-list">
+                          <ul className={css.detailList}>
                             {detail.skills.map((skill, index) => (
                               <li key={`${skill.name}:${index}`} data-skill={skill.name}>
                                 <span>{truncateText(skill.name, 120) ?? skill.name}</span>
-                                <span className="dsh-bots-detail-muted">{truncateText(skill.source, 120) ?? skill.source}</span>
+                                <span className={css.muted}>{truncateText(skill.source, 120) ?? skill.source}</span>
                               </li>
                             ))}
                           </ul>
                         )
                       ) : (
-                        <span className="dsh-bots-settings-value">
+                        <span className={css.value} data-settings-value="">
                           {t('bot.detail.skillsCount', { count: detail.skillsCount ?? 0 })}
                         </span>
                       )}
@@ -545,8 +595,101 @@ export function BotDetailDialog({
                 </section>
               )}
 
+              {detail !== undefined && (
+                <section className={css.detailSection} data-settings-section="home">
+                  <h3 className={css.detailHeading}>{t('bot.detail.sectionHome')}</h3>
+                  <div className={css.readonly} data-settings-readonly="homeSession">
+                    {detail.homeSessionId !== undefined ? (
+                      <span className={css.value} data-settings-value="" data-home-session-id={detail.homeSessionId}>
+                        {detail.homeSessionId}
+                      </span>
+                    ) : (
+                      <span className={css.muted}>{t('bot.detail.homeMissing')}</span>
+                    )}
+                    {detail.homeSessionState !== undefined && (
+                      <span className={css.muted} data-home-session-state={detail.homeSessionState}>
+                        {t('bot.detail.homeSessionStateValue', { state: detail.homeSessionState })}
+                      </span>
+                    )}
+                  </div>
+                  {detail.legacyHomeSessionId !== undefined && (
+                    <div className={css.readonly} data-settings-readonly="legacyHomeSession">
+                      <span className={css.fieldLabel}>{t('bot.detail.legacyHomeSession')}</span>
+                      <span className={css.value} data-settings-value="" data-legacy-home-session-id={detail.legacyHomeSessionId}>
+                        {detail.legacyHomeSessionId}
+                      </span>
+                      <span className={css.muted}>{t('bot.detail.legacyHomeReadOnly')}</span>
+                      {onOpenSession !== undefined && (
+                        <button
+                          type="button"
+                          className={css.button}
+                          data-bot-open-legacy-home=""
+                          onClick={() => { onOpenSession(detail.legacyHomeSessionId as string) }}
+                        >
+                          {t('bot.detail.openLegacyHome')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className={css.settingsActionsRow}>
+                    <button
+                      type="button"
+                      className={css.button}
+                      data-bot-open-home=""
+                      disabled={detail.homeSessionId === undefined || onOpenSession === undefined}
+                      onClick={() => { if (detail.homeSessionId !== undefined) onOpenSession?.(detail.homeSessionId) }}
+                    >
+                      {t('bot.detail.openHome')}
+                    </button>
+                    <button
+                      type="button"
+                      className={css.button}
+                      data-bot-ensure-home=""
+                      disabled={homeBusy || saving || onEnsureHome === undefined}
+                      onClick={ensureHome}
+                    >
+                      {detail.homeSessionId === undefined ? t('bot.detail.createHome') : t('bot.detail.repairHome')}
+                    </button>
+                  </div>
+                  {homeError !== undefined && (
+                    <p className={css.dialogError} role="alert" data-bot-home-error={homeError}>
+                      {saveErrorMessage(homeError, t)}
+                    </p>
+                  )}
+                  {detail.archivedAt !== undefined ? (
+                    <div className={css.readonly} data-settings-readonly="archived">
+                      <span className={css.muted}>{t('bot.detail.archivedHint')}</span>
+                      <button
+                        type="button"
+                        className={css.button}
+                        data-bot-restore=""
+                        disabled={homeBusy || saving || onRestore === undefined}
+                        onClick={restore}
+                      >
+                        {t('bot.detail.restore')}
+                      </button>
+                    </div>
+                  ) : (
+                    onArchive !== undefined && (
+                      <div className={css.readonly} data-settings-readonly="archive">
+                        <span className={css.muted}>{t('bot.detail.archiveHint')}</span>
+                        <button
+                          type="button"
+                          className={css.button}
+                          data-bot-archive=""
+                          disabled={homeBusy || saving}
+                          onClick={archive}
+                        >
+                          {t('bot.detail.archive')}
+                        </button>
+                      </div>
+                    )
+                  )}
+                </section>
+              )}
+
               {saveError !== undefined && (
-                <p className="dsh-bots-dialog-error" role="alert" data-bot-save-error={saveError.code ?? 'error'}>
+                <p className={css.dialogError} role="alert" data-bot-save-error={saveError.code ?? 'error'}>
                   {saveError.kind === 'validation'
                     ? saveError.code === 'name-empty'
                       ? t('bot.detail.nameRequired')
@@ -561,13 +704,13 @@ export function BotDetailDialog({
                 </p>
               )}
               {savedInfo !== undefined && (
-                <p className="dsh-bots-detail-success" role="status" data-bot-save-status="">{savedInfo}</p>
+                <p className={css.detailSuccess} role="status" data-bot-save-status="">{savedInfo}</p>
               )}
             </div>
-            <div className="dsh-bots-dialog-actions dsh-bots-settings-actions">
+            <div className={[css.dialogActions, css.settingsActions].filter(Boolean).join(' ')}>
               <button
                 type="submit"
-                className="dsh-bots-button dsh-bots-button-primary"
+                className={[css.button, css.buttonPrimary].filter(Boolean).join(' ')}
                 data-bot-save=""
                 disabled={saving}
                 aria-busy={saving || undefined}
@@ -577,7 +720,34 @@ export function BotDetailDialog({
             </div>
           </form>
         ) : null}
+    </>
+  )
+  if (inline) {
+    return (
+      <div className={css.botPanelInline} data-bot-detail={botId} data-bot-detail-mode="inline">
+        <div
+          ref={dialogRef}
+          className={[css.detailDialog, css.botDialog].filter(Boolean).join(' ')}
+          role="region"
+          aria-labelledby={titleId}
+        >
+          {body}
+        </div>
       </div>
-    </div>
+    )
+  }
+  return (
+    <Modal
+        open
+        onClose={close}
+        title={dialogTitle}
+        closeLabel={t('bot.detail.close')}
+        className={[css.detailDialog, css.botDialog].filter(Boolean).join(' ')}
+        contentClassName={css.dialogContent}
+      >
+        <div ref={dialogRef} className={css.dialogContent} tabIndex={-1} data-bot-detail={botId} data-bot-detail-mode="dialog">
+          {body}
+        </div>
+    </Modal>
   )
 }

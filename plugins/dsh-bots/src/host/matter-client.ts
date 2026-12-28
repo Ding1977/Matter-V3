@@ -118,6 +118,32 @@ export interface MatterSetStatusInput {
   readonly noDeliverableReason?: string
 }
 
+/** One bot timeline projection write (step or report) sent to Matter. */
+export interface MatterAppendBotTimelineInput {
+  readonly requestId: string
+  readonly issueId: string
+  readonly sourceKind: 'dsh-todo' | 'dsh-report'
+  readonly sourceId: string
+  readonly event: 'bots/step' | 'bots/report'
+  readonly actorId?: string
+  readonly at?: number
+  readonly payload: Readonly<Record<string, unknown>>
+}
+
+/** Result of one bot timeline projection write. */
+export interface MatterAppendBotTimelineResult {
+  readonly seq: number
+  readonly eventType: string
+  readonly duplicate: boolean
+}
+
+/** Options for one authoritative assignee replacement. */
+export interface MatterSetAssigneesInput {
+  readonly issueId: string
+  readonly memberIds: readonly string[]
+  readonly requestId: string
+}
+
 /** Options for one comment write. */
 export interface MatterCreateCommentInput {
   readonly issueId: string
@@ -148,6 +174,10 @@ export interface MatterClient {
   createIssue(input: MatterCreateIssueInput): Promise<MatterIssueView>
   /** Change status with Matter's `baseRev` compare-and-set. */
   setStatus(input: MatterSetStatusInput): Promise<MatterIssueView>
+  /** Replace the assignee set through Matter's `matterIssues/setAssignees`; `requestId` is idempotent. */
+  setAssignees?(input: MatterSetAssigneesInput): Promise<readonly string[]>
+  /** Append one bot timeline projection row (step or report) as Matter activity; uid/requestId idempotent. */
+  appendBotTimeline?(input: MatterAppendBotTimelineInput): Promise<MatterAppendBotTimelineResult>
   /** Create one issue comment; `requestId` is idempotent on the Matter side. */
   createComment(input: MatterCreateCommentInput): Promise<MatterCommentView>
   /** List one issue's comments for answer matching and excerpting. */
@@ -407,6 +437,41 @@ export function matterFrameFromSseBlock(block: ParsedSseBlock): MatterEventFrame
   })
 }
 
+/** Map one Matter endpoint error envelope onto the stable Matter client failure codes. */
+function mapEndpointError(code: string, message: string, details: Record<string, unknown>): MatterClientError {
+  const lowered = message.toLowerCase()
+  if (code === 'issue/conflict' || code === 'matter/conflict') {
+    const currentRev = numberOrUndefined(details.rev)
+    return new MatterClientError('matter/conflict', message || 'Matter revision conflict', {
+      retryable: false,
+      ...(currentRev === undefined ? {} : { currentRev }),
+      causeCode: code,
+    })
+  }
+  if (code === 'issue/deliverable-required') {
+    return new MatterClientError('matter/gate', message || 'Matter completion gate refused', { retryable: false, causeCode: code })
+  }
+  if (code === 'issue/not-found' || code === 'http/not-found' || lowered.includes('not found')) {
+    return new MatterClientError('matter/not-found', message || 'Matter entity was not found', { retryable: false, causeCode: code })
+  }
+  if (code === 'issue/forbidden' || code === 'remote-access/denied' || lowered.includes('may not')) {
+    return new MatterClientError('matter/forbidden', message || 'Matter denied this operation', { retryable: false, causeCode: code })
+  }
+  if (code === 'identity/unauthorized') {
+    return new MatterClientError('matter/unauthorized', message || 'Matter rejected the Bot credential', { retryable: false, causeCode: code })
+  }
+  if (code === 'issue/invalid' || code === 'http/invalid-request' || code === 'gateway/bad-request') {
+    return new MatterClientError('matter/invalid', message || 'Matter rejected the request', { retryable: false, causeCode: code })
+  }
+  if (code === 'http/too-large') {
+    return new MatterClientError('matter/invalid', message || 'Matter rejected an oversized request', { retryable: false, causeCode: code })
+  }
+  if (code === 'http/internal') {
+    return new MatterClientError('matter/unavailable', message || 'Matter internal failure', { retryable: true, causeCode: code })
+  }
+  return new MatterClientError('matter/tool', message || 'Matter endpoint failed', { retryable: false, causeCode: code })
+}
+
 function mapHttpStatus(status: number, causeCode = `http/${status}`): MatterClientError {
   if (status === 401) return new MatterClientError('matter/unauthorized', 'Matter rejected the Bot credential', { retryable: false, status, causeCode })
   if (status === 403) return new MatterClientError('matter/forbidden', 'Matter denied this operation', { retryable: false, status, causeCode })
@@ -546,6 +611,51 @@ export class HttpMatterClient implements MatterClient {
     }
   }
 
+  /** Call one Matter HTTP JSON endpoint (`/api/<namespace>/<method>`) and unwrap the envelope. */
+  private async callApi<T>(endpoint: string, args: Readonly<Record<string, unknown>>): Promise<T> {
+    const token = await this.token()
+    const url = `${this.baseUrl}/api/${endpoint}`
+    let response: Response
+    try {
+      response = await this.fetchImpl(url, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify({ args }),
+        signal: AbortSignal.timeout(this.requestTimeoutMs),
+      })
+    } catch (error) {
+      const nameOf = error instanceof Error ? error.name : ''
+      const causeCode = nameOf === 'TimeoutError' || nameOf === 'AbortError' ? 'timeout' : 'network'
+      throw new MatterClientError('matter/unavailable', 'Matter request failed', { retryable: true, causeCode, cause: error })
+    }
+    let payload: unknown
+    try {
+      payload = await response.json() as unknown
+    } catch {
+      throw new MatterClientError('matter/unavailable', 'Matter returned a non-JSON response', {
+        retryable: true,
+        status: response.status,
+        causeCode: 'bad-response',
+      })
+    }
+    if (!response.ok) throw mapHttpStatus(response.status)
+    if (!isRecord(payload) || typeof payload.ok !== 'boolean') {
+      throw new MatterClientError('matter/invalid', 'Matter returned a malformed envelope', { causeCode: 'bad-envelope' })
+    }
+    if (payload.ok === false) {
+      const failure = isRecord(payload.error) ? payload.error : {}
+      const code = typeof failure.code === 'string' ? failure.code : 'http/error'
+      const message = typeof failure.message === 'string' ? failure.message : 'Matter endpoint failed'
+      const details = isRecord(failure.details) ? failure.details : {}
+      throw mapEndpointError(code, message, details)
+    }
+    return payload.value as T
+  }
+
   private contentText(result: Record<string, unknown>): string {
     const content = result.content
     if (!Array.isArray(content)) return ''
@@ -561,7 +671,11 @@ export class HttpMatterClient implements MatterClient {
     const raw = await this.callTool<Record<string, unknown>>('matter_issue', { action: 'get', issueId })
     if (!isRecord(raw)) throw new MatterClientError('matter/invalid', 'Matter returned a malformed issue')
     const issueRaw = isRecord(raw.issue) ? raw.issue : raw
-    return normalizeIssue(issueRaw, raw.links ?? issueRaw.links)
+    // The MCP get result carries `assignees` beside `issue` (not inside it).
+    const merged = Array.isArray(raw.assignees) && isRecord(raw.issue) && !Array.isArray(issueRaw.assignees)
+      ? { ...issueRaw, assignees: raw.assignees }
+      : issueRaw
+    return normalizeIssue(merged, raw.links ?? issueRaw.links)
   }
 
   async createIssue(input: MatterCreateIssueInput): Promise<MatterIssueView> {
@@ -587,6 +701,43 @@ export class HttpMatterClient implements MatterClient {
     })
     if (!isRecord(raw)) throw new MatterClientError('matter/invalid', 'Matter returned a malformed issue')
     return normalizeIssue(isRecord(raw.issue) ? raw.issue : raw, raw.links)
+  }
+
+  async setAssignees(input: MatterSetAssigneesInput): Promise<readonly string[]> {
+    // Matter's setAssignees request has no requestId field; callers keep their
+    // own matter_intents idempotency key and avoid duplicate state writes.
+    void input.requestId
+    const raw = await this.callApi<unknown>('matterIssues/setAssignees', {
+      request: { issueId: input.issueId, memberIds: [...input.memberIds] },
+    })
+    if (!Array.isArray(raw) || raw.some(item => typeof item !== 'string')) {
+      throw new MatterClientError('matter/invalid', 'Matter returned malformed assignees')
+    }
+    return raw as readonly string[]
+  }
+
+  async appendBotTimeline(input: MatterAppendBotTimelineInput): Promise<MatterAppendBotTimelineResult> {
+    const raw = await this.callApi<Record<string, unknown>>('matterIssues/appendBotTimeline', {
+      request: {
+        requestId: input.requestId,
+        issueId: input.issueId,
+        sourceKind: input.sourceKind,
+        sourceId: input.sourceId,
+        event: input.event,
+        ...(input.actorId === undefined ? {} : { actorId: input.actorId }),
+        ...(input.at === undefined ? {} : { at: input.at }),
+        payload: input.payload,
+      },
+    })
+    if (!isRecord(raw) || !isRecord(raw.item)) {
+      throw new MatterClientError('matter/invalid', 'Matter returned a malformed timeline result')
+    }
+    const seq = numberOrUndefined(raw.item.seq)
+    const eventType = typeof raw.item.eventType === 'string' ? raw.item.eventType : ''
+    if (seq === undefined || eventType.length === 0) {
+      throw new MatterClientError('matter/invalid', 'Matter returned a malformed timeline item')
+    }
+    return { seq, eventType, duplicate: raw.duplicate === true }
   }
 
   async createComment(input: MatterCreateCommentInput): Promise<MatterCommentView> {

@@ -1,22 +1,34 @@
 /**
- * Managed git worktrees (§16.20, S5a minimal safe set).
+ * Gap worktree adapter (`worktree-adapter`).
  *
- * `WorktreeManager` creates, lists, preflights, and removes linked git
- * worktrees under `Config.worktree.basePath`, serializing mutating operations
- * per repository with an in-process queue plus a 0600 lock marker. Metadata
- * lives in the `worktrees` table (rows are retained as `removed` for name and
- * path avoidance). v1 intentionally omits CoW/sparse/setup hooks/submodule
- * recursion/Windows long paths/WSL/cross-host lineage.
+ * R4 prefers DSH native `ctx.worktrees` for local workers; this manager stays
+ * as the degraded gap adapter used when the native service is absent or
+ * rejects the request (`WORKTREE_*`, `worktree_native_rejected`), and for
+ * remote execution hosts. It creates, lists, preflights, and removes linked
+ * git worktrees under `Config.worktree.basePath`, serializing mutating
+ * operations per repository with an in-process queue plus a 0600 lock marker.
+ * Git (`git worktree list --porcelain`) is the only authority for what exists;
+ * the manager keeps no durable worktree state machine. The legacy `worktrees`
+ * table declaration was removed in #186; legacy rows stay on disk untouched and
+ * are read directly from the per-record directory for frozen export only. v1
+ * intentionally omits CoW/sparse/setup hooks/submodule recursion/Windows long
+ * paths/WSL/cross-host lineage.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { chmod, mkdir, readFile, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, posix, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import type { BotActivity } from './activity.ts'
+import { LOCAL_HOST_ID, normalizeHostId, worktreeIdentityKey } from '../shared/host-identity.ts'
 import type { Config } from './config.ts'
 import type { DshBotsDomain } from './domain.ts'
+import {
+  ExecHostOperations,
+  mapExecHostFailure,
+  resolveHost,
+} from './exec-host.ts'
 import type { BotsLogger } from './metrics.ts'
 import { SerialQueue } from './queue.ts'
 
@@ -34,6 +46,8 @@ export type WorktreeErrorCode =
   | 'worktree/branch-not-merged'
   | 'worktree/remove-failed'
   | 'worktree/invalid-request'
+  | 'worktree/host-unsupported'
+  | 'worktree/host-unavailable'
 
 /** Typed worktree failure with a stable code and bounded details. */
 export class WorktreeError extends Error {
@@ -53,6 +67,8 @@ export interface WorktreeInfo {
   readonly worktreeId: string
   readonly instanceId: string
   readonly hostId: string
+  /** Host-qualified stable identity key (`wt2:<hostId>:<instanceId>`). */
+  readonly identity: string
   readonly repoPath: string
   readonly path: string
   readonly branch: string
@@ -62,7 +78,7 @@ export interface WorktreeInfo {
   readonly prunable?: boolean
   readonly state: 'active' | 'removed'
   readonly ownerBotId?: string
-  readonly ownerActivityId?: string
+  readonly ownerIssueId?: string
   readonly workerRunId?: string
   readonly parentWorktreeId?: string
   readonly createdAt: number
@@ -80,7 +96,7 @@ export interface CreateWorktreeRequest {
   readonly baseBranch?: string
   readonly branch?: string
   readonly ownerBotId?: string
-  readonly ownerActivityId?: string
+  readonly ownerIssueId?: string
   readonly workerRunId?: string
   readonly hostId?: string
   readonly parentWorktreeId?: string
@@ -101,15 +117,17 @@ export interface RemoveWorktreeRequest {
   readonly worktreeId: string
   readonly force?: boolean
   readonly deleteBranch?: boolean
+  /** Execution host id; defaults to `local` for legacy calls. */
+  readonly hostId?: string
 }
 
 /** Dependencies injected into WorktreeManager. */
 export interface WorktreeManagerDeps {
-  readonly ready: Promise<DshBotsDomain>
+  /** Legacy domain readiness; kept for signature compatibility (no table reads/writes anymore). */
+  readonly ready?: Promise<DshBotsDomain>
   readonly now: () => number
   readonly config: Config
   readonly queue?: SerialQueue
-  readonly activity?: BotActivity
   readonly logger?: BotsLogger
 }
 
@@ -125,7 +143,7 @@ interface PersistedWorktreeRecord {
   readonly isMain?: boolean
   readonly state?: 'active' | 'removed'
   readonly ownerBotId?: string
-  readonly ownerActivityId?: string
+  readonly ownerIssueId?: string
   readonly workerRunId?: string
   readonly parentWorktreeId?: string
   readonly baseBranch?: string
@@ -193,17 +211,63 @@ function sha256Hex(text: string): string {
   return createHash('sha256').update(text).digest('hex')
 }
 
-function stableInstanceId(worktreeId: string): string {
-  return `wt_${sha256Hex(worktreeId).slice(0, 16)}`
+function stableInstanceId(hostId: string, worktreeId: string): string {
+  const normalized = normalizeHostId(hostId)
+  const seed = normalized === LOCAL_HOST_ID ? worktreeId : `${normalized}|${worktreeId}`
+  return `wt_${sha256Hex(seed).slice(0, 16)}`
 }
 
 /**
  * Per-record storage keys must match `[a-zA-Z0-9_-]+`; the semantic
  * `<repoId>::<path>` identifier stays on the row while the physical key is a
- * stable hash.
+ * stable hash. Local keeps the legacy key; remote worktrees add the host id so
+ * the same repo/path on two hosts stays two rows.
  */
-function storageKeyOf(worktreeId: string): string {
-  return `wt_${sha256Hex(worktreeId).slice(0, 32)}`
+function storageKeyOf(hostId: string, worktreeId: string): string {
+  const normalized = normalizeHostId(hostId)
+  const seed = normalized === LOCAL_HOST_ID ? worktreeId : `${normalized}|${worktreeId}`
+  return `wt_${sha256Hex(seed).slice(0, 32)}`
+}
+
+interface WorktreeRuntime {
+  readonly hostId: string
+  readonly remote: boolean
+  git(cwd: string, args: readonly string[], timeoutMs?: number): Promise<GitResult>
+  exists(target: string): Promise<boolean>
+  statSize(target: string): Promise<number | undefined>
+  realpath(target: string): Promise<string>
+  mkdir(dir: string): Promise<void>
+  chmod(dir: string, mode: number): Promise<void>
+  readFile(target: string): Promise<string>
+  writeFileExclusive(target: string, content: string): Promise<void>
+  unlink(target: string): Promise<void>
+  rmRecursive(target: string): Promise<void>
+  basePath(): Promise<string>
+  expandPath(input: string): Promise<string>
+}
+
+function asWorktreeHostError(error: unknown): never {
+  if (error instanceof WorktreeError) throw error
+  const mapped = mapExecHostFailure(error)
+  if (mapped !== undefined) {
+    throw new WorktreeError('worktree/host-unavailable', mapped.message, {
+      reason: mapped.reason,
+      causeCode: mapped.reason,
+    })
+  }
+  const code = typeof error === 'object' && error !== null && typeof (error as { readonly code?: unknown }).code === 'string'
+    ? (error as { readonly code: string }).code
+    : undefined
+  if (code === 'ENOENT' || code === 'EEXIST' || code === 'EACCES' || code === 'EPERM') throw error
+  throw new WorktreeError('worktree/host-unavailable', error instanceof Error ? error.message : 'execution host is unavailable', {
+    ...(code === undefined ? {} : { causeCode: code }),
+  })
+}
+
+function expandRemotePath(input: string, home: string): string {
+  if (input === '~') return home
+  if (input.startsWith('~/')) return posix.join(home, input.slice(2))
+  return posix.resolve(input)
 }
 
 function sanitizeReason(text: string): string {
@@ -385,23 +449,183 @@ function parseWorktreePlain(text: string): RawWorktreeEntry[] {
 /** Git-backed managed worktree service. */
 export class WorktreeManager {
   private readonly queue: SerialQueue
-  private readonly logger?: BotsLogger
+  private readonly execHosts: ExecHostOperations
+  /** Non-authoritative process-local index of worktrees created by this manager (paths/branch/base). */
+  private readonly records = new Map<string, PersistedWorktreeRecord>()
 
   /**
-   * @param ctx - owning Cordis context (structural reads only).
-   * @param deps - domain readiness, clock, config, shared queue, optional Activity links.
+   * @param ctx - owning Cordis context for optional execution-host access.
+   * @param deps - domain readiness, clock, config, shared queue.
    */
-  constructor(ctx: Context, private readonly deps: WorktreeManagerDeps) {
-    void ctx
-    // Keep an independent queue: Activity link writes inside create() use the
+  constructor(private readonly ctx: Context, private readonly deps: WorktreeManagerDeps) {
+    // Keep an independent queue:
     // shared mutation queue, so sharing that queue here would deadlock.
     this.queue = new SerialQueue()
-    this.logger = deps.logger
+    this.execHosts = new ExecHostOperations(ctx)
   }
 
-  /** Resolve `Config.worktree.basePath` to an absolute directory. */
+  /** Resolve `Config.worktree.basePath` to a local absolute directory. */
   basePath(): string {
     return resolve(expandHome(this.deps.config.worktree.basePath ?? '~/.dsh/bots/worktrees'))
+  }
+
+  private localRuntime(): WorktreeRuntime {
+    return {
+      hostId: LOCAL_HOST_ID,
+      remote: false,
+      git: async (cwd, args, timeoutMs) => await git(cwd, args, timeoutMs),
+      exists: async (target) => {
+        try {
+          await stat(target)
+          return true
+        } catch {
+          return false
+        }
+      },
+      statSize: async (target) => {
+        try {
+          const info = await stat(target)
+          return info.isFile() ? info.size : 0
+        } catch {
+          return undefined
+        }
+      },
+      realpath: async (target) => {
+        try {
+          return await realpath(target)
+        } catch {
+          return target
+        }
+      },
+      mkdir: async (dir) => {
+        await mkdir(dir, { recursive: true, mode: 0o700 })
+        try {
+          await chmod(dir, 0o700)
+        } catch {
+          // Best-effort permission tightening.
+        }
+      },
+      chmod: async (dir, mode) => { await chmod(dir, mode) },
+      readFile: async (target) => await readFile(target, 'utf8'),
+      writeFileExclusive: async (target, content) => {
+        await writeFile(target, content, { flag: 'wx', mode: 0o600 })
+      },
+      unlink: async (target) => { await unlink(target) },
+      rmRecursive: async (target) => { await rm(target, { recursive: true, force: true }) },
+      basePath: async () => resolve(expandHome(this.deps.config.worktree.basePath ?? '~/.dsh/bots/worktrees')),
+      expandPath: async (input) => resolve(expandHome(input)),
+    }
+  }
+
+  private async runtimeFor(hostIdInput: string | undefined): Promise<WorktreeRuntime> {
+    const hostId = normalizeHostId(hostIdInput)
+    if (hostId === LOCAL_HOST_ID) return this.localRuntime()
+    let host
+    try {
+      host = resolveHost(this.ctx, this.deps.config, hostId)
+    } catch (error) {
+      const mapped = mapExecHostFailure(error)
+      if (mapped !== undefined) {
+        throw new WorktreeError('worktree/host-unavailable', mapped.message, {
+          reason: mapped.reason,
+          causeCode: mapped.reason,
+        })
+      }
+      throw error
+    }
+    if (host.kind !== 'ssh') {
+      throw new WorktreeError('worktree/host-unsupported', `execution host "${hostId}" is not supported for managed worktrees`)
+    }
+    const handle = host.handle
+    let capabilities
+    try {
+      capabilities = await this.execHosts.capabilities(handle)
+    } catch (error) {
+      asWorktreeHostError(error)
+    }
+    if (capabilities.platform === 'win32' || capabilities.home.includes('\\')) {
+      throw new WorktreeError('worktree/host-unsupported', 'Windows execution hosts are not supported for managed worktrees')
+    }
+    const remoteHome = capabilities.home
+    const ops = this.execHosts
+    return {
+      hostId,
+      remote: true,
+      git: async (cwd, args, timeoutMs) => {
+        try {
+          return await ops.git(handle, cwd, args, timeoutMs)
+        } catch (error) {
+          asWorktreeHostError(error)
+        }
+      },
+      exists: async (target) => {
+        try {
+          const info = await ops.stat(handle, target)
+          return info.exists
+        } catch (error) {
+          asWorktreeHostError(error)
+        }
+      },
+      statSize: async (target) => {
+        try {
+          const info = await ops.stat(handle, target)
+          return info.exists ? (info.size ?? 0) : undefined
+        } catch (error) {
+          asWorktreeHostError(error)
+        }
+      },
+      realpath: async (target) => {
+        try {
+          return await ops.realpath(handle, target)
+        } catch (error) {
+          asWorktreeHostError(error)
+        }
+      },
+      mkdir: async (dir) => {
+        try {
+          await ops.ensureDirectory(handle, dir, 0o700)
+        } catch (error) {
+          asWorktreeHostError(error)
+        }
+      },
+      chmod: async (dir, mode) => {
+        try {
+          await ops.chmod(handle, dir, mode)
+        } catch (error) {
+          asWorktreeHostError(error)
+        }
+      },
+      readFile: async (target) => {
+        try {
+          return await ops.readText(handle, target)
+        } catch (error) {
+          asWorktreeHostError(error)
+        }
+      },
+      writeFileExclusive: async (target, content) => {
+        try {
+          await ops.writeExclusive(handle, target, content)
+        } catch (error) {
+          asWorktreeHostError(error)
+        }
+      },
+      unlink: async (target) => {
+        try {
+          await ops.unlink(handle, target)
+        } catch (error) {
+          asWorktreeHostError(error)
+        }
+      },
+      rmRecursive: async (target) => {
+        try {
+          await ops.remove(handle, target)
+        } catch (error) {
+          asWorktreeHostError(error)
+        }
+      },
+      basePath: async () => expandRemotePath(this.deps.config.worktree.basePath ?? '~/.dsh/bots/worktrees', remoteHome),
+      expandPath: async (input) => expandRemotePath(input, remoteHome),
+    }
   }
 
   /**
@@ -409,37 +633,36 @@ export class WorktreeManager {
    * @param repoPath - repository path or any worktree inside it.
    * @returns worktree rows with metadata; git order is preserved.
    */
-  async list(repoPath: string): Promise<WorktreeInfo[]> {
-    const repoRoot = await this.resolveRepo(repoPath)
-    const rawEntries = await this.listRaw(repoRoot)
-    const domain = await this.deps.ready
-    const meta = new Map<string, PersistedWorktreeRecord>()
-    for (const [, row] of domain.table('worktrees').entries()) {
-      const record = row as unknown as PersistedWorktreeRecord
-      if (record.repoId !== repoRoot) continue
-      meta.set(record.worktreeId, record)
-    }
+  async list(repoPath: string, options: { readonly hostId?: string } = {}): Promise<WorktreeInfo[]> {
+    const hostId = normalizeHostId(options.hostId)
+    const runtime = await this.runtimeFor(hostId)
+    const repoRoot = await this.resolveRepo(repoPath, runtime)
+    const rawEntries = await this.listRaw(repoRoot, runtime)
     const infos: WorktreeInfo[] = []
     for (const entry of rawEntries) {
-      const worktreeId = `${repoRoot}::${resolve(entry.path)}`
-      const row = meta.get(worktreeId)
-      const pathExists = await this.exists(entry.path)
-      const isMain = resolve(entry.path) === resolve(repoRoot)
+      const entryPath = runtime.remote ? posix.resolve(entry.path) : resolve(entry.path)
+      const worktreeId = `${repoRoot}::${entryPath}`
+      const row = this.recordFor(worktreeId, hostId)
+      const pathExists = await runtime.exists(entry.path)
+      const repoPathResolved = runtime.remote ? posix.resolve(repoRoot) : resolve(repoRoot)
+      const isMain = entryPath === repoPathResolved
       const prunable = entry.prunable === true || (!pathExists && !isMain && entry.bare !== true)
+      const instanceId = row?.instanceId ?? stableInstanceId(hostId, worktreeId)
       infos.push({
         worktreeId,
-        instanceId: row?.instanceId ?? stableInstanceId(worktreeId),
-        hostId: row?.hostId ?? 'local',
+        instanceId,
+        hostId,
+        identity: worktreeIdentityKey(hostId, instanceId),
         repoPath: repoRoot,
-        path: resolve(entry.path),
+        path: entryPath,
         branch: entry.branch ?? '',
         head: entry.head ?? row?.head ?? '',
         isMain,
         ...(entry.locked === undefined ? {} : { locked: entry.locked }),
         ...(prunable ? { prunable: true } : {}),
-        state: row?.state === 'removed' ? 'removed' : 'active',
+        state: 'active',
         ...(row?.ownerBotId === undefined ? {} : { ownerBotId: row.ownerBotId }),
-        ...(row?.ownerActivityId === undefined ? {} : { ownerActivityId: row.ownerActivityId }),
+        ...(row?.ownerIssueId === undefined ? {} : { ownerIssueId: row.ownerIssueId }),
         ...(row?.workerRunId === undefined ? {} : { workerRunId: row.workerRunId }),
         ...(row?.parentWorktreeId === undefined ? {} : { parentWorktreeId: row.parentWorktreeId }),
         createdAt: row?.createdAt ?? 0,
@@ -454,45 +677,46 @@ export class WorktreeManager {
   }
 
   /**
-   * Create one linked worktree and persist metadata plus an Activity file link.
+   * Create one linked worktree and persist its metadata.
    * @param request - repository, optional name/base/branch, owners and lineage.
    * @returns the created worktree info.
    */
   async create(request: CreateWorktreeRequest): Promise<WorktreeInfo> {
     this.validateCreate(request)
-    const repoRoot = await this.resolveRepo(request.repoPath)
+    const hostId = normalizeHostId(request.hostId)
+    const runtime = await this.runtimeFor(hostId)
+    const repoRoot = await this.resolveRepo(request.repoPath, runtime)
     return await this.queue.run(async () => {
-      const lock = await this.acquireLock(repoRoot, request.name)
+      const lock = await this.acquireLock(runtime, repoRoot, request.name)
       try {
-        const base = await this.resolveBase(repoRoot, request.baseBranch)
-        const domain = await this.deps.ready
-        const rows = [...domain.table('worktrees').entries()]
-          .map(([, row]) => row as unknown as PersistedWorktreeRecord)
-          .filter(row => row.repoId === repoRoot)
-        const rawEntries = await this.listRaw(repoRoot)
+        const base = await this.resolveBase(runtime, repoRoot, request.baseBranch)
+        const rows = [...this.records.values()]
+          .filter(row => row.repoId === repoRoot && normalizeHostId(row.hostId) === hostId)
+        const rawEntries = await this.listRaw(repoRoot, runtime)
         const keepRemoved = this.deps.config.worktree.keepRemovedNames !== false
-        const basePath = this.basePath()
+        const basePath = await runtime.basePath()
         const repoName = basename(repoRoot) || 'repo'
         const repoDir = join(basePath, repoName)
         const nameSeed = request.name ?? `bot-${randomUUID().slice(0, 8)}`
         const branchPrefix = this.deps.config.worktree.branchPrefix || 'bot/'
+        const normalize = (value: string): string => runtime.remote ? posix.resolve(value) : resolve(value)
         let chosenName: string | undefined
         let chosenPath: string | undefined
         let chosenBranch: string | undefined
         for (let tier = 1; tier <= 999; tier += 1) {
           const candidateName = tier === 1 ? nameSeed : `${nameSeed}-${tier}`
-          const candidatePath = resolve(join(repoDir, candidateName))
+          const candidatePath = normalize(join(repoDir, candidateName))
           const candidateBranch = request.branch ?? `${branchPrefix}${candidateName}`
           if (tier > 1 && request.branch !== undefined) break
           if (isAbsolute(candidateBranch) || candidateBranch.includes('..') || candidateBranch.trim() !== candidateBranch) {
             throw new WorktreeError('worktree/invalid-request', 'invalid branch name')
           }
-          const pathTaken = rows.some(row => resolve(row.path) === candidatePath && (keepRemoved || row.state !== 'removed'))
-            || rawEntries.some(entry => resolve(entry.path) === candidatePath)
-            || await this.exists(candidatePath)
+          const pathTaken = rows.some(row => normalize(row.path) === candidatePath && (keepRemoved || row.state !== 'removed'))
+            || rawEntries.some(entry => normalize(entry.path) === candidatePath)
+            || await runtime.exists(candidatePath)
           const branchTaken = rows.some(row => row.branch === candidateBranch && (keepRemoved || row.state !== 'removed'))
             || rawEntries.some(entry => entry.branch === candidateBranch)
-            || await this.refExists(repoRoot, `refs/heads/${candidateBranch}`)
+            || await this.refExists(runtime, repoRoot, `refs/heads/${candidateBranch}`)
           if (pathTaken || branchTaken) continue
           chosenName = candidateName
           chosenPath = candidatePath
@@ -505,15 +729,16 @@ export class WorktreeManager {
             ...(request.branch === undefined ? {} : { branch: request.branch }),
           })
         }
-        await mkdir(dirname(chosenPath), { recursive: true, mode: 0o700 })
+        const chosenDir = runtime.remote ? posix.dirname(chosenPath) : dirname(chosenPath)
+        await runtime.mkdir(chosenDir)
         try {
-          await chmod(dirname(chosenPath), 0o700)
+          await runtime.chmod(chosenDir, 0o700)
         } catch {
           // Best-effort permission tightening.
         }
-        const added = await git(repoRoot, ['worktree', 'add', '--no-track', '-b', chosenBranch, chosenPath, base.oid])
+        const added = await runtime.git(repoRoot, ['worktree', 'add', '--no-track', '-b', chosenBranch, chosenPath, base.oid])
         if (!added.ok) {
-          await this.safeRemovePartial(chosenPath, repoRoot, chosenBranch)
+          await this.safeRemovePartial(runtime, chosenPath, repoRoot, chosenBranch)
           throw new WorktreeError('worktree/create-failed', sanitizeReason(added.stderr) || 'git worktree add failed', {
             repoPath: repoRoot,
             branch: chosenBranch,
@@ -521,18 +746,19 @@ export class WorktreeManager {
         }
         let canonicalPath = chosenPath
         try {
-          canonicalPath = await realpath(chosenPath)
+          canonicalPath = await runtime.realpath(chosenPath)
         } catch {
           canonicalPath = chosenPath
         }
-        const headResult = await git(canonicalPath, ['rev-parse', 'HEAD'])
+        const headResult = await runtime.git(canonicalPath, ['rev-parse', 'HEAD'])
         const head = headResult.ok ? headResult.stdout.trim() : base.oid
         const now = this.deps.now()
         const worktreeId = `${repoRoot}::${canonicalPath}`
+        const instanceId = stableInstanceId(hostId, worktreeId)
         const record: PersistedWorktreeRecord = {
           worktreeId,
-          instanceId: stableInstanceId(worktreeId),
-          hostId: request.hostId ?? 'local',
+          instanceId,
+          hostId,
           repoId: repoRoot,
           repoPath: repoRoot,
           path: canonicalPath,
@@ -541,7 +767,7 @@ export class WorktreeManager {
           isMain: false,
           state: 'active',
           ...(request.ownerBotId === undefined ? {} : { ownerBotId: request.ownerBotId }),
-          ...(request.ownerActivityId === undefined ? {} : { ownerActivityId: request.ownerActivityId }),
+          ...(request.ownerIssueId === undefined ? {} : { ownerIssueId: request.ownerIssueId }),
           ...(request.workerRunId === undefined ? {} : { workerRunId: request.workerRunId }),
           ...(request.parentWorktreeId === undefined ? {} : { parentWorktreeId: request.parentWorktreeId }),
           baseBranch: base.branch,
@@ -550,26 +776,10 @@ export class WorktreeManager {
           updatedAt: now,
           rev: 1,
         }
-        await domain.table('worktrees').put(storageKeyOf(worktreeId), record as never)
-        if (request.ownerActivityId !== undefined && this.deps.activity !== undefined) {
-          try {
-            await this.deps.activity.link({
-              activityId: request.ownerActivityId,
-              kind: 'file',
-              value: canonicalPath,
-              label: chosenBranch,
-              createdBy: 'system',
-              ...(request.workerRunId === undefined ? {} : { requestId: `worktree:${worktreeId}` }),
-            })
-          } catch (error) {
-            this.log('warn', 'activity-link-failed', {
-              code: error instanceof Error ? error.name : 'unknown',
-            })
-          }
-        }
+        this.records.set(storageKeyOf(hostId, worktreeId), record)
         return this.infoFromRecord(record)
       } finally {
-        await this.releaseLock(lock)
+        await this.releaseLock(runtime, lock)
       }
     })
   }
@@ -581,20 +791,21 @@ export class WorktreeManager {
    * @param options - `force` ignores blocking reasons while still reporting them.
    * @returns preflight report.
    */
-  async preflightRemove(worktreeId: string, options: { readonly force?: boolean } = {}): Promise<WorktreePreflight> {
-    const { row, repoRoot, path } = await this.resolveWorktree(worktreeId)
-    if (row?.state === 'removed') return { clean: true, reasons: [] }
+  async preflightRemove(worktreeId: string, options: { readonly force?: boolean; readonly hostId?: string } = {}): Promise<WorktreePreflight> {
+    const hostId = normalizeHostId(options.hostId)
+    const runtime = await this.runtimeFor(hostId)
+    const { row, repoRoot, path } = await this.resolveWorktree(worktreeId, hostId, runtime)
     const force = options.force === true
-    const pathExists = await this.exists(path)
+    const pathExists = await runtime.exists(path)
     if (!pathExists) return { clean: true, reasons: [] }
     const reasons: string[] = []
 
-    const status = await git(path, ['status', '--porcelain'])
+    const status = await runtime.git(path, ['status', '--porcelain'])
     const dirty = status.ok && status.stdout.trim().length > 0
     if (dirty && !force) reasons.push('dirty-worktree')
 
     let submoduleModified = false
-    const submodules = await git(path, ['submodule', 'status', '--recursive'])
+    const submodules = await runtime.git(path, ['submodule', 'status', '--recursive'])
     if (submodules.ok) {
       submoduleModified = submodules.stdout.split(/\r?\n/).some(line => {
         const trimmed = line.trim()
@@ -604,12 +815,12 @@ export class WorktreeManager {
     if (submoduleModified && !force) reasons.push('submodule-modified')
 
     let unpushedCommits = false
-    const headResult = await git(path, ['rev-parse', 'HEAD'])
-    const baseOid = row?.baseOid ?? (row?.baseBranch === undefined ? undefined : await this.resolveOid(repoRoot, row.baseBranch))
+    const headResult = await runtime.git(path, ['rev-parse', 'HEAD'])
+    const baseOid = row?.baseOid ?? (row?.baseBranch === undefined ? undefined : await this.resolveOid(runtime, repoRoot, row.baseBranch))
     if (headResult.ok && baseOid !== undefined) {
       const head = headResult.stdout.trim()
       if (head !== baseOid) {
-        const revList = await git(path, ['rev-list', '--count', `${baseOid}..HEAD`])
+        const revList = await runtime.git(path, ['rev-list', '--count', `${baseOid}..HEAD`])
         if (revList.ok) {
           const count = Number.parseInt(revList.stdout.trim(), 10)
           unpushedCommits = Number.isFinite(count) && count > 0
@@ -618,7 +829,7 @@ export class WorktreeManager {
     }
     if (unpushedCommits && !force) reasons.push('unpushed-commits')
 
-    const atRisk = await this.scanAtRiskFiles(path, repoRoot)
+    const atRisk = await this.scanAtRiskFiles(runtime, path, repoRoot)
     if (atRisk.count > 0 && !force) reasons.push('at-risk-local-files')
 
     return {
@@ -641,15 +852,17 @@ export class WorktreeManager {
     if (typeof request.worktreeId !== 'string' || request.worktreeId.length === 0) {
       throw new WorktreeError('worktree/invalid-request', 'worktreeId is required')
     }
-    const initial = await this.resolveWorktree(request.worktreeId)
+    const hostId = normalizeHostId(request.hostId)
+    const runtime = await this.runtimeFor(hostId)
+    const initial = await this.resolveWorktree(request.worktreeId, hostId, runtime)
     const repoRoot = initial.repoRoot
+    const normalize = (value: string): string => runtime.remote ? posix.resolve(value) : resolve(value)
     return await this.queue.run(async () => {
-      const lock = await this.acquireLock(repoRoot, request.worktreeId)
+      const lock = await this.acquireLock(runtime, repoRoot, request.worktreeId)
       try {
-        const { row, path, branch: rowBranch } = await this.resolveWorktree(request.worktreeId)
-        if (row?.state === 'removed') return { removed: false }
+        const { row, path, branch: rowBranch } = await this.resolveWorktree(request.worktreeId, hostId, runtime)
         const force = request.force === true
-        const preflight = await this.preflightRemove(request.worktreeId, { force })
+        const preflight = await this.preflightRemove(request.worktreeId, { force, hostId })
         if (!preflight.clean && !force) {
           throw new WorktreeError('worktree/preflight-failed', `worktree is not safe to remove: ${preflight.reasons.join(', ')}`, {
             reasons: preflight.reasons,
@@ -657,30 +870,31 @@ export class WorktreeManager {
             ...(preflight.unpushedCommits === undefined ? {} : { unpushedCommits: preflight.unpushedCommits }),
           })
         }
-        const pathExists = await this.exists(path)
-        const rawEntries = await this.listRaw(repoRoot)
-        const registered = rawEntries.some(entry => resolve(entry.path) === resolve(path))
+        const pathExists = await runtime.exists(path)
+        const rawEntries = await this.listRaw(repoRoot, runtime)
+        const registered = rawEntries.some(entry => normalize(entry.path) === normalize(path))
         let branch = row?.branch ?? rowBranch
-        const symbolic = pathExists ? await git(path, ['symbolic-ref', '-q', '--short', 'HEAD']) : undefined
+        const symbolic = pathExists ? await runtime.git(path, ['symbolic-ref', '-q', '--short', 'HEAD']) : undefined
         const currentBranch = symbolic?.ok === true && symbolic.stdout.trim().length > 0 ? symbolic.stdout.trim() : undefined
         if (currentBranch !== undefined) branch = currentBranch
         let preservedRef: string | undefined
-        const headResult = pathExists ? await git(path, ['rev-parse', 'HEAD']) : undefined
+        const headResult = pathExists ? await runtime.git(path, ['rev-parse', 'HEAD']) : undefined
         const detached = pathExists && currentBranch === undefined
         if (detached && headResult?.ok === true) {
-          const namePart = basename(path).replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 80)
+          const pathName = runtime.remote ? posix.basename(path) : basename(path)
+          const namePart = pathName.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 80)
           preservedRef = `refs/dsh-bots/preserved/${namePart}-${this.deps.now()}`
-          const updated = await git(repoRoot, ['update-ref', preservedRef, headResult.stdout.trim()])
+          const updated = await runtime.git(repoRoot, ['update-ref', preservedRef, headResult.stdout.trim()])
           if (!updated.ok) {
             throw new WorktreeError('worktree/remove-failed', sanitizeReason(updated.stderr) || 'failed to preserve detached HEAD')
           }
         }
         if (request.deleteBranch === true && branch !== undefined && branch.length > 0) {
-          const baseOid = row?.baseOid ?? (row?.baseBranch === undefined ? undefined : await this.resolveOid(repoRoot, row.baseBranch))
+          const baseOid = row?.baseOid ?? (row?.baseBranch === undefined ? undefined : await this.resolveOid(runtime, repoRoot, row.baseBranch))
           if (baseOid === undefined) {
             throw new WorktreeError('worktree/branch-not-merged', 'cannot verify branch merge without a base commit', { branch })
           }
-          const ancestor = await git(repoRoot, ['merge-base', '--is-ancestor', `refs/heads/${branch}`, baseOid])
+          const ancestor = await runtime.git(repoRoot, ['merge-base', '--is-ancestor', `refs/heads/${branch}`, baseOid])
           if (!ancestor.ok) {
             throw new WorktreeError('worktree/branch-not-merged', `branch "${branch}" is not fully merged into base`, {
               branch,
@@ -689,50 +903,37 @@ export class WorktreeManager {
           }
         }
         if (pathExists && registered) {
-          const removed = await git(repoRoot, force
+          const removed = await runtime.git(repoRoot, force
             ? ['worktree', 'remove', '--force', path]
             : ['worktree', 'remove', path])
           if (!removed.ok) {
-            const stillExists = await this.exists(path)
-            const stillRegistered = (await this.listRaw(repoRoot)).some(entry => resolve(entry.path) === resolve(path))
+            const stillExists = await runtime.exists(path)
+            const stillRegistered = (await this.listRaw(repoRoot, runtime)).some(entry => normalize(entry.path) === normalize(path))
             if (stillExists && stillRegistered) {
               throw new WorktreeError('worktree/remove-failed', sanitizeReason(removed.stderr) || 'git worktree remove failed')
             }
-            if (stillExists) await rm(path, { recursive: true, force: true })
-            await git(repoRoot, ['worktree', 'prune'])
+            if (stillExists) await runtime.rmRecursive(path)
+            await runtime.git(repoRoot, ['worktree', 'prune'])
           }
         } else if (pathExists) {
-          await rm(path, { recursive: true, force: true })
-          await git(repoRoot, ['worktree', 'prune'])
+          await runtime.rmRecursive(path)
+          await runtime.git(repoRoot, ['worktree', 'prune'])
         } else if (registered) {
-          await git(repoRoot, ['worktree', 'prune'])
+          await runtime.git(repoRoot, ['worktree', 'prune'])
         }
         let branchDeleted = false
         if (request.deleteBranch === true && branch !== undefined && branch.length > 0) {
-          const deleted = await git(repoRoot, ['branch', '-D', branch])
+          const deleted = await runtime.git(repoRoot, ['branch', '-D', branch])
           branchDeleted = deleted.ok
         }
-        const now = this.deps.now()
-        const domain = await this.deps.ready
-        if (row !== undefined) {
-          const next: PersistedWorktreeRecord = {
-            ...row,
-            state: 'removed',
-            updatedAt: now,
-            removedAt: now,
-            ...(preservedRef === undefined ? {} : { preservedRef }),
-            ...(branchDeleted ? {} : {}),
-            rev: (row.rev ?? 1) + 1,
-          }
-          await domain.table('worktrees').put(storageKeyOf(row.worktreeId), next as never)
-        }
+        this.records.delete(storageKeyOf(hostId, request.worktreeId))
         return {
           removed: true,
           branchDeleted,
           ...(preservedRef === undefined ? {} : { preservedRef }),
         }
       } finally {
-        await this.releaseLock(lock)
+        await this.releaseLock(runtime, lock)
       }
     })
   }
@@ -751,27 +952,28 @@ export class WorktreeManager {
     }
   }
 
-  private async resolveRepo(repoPath: string): Promise<string> {
+  private async resolveRepo(repoPath: string, runtime: WorktreeRuntime): Promise<string> {
     if (typeof repoPath !== 'string' || repoPath.trim().length === 0) {
       throw new WorktreeError('worktree/invalid-request', 'repoPath is required')
     }
-    const absolute = resolve(expandHome(repoPath))
-    if (!await this.exists(absolute)) {
+    const absolute = await runtime.expandPath(repoPath)
+    if (!await runtime.exists(absolute)) {
       throw new WorktreeError('worktree/not-a-repository', 'repository path does not exist')
     }
-    const top = await git(absolute, ['rev-parse', '--show-toplevel'])
+    const top = await runtime.git(absolute, ['rev-parse', '--show-toplevel'])
+    const normalize = (value: string): string => runtime.remote ? posix.resolve(value) : resolve(value)
     if (top.ok && top.stdout.trim().length > 0) {
       const candidate = top.stdout.trim()
       try {
-        return await realpath(candidate)
+        return await runtime.realpath(candidate)
       } catch {
-        return resolve(candidate)
+        return normalize(candidate)
       }
     }
-    const bare = await git(absolute, ['rev-parse', '--is-bare-repository'])
+    const bare = await runtime.git(absolute, ['rev-parse', '--is-bare-repository'])
     if (bare.ok && bare.stdout.trim() === 'true') {
       try {
-        return await realpath(absolute)
+        return await runtime.realpath(absolute)
       } catch {
         return absolute
       }
@@ -782,54 +984,54 @@ export class WorktreeManager {
     throw new WorktreeError('worktree/not-a-repository', 'path is not inside a git repository')
   }
 
-  private async listRaw(repoRoot: string): Promise<RawWorktreeEntry[]> {
-    const porcelain = await git(repoRoot, ['worktree', 'list', '--porcelain'])
+  private async listRaw(repoRoot: string, runtime: WorktreeRuntime): Promise<RawWorktreeEntry[]> {
+    const porcelain = await runtime.git(repoRoot, ['worktree', 'list', '--porcelain'])
     if (porcelain.ok) return parseWorktreePorcelain(porcelain.stdout)
     if (porcelain.stderr.includes('git-not-found')) {
       throw new WorktreeError('worktree/git-unavailable', 'git is not available on PATH')
     }
-    const plain = await git(repoRoot, ['worktree', 'list'])
+    const plain = await runtime.git(repoRoot, ['worktree', 'list'])
     if (plain.ok) return parseWorktreePlain(plain.stdout)
     throw new WorktreeError('worktree/create-failed', sanitizeReason(plain.stderr) || 'git worktree list failed')
   }
 
-  private async resolveBase(repoRoot: string, explicit: string | undefined): Promise<{ readonly branch: string; readonly oid: string }> {
+  private async resolveBase(runtime: WorktreeRuntime, repoRoot: string, explicit: string | undefined): Promise<{ readonly branch: string; readonly oid: string }> {
     if (explicit !== undefined) {
-      const oid = await this.resolveOid(repoRoot, explicit)
+      const oid = await this.resolveOid(runtime, repoRoot, explicit)
       if (oid === undefined) {
         throw new WorktreeError('worktree/base-not-found', `base branch "${explicit}" does not resolve`)
       }
       return { branch: explicit, oid }
     }
-    const originHead = await git(repoRoot, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'])
+    const originHead = await runtime.git(repoRoot, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'])
     if (originHead.ok && originHead.stdout.trim().length > 0) {
       const branch = originHead.stdout.trim()
-      const oid = await this.resolveOid(repoRoot, branch)
+      const oid = await this.resolveOid(runtime, repoRoot, branch)
       if (oid !== undefined) return { branch, oid }
     }
     for (const candidate of ['main', 'master']) {
-      const oid = await this.resolveOid(repoRoot, candidate)
+      const oid = await this.resolveOid(runtime, repoRoot, candidate)
       if (oid !== undefined) {
-        const headCheck = await git(repoRoot, ['rev-parse', '--verify', '--quiet', `refs/heads/${candidate}`])
+        const headCheck = await runtime.git(repoRoot, ['rev-parse', '--verify', '--quiet', `refs/heads/${candidate}`])
         if (headCheck.ok) return { branch: candidate, oid }
       }
     }
     throw new WorktreeError('worktree/base-not-found', 'no base branch resolved from origin/HEAD, main, or master')
   }
 
-  private async resolveOid(repoRoot: string, ref: string): Promise<string | undefined> {
-    const result = await git(repoRoot, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
+  private async resolveOid(runtime: WorktreeRuntime, repoRoot: string, ref: string): Promise<string | undefined> {
+    const result = await runtime.git(repoRoot, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
     if (!result.ok) return undefined
     const oid = result.stdout.trim()
     return oid.length > 0 ? oid : undefined
   }
 
-  private async refExists(repoRoot: string, ref: string): Promise<boolean> {
-    const result = await git(repoRoot, ['show-ref', '--verify', '--quiet', ref])
+  private async refExists(runtime: WorktreeRuntime, repoRoot: string, ref: string): Promise<boolean> {
+    const result = await runtime.git(repoRoot, ['show-ref', '--verify', '--quiet', ref])
     return result.ok
   }
 
-  private async resolveWorktree(worktreeId: string): Promise<{
+  private async resolveWorktree(worktreeId: string, hostId: string, runtime: WorktreeRuntime): Promise<{
     readonly row?: PersistedWorktreeRecord
     readonly repoRoot: string
     readonly path: string
@@ -838,39 +1040,45 @@ export class WorktreeManager {
     if (typeof worktreeId !== 'string' || worktreeId.length === 0) {
       throw new WorktreeError('worktree/invalid-request', 'worktreeId is required')
     }
-    const domain = await this.deps.ready
-    let row: PersistedWorktreeRecord | undefined
-    for (const [, candidate] of domain.table('worktrees').entries()) {
-      const record = candidate as unknown as PersistedWorktreeRecord
-      if (record.worktreeId === worktreeId) {
-        row = record
-        break
-      }
+    const row = this.recordFor(worktreeId, hostId)
+    if (row === undefined && [...this.records.values()].some(record => record.worktreeId === worktreeId && normalizeHostId(record.hostId) !== hostId)) {
+      throw new WorktreeError('worktree/not-found', `worktree "${worktreeId}" does not exist on host "${hostId}"`, { hostId })
     }
+    const normalize = (value: string): string => runtime.remote ? posix.resolve(value) : resolve(value)
     if (row !== undefined) {
       const repoRoot = row.repoPath ?? row.repoId
       return {
         row,
         repoRoot,
-        path: resolve(row.path),
+        path: normalize(row.path),
         ...(row.branch === undefined ? {} : { branch: row.branch }),
       }
     }
-    const separator = worktreeId.indexOf('::')
-    if (separator <= 0) throw new WorktreeError('worktree/not-found', 'worktree not found')
-    const repoRoot = worktreeId.slice(0, separator)
-    const path = resolve(worktreeId.slice(separator + 2))
-    if (!await this.exists(repoRoot) || !await this.exists(path)) {
-      throw new WorktreeError('worktree/not-found', 'worktree not found')
+    if (!runtime.remote) {
+      const separator = worktreeId.indexOf('::')
+      if (separator <= 0) throw new WorktreeError('worktree/not-found', 'worktree not found')
+      const repoRoot = worktreeId.slice(0, separator)
+      const path = normalize(worktreeId.slice(separator + 2))
+      if (!await runtime.exists(repoRoot) || !await runtime.exists(path)) {
+        throw new WorktreeError('worktree/not-found', 'worktree not found')
+      }
+      return { repoRoot, path }
     }
-    return { repoRoot, path }
+    throw new WorktreeError('worktree/not-found', 'worktree not found')
+  }
+
+  private recordFor(worktreeId: string, hostId: string): PersistedWorktreeRecord | undefined {
+    return this.records.get(storageKeyOf(hostId, worktreeId))
   }
 
   private infoFromRecord(record: PersistedWorktreeRecord): WorktreeInfo {
+    const hostId = normalizeHostId(record.hostId)
+    const instanceId = record.instanceId ?? stableInstanceId(hostId, record.worktreeId)
     return {
       worktreeId: record.worktreeId,
-      instanceId: record.instanceId ?? stableInstanceId(record.worktreeId),
-      hostId: record.hostId ?? 'local',
+      instanceId,
+      hostId,
+      identity: worktreeIdentityKey(hostId, instanceId),
       repoPath: record.repoPath ?? record.repoId,
       path: record.path,
       branch: record.branch ?? '',
@@ -878,7 +1086,7 @@ export class WorktreeManager {
       isMain: false,
       state: record.state ?? 'active',
       ...(record.ownerBotId === undefined ? {} : { ownerBotId: record.ownerBotId }),
-      ...(record.ownerActivityId === undefined ? {} : { ownerActivityId: record.ownerActivityId }),
+      ...(record.ownerIssueId === undefined ? {} : { ownerIssueId: record.ownerIssueId }),
       ...(record.workerRunId === undefined ? {} : { workerRunId: record.workerRunId }),
       ...(record.parentWorktreeId === undefined ? {} : { parentWorktreeId: record.parentWorktreeId }),
       createdAt: record.createdAt,
@@ -891,12 +1099,13 @@ export class WorktreeManager {
   }
 
   private async scanAtRiskFiles(
+    runtime: WorktreeRuntime,
     worktreePath: string,
     mainPath: string,
   ): Promise<{ readonly count: number; readonly samplePaths: readonly string[]; readonly complete: boolean }> {
-    const localResult = await git(worktreePath, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'])
+    const localResult = await runtime.git(worktreePath, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'])
     if (!localResult.ok) return { count: 0, samplePaths: [], complete: true }
-    const mainResult = await git(mainPath, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'])
+    const mainResult = await runtime.git(mainPath, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'])
     const mainSet = new Set(mainResult.ok ? mainResult.stdout.split('\0').filter(Boolean) : [])
     const local = localResult.stdout.split('\0').filter(Boolean)
     let complete = !localResult.stdoutTruncated && local.length <= AT_RISK_SCAN_LIMIT
@@ -906,13 +1115,9 @@ export class WorktreeManager {
     for (const relativePath of local) {
       if (!isAtRiskPath(relativePath)) continue
       if (mainSet.has(relativePath)) continue
-      let size = 0
-      try {
-        const info = await stat(join(worktreePath, relativePath))
-        size = info.isFile() ? info.size : 0
-      } catch {
-        continue
-      }
+      const filePath = runtime.remote ? posix.join(worktreePath, relativePath) : join(worktreePath, relativePath)
+      const size = await runtime.statSize(filePath)
+      if (size === undefined) continue
       if (mainSet.has(relativePath)) continue
       if (count >= AT_RISK_SCAN_LIMIT || totalBytes + size > AT_RISK_BYTES_LIMIT) {
         complete = false
@@ -925,19 +1130,20 @@ export class WorktreeManager {
     return { count, samplePaths, complete }
   }
 
-  private async acquireLock(repoRoot: string, target?: string): Promise<string> {
-    const dir = join(this.basePath(), '.locks')
-    await mkdir(dir, { recursive: true, mode: 0o700 })
+  private async acquireLock(runtime: WorktreeRuntime, repoRoot: string, target?: string): Promise<string> {
+    const basePath = await runtime.basePath()
+    const dir = join(basePath, '.locks')
+    await runtime.mkdir(dir)
     try {
-      await chmod(dir, 0o700)
+      await runtime.chmod(dir, 0o700)
     } catch {
       // Best-effort permission tightening.
     }
-    const lockPath = join(dir, `${sha256Hex(repoRoot).slice(0, 24)}.lock`)
+    const lockPath = join(dir, `${sha256Hex(runtime.remote ? `${runtime.hostId}:${repoRoot}` : repoRoot).slice(0, 24)}.lock`)
     const now = this.deps.now()
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const existing = await readFile(lockPath, 'utf8')
+        const existing = await runtime.readFile(lockPath)
         let marker: Partial<LockMarker> | undefined
         try {
           marker = JSON.parse(existing) as Partial<LockMarker>
@@ -953,7 +1159,7 @@ export class WorktreeManager {
             createdAt,
           })
         }
-        await unlink(lockPath).catch(() => undefined)
+        await runtime.unlink(lockPath).catch(() => undefined)
       } catch (error) {
         if (error instanceof WorktreeError) throw error
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
@@ -966,7 +1172,7 @@ export class WorktreeManager {
         ...(target === undefined ? {} : { target }),
       }
       try {
-        await writeFile(lockPath, JSON.stringify(marker), { flag: 'wx', mode: 0o600 })
+        await runtime.writeFileExclusive(lockPath, JSON.stringify(marker))
         return lockPath
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue
@@ -976,46 +1182,49 @@ export class WorktreeManager {
     throw new WorktreeError('worktree/locked', 'worktree operation already in progress')
   }
 
-  private async releaseLock(lockPath: string): Promise<void> {
+  private async releaseLock(runtime: WorktreeRuntime, lockPath: string): Promise<void> {
     try {
-      await unlink(lockPath)
+      await runtime.unlink(lockPath)
     } catch {
       // Lock already expired/released.
     }
   }
 
-  private async safeRemovePartial(path: string, repoRoot: string, branch: string): Promise<void> {
+  private async safeRemovePartial(runtime: WorktreeRuntime, path: string, repoRoot: string, branch: string): Promise<void> {
     try {
-      await rm(path, { recursive: true, force: true })
+      await runtime.rmRecursive(path)
     } catch {
       // Best-effort rollback.
     }
-    await git(repoRoot, ['worktree', 'prune'])
-    await git(repoRoot, ['branch', '-D', branch])
+    await runtime.git(repoRoot, ['worktree', 'prune'])
+    await runtime.git(repoRoot, ['branch', '-D', branch])
   }
 
-  private async exists(path: string): Promise<boolean> {
-    try {
-      await stat(path)
-      return true
-    } catch {
-      return false
-    }
-  }
+}
 
-  private log(level: 'info' | 'warn' | 'debug', event: string, fields: Record<string, unknown>): void {
-    const logger = this.logger
-    if (logger === undefined) return
-    const parts = [`dsh-bots worktree ${event}`]
-    for (const key of ['code']) {
-      if (fields[key] !== undefined) parts.push(`${key}=${String(fields[key])}`)
-    }
+/**
+ * Read legacy rows from the frozen `worktrees` table directory for read-only
+ * export. The table declaration was removed in #186, so the rows are read
+ * directly from `<dsh_bots-dir>/worktrees/<key>.json`; missing or unreadable
+ * documents are skipped and nothing is written or deleted.
+ * @param domainDir - `dsh_bots` per-record storage directory (e.g. `$DSH_HOME/storages/dsh_bots`).
+ * @returns legacy rows (key + record) sorted by key.
+ */
+export function exportLegacyWorktreeRows(domainDir: string): Array<{ readonly key: string; readonly value: Record<string, unknown> }> {
+  const rows: Array<{ readonly key: string; readonly value: Record<string, unknown> }> = []
+  const tableDir = join(domainDir, 'worktrees')
+  if (!existsSync(tableDir)) return rows
+  for (const name of readdirSync(tableDir).sort()) {
+    if (!name.endsWith('.json')) continue
     try {
-      if (level === 'warn') logger.warn?.(parts.join(' '))
-      else if (level === 'info') logger.info?.(parts.join(' '))
-      else logger.debug?.(parts.join(' '))
+      const parsed = JSON.parse(readFileSync(join(tableDir, name), 'utf8')) as { record?: unknown }
+      if (typeof parsed !== 'object' || parsed === null) continue
+      const record = parsed.record
+      if (typeof record !== 'object' || record === null || Array.isArray(record)) continue
+      rows.push({ key: name.slice(0, -'.json'.length), value: record as Record<string, unknown> })
     } catch {
-      // Logging must not fail worktree operations.
+      // Best-effort read-only export: malformed legacy documents are skipped.
     }
   }
+  return rows
 }

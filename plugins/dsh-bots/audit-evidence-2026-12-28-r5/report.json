@@ -1,0 +1,338 @@
+{
+  "phase": "r5",
+  "startedAt": "2026-12-28T03:20:59.552Z",
+  "checks": {
+    "botCreated": true,
+    "channelMappingListed": true,
+    "botParticipantPosted": true,
+    "postReplayIdempotent": true,
+    "handoffRequested": true,
+    "workerRpcAcceptComplete": true,
+    "botReplyLinked": true,
+    "handoffCompletedVisible": true,
+    "channelReadBackCarriesConversation": true,
+    "oneMessageAuthority": true,
+    "countersNotWritten": true,
+    "webhookRuntimeDegraded": true,
+    "channelRuleBound": true,
+    "ruleRowThinned": true,
+    "afterRulePostAccepted": true,
+    "matterEventStreamLive": true,
+    "channelFrameWake": true,
+    "digestNoPromptLeak": true,
+    "channelCursorPersisted": true,
+    "duplicateFrameIdempotent": true,
+    "duplicateWakeKeysUnique": true,
+    "scheduleRuleRegistered": true,
+    "scheduleRowThinned": true,
+    "homeSessionLive": true,
+    "scheduleTimedDelivered": true,
+    "scheduleHistorySingleLedger": true,
+    "noRunMirrorAfterDelivery": true,
+    "listAutomationsReadThrough": true,
+    "manualRunReceipt": true,
+    "manualRunNoHistoryMirror": true,
+    "deleteAutomationCascadesSchedule": true,
+    "legacyWebhookUrlRemoved": true,
+    "frozenTablesZeroAtEnd": true,
+    "ok": true,
+    "uiCheckPassed": true,
+    "noServerWarnings": true
+  },
+  "steps": {
+    "matter": {
+      "url": "http://127.0.0.1:51978",
+      "db": "temp sqlite (removed with temp root)",
+      "workspace": "default"
+    },
+    "members": {
+      "botA": {
+        "userId": "USR-2"
+      },
+      "botB": {
+        "userId": "USR-3"
+      }
+    },
+    "channel": {
+      "id": "CHN-1",
+      "name": "R5 Isolated Channel",
+      "participants": 3
+    },
+    "probe": {
+      "startedAt": "2026-12-28T03:21:02.635Z",
+      "checks": {
+        "botCreated": true,
+        "channelMappingListed": true,
+        "botParticipantPosted": true,
+        "postReplayIdempotent": true,
+        "handoffRequested": true,
+        "workerRpcAcceptComplete": true,
+        "botReplyLinked": true,
+        "handoffCompletedVisible": true,
+        "channelReadBackCarriesConversation": true,
+        "oneMessageAuthority": true,
+        "countersNotWritten": true,
+        "webhookRuntimeDegraded": true,
+        "channelRuleBound": true,
+        "ruleRowThinned": true,
+        "afterRulePostAccepted": true,
+        "matterEventStreamLive": true,
+        "channelFrameWake": true,
+        "digestNoPromptLeak": true,
+        "channelCursorPersisted": true,
+        "duplicateFrameIdempotent": true,
+        "duplicateWakeKeysUnique": true,
+        "scheduleRuleRegistered": true,
+        "scheduleRowThinned": true,
+        "homeSessionLive": true,
+        "scheduleTimedDelivered": true,
+        "scheduleHistorySingleLedger": true,
+        "noRunMirrorAfterDelivery": true,
+        "listAutomationsReadThrough": true,
+        "manualRunReceipt": true,
+        "manualRunNoHistoryMirror": true,
+        "deleteAutomationCascadesSchedule": true,
+        "legacyWebhookUrlRemoved": true,
+        "frozenTablesZeroAtEnd": true,
+        "ok": true
+      },
+      "steps": {
+        "bot": {
+          "id": "bot_3cbcb364-5536-49dc-8dd2-1ac2e72091f8",
+          "name": "R5 Probe Bot 0ktwlm",
+          "matterMemberId": "USR-2",
+          "homeSessionId": "session-282a355a-7e8c-40a0-9cd9-92bad8f0b9be"
+        },
+        "channelLink": {
+          "roomId": "room_12741f9f-4a3f-4456-88f6-2c96265df44d",
+          "name": "R5 Ops Room",
+          "channelId": "CHN-1",
+          "memberBotIds": [
+            "bot_3cbcb364-5536-49dc-8dd2-1ac2e72091f8"
+          ],
+          "replyMode": "mentions",
+          "maxRequestDepth": 3
+        },
+        "handoffQueued": {
+          "handoffId": "DSP-1",
+          "status": "queued",
+          "requesterId": "USR-2",
+          "assigneeId": "USR-3",
+          "requestMessageId": "MSG-2"
+        },
+        "handoffCompleted": {
+          "handoffId": "DSP-1",
+          "status": "completed",
+          "attemptCount": 1,
+          "resultMessageId": "MSG-3"
+        },
+        "channelReadBack": {
+          "messageCount": 4,
+          "kinds": [
+            "message",
+            "request",
+            "result",
+            "reply"
+          ],
+          "senders": [
+            "USR-2",
+            "USR-2",
+            "USR-3",
+            "USR-2"
+          ],
+          "texts": [
+            "R5 Bot A participant message (0ktwlm): status check?",
+            "R5 Bot A handoff request (0ktwlm): please handle item 7",
+            "R5 Bot B result (0ktwlm): item 7 done",
+            "R5 Bot A reply (0ktwlm): thanks, verified"
+          ]
+        },
+        "frozenTableCounts": {
+          "group_messages": 0,
+          "group_requests": 0,
+          "group_matter_links": 0,
+          "counters": 0
+        },
+        "channelRule": {
+          "automationId": "aut_b92c0422-365d-43a6-b3f5-d31bdf159335",
+          "trigger": {
+            "kind": "webhook",
+            "events": [
+              "channel/message"
+            ]
+          },
+          "channelId": "CHN-1",
+          "webhookRuntimeAvailable": false,
+          "degradedReason": "webhook-runtime-unavailable"
+        },
+        "matterEventsMode": "sse",
+        "channelWake": {
+          "outboxId": "outbox_178d4810-f06d-4783-aea9-324cf2ae6de4",
+          "channelId": "CHN-1",
+          "idempotencyKey": "automation:aut_b92c0422-365d-43a6-b3f5-d31bdf159335:event:channel:4",
+          "digestKind": "automation-webhook",
+          "fact": "Automation R5 Channel event hook Event channel/message #channel:4: message MSG-1"
+        },
+        "channelCursor": {
+          "cursorKey": "automation-channel-CHN-1",
+          "cursor": 4
+        },
+        "channelReplay": {
+          "matched": 1,
+          "triggered": 1,
+          "replayedSeq": 9,
+          "before": 3,
+          "after": 3,
+          "keysBefore": [
+            "automation:aut_b92c0422-365d-43a6-b3f5-d31bdf159335:event:channel:4",
+            "automation:aut_b92c0422-365d-43a6-b3f5-d31bdf159335:event:channel:8",
+            "automation:aut_b92c0422-365d-43a6-b3f5-d31bdf159335:event:channel:9"
+          ],
+          "keysAfter": [
+            "automation:aut_b92c0422-365d-43a6-b3f5-d31bdf159335:event:channel:4",
+            "automation:aut_b92c0422-365d-43a6-b3f5-d31bdf159335:event:channel:8",
+            "automation:aut_b92c0422-365d-43a6-b3f5-d31bdf159335:event:channel:9"
+          ]
+        },
+        "scheduleRule": {
+          "automationId": "aut_9ccf9cf4-4076-4217-a638-1864e021346b",
+          "scheduleId": "schedule-2fc9ec74-f075-491b-8772-b15897b474bf",
+          "scheduleAvailable": true,
+          "prompt": "R5-SCHEDULE-0ktwlm: report current status"
+        },
+        "timedDelivery": {
+          "seq": 33,
+          "type": "user/message",
+          "markerFound": true,
+          "text": "[SCHEDULE REMINDER]\nThis is a scheduled message from the user\nschedule_id_json: \"schedule-2fc9ec74-f075-491b-8772-b15897b474bf\"\noccurrence_at: 2026-12-28T03:21:09.497Z\nreminder_prompt_json: \"R5-SCHEDULE-0ktwlm: report current status\""
+        },
+        "scheduleHistory": {
+          "count": 1,
+          "targets": [
+            "session-282a355a-7e8c-40a0-9cd9-92bad8f0b9be"
+          ],
+          "messageIds": [
+            "add4ac42-e57f-4e50-9709-350d84eee476"
+          ]
+        },
+        "manualRun": {
+          "automationId": "aut_a9fa6661-8f46-41a5-814c-43147107ff5b",
+          "scheduleId": "schedule-2c628e46-667b-42c0-94ce-a2a692b792d3",
+          "status": "delivered",
+          "scheduleMessageId": "302238a3-cb5f-4dbd-b283-0778509885e3",
+          "errorCode": null
+        },
+        "legacyWebhookUrl": {
+          "path": "/api/dsh-bots/automations/events",
+          "routeMatch": {
+            "hasMatch": true,
+            "path": "/api",
+            "kind": "prefix",
+            "auth": "required",
+            "exactLegacyRoute": false
+          },
+          "anonymous": {
+            "status": 401,
+            "contentType": null,
+            "legacyWebhookJson": false
+          }
+        },
+        "finalTableCounts": {
+          "group_messages": 0,
+          "group_requests": 0,
+          "group_matter_links": 0,
+          "counters": 0
+        }
+      },
+      "finishedAt": "2026-12-28T03:21:09.720Z"
+    },
+    "ui": {
+      "url": "http://127.0.0.1:51977/?token=<redacted>",
+      "startedAt": "2026-12-28T03:21:10.213Z",
+      "screenshots": [
+        "01-agent-channel-panel-dark.png",
+        "02-channel-link-tab.png",
+        "04-light.png",
+        "03-channel-link-narrow-390.png",
+        "05-en.png"
+      ],
+      "channelPanelFacts": {
+        "present": true,
+        "text": "Agent Channels Matter API http://127.0.0.1:51978 Matter 账号登录 PAT（暂存） PAT 连接 刷新 已加载 1 个频道，实时更新已连接 · 实时 频道 CHN-1 · R5 Isolated Channel 选择频道",
+        "channelButtons": [
+          "Matter 账号登录",
+          "PAT（暂存）",
+          "连接",
+          "刷新",
+          "CHN-1 · R5 Isolated Channel"
+        ],
+        "slotErrors": 0
+      },
+      "agentChannelPanel": true,
+      "botsPanelTabs": true,
+      "channelLinkFacts": {
+        "present": true,
+        "state": "ready",
+        "rows": [
+          "room_12741f9f-4a3f-4456-88f6-2c96265df44d"
+        ],
+        "channels": [
+          "CHN-1"
+        ],
+        "unmapped": 0,
+        "openButton": true,
+        "text": "房间只保留到 Agent Channel 频道的映射与房间策略；群聊消息、请求、审批与用量由 Agent Channel 拥有。 打开 Agent Channel 面板 房间 Matter 频道 房间策略 成员 Bot R5 Ops Room room_12741f9f-4a3f-4456-88f6-2c96265df44d CHN-1 仅 @ 回复 · 深度 3 bot_3cbcb364-5536-49dc-8dd2-1ac2e72091f8",
+        "groupsPanelPresent": false,
+        "slotErrors": 0
+      },
+      "channelLinkTab": true,
+      "jumpToAgentChannels": true,
+      "emptyStateOk": true,
+      "lightFacts": {
+        "bodyBg": "rgb(255, 255, 255)",
+        "bodyColor": "rgb(15, 17, 21)",
+        "linkState": "ready",
+        "hasRow": 1,
+        "slotErrors": 0
+      },
+      "lightTheme": true,
+      "narrowFacts": {
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "noHorizontalOverflow": true,
+        "botsPanel": true,
+        "tabs": [
+          "bots",
+          "channelLinks"
+        ],
+        "linkState": "ready",
+        "slotErrors": 0
+      },
+      "narrowNoOverflow": true,
+      "enFacts": {
+        "tabs": [
+          "Bot list",
+          "Channel links"
+        ],
+        "linkState": "ready",
+        "cjkInChrome": false,
+        "hasRoomPolicy": true,
+        "slotErrors": 0
+      },
+      "englishCopy": true,
+      "consoleErrors": [],
+      "expectedAuthProbeErrors": [
+        "error: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+        "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+        "error: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+        "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "slotErrors": 0,
+      "ok": true,
+      "finishedAt": "2026-12-28T03:21:47.439Z"
+    },
+    "serverWarnings": []
+  },
+  "ok": true,
+  "finishedAt": "2026-12-28T03:21:57.334Z"
+}

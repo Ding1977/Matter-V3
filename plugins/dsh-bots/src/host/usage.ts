@@ -4,15 +4,14 @@
  * The unit folds durable session events purely and synchronously:
  * `turn/end` counts turns, `tool/result` counts tool calls,
  * `assistant/message` adds provider token usage and keeps the latest
- * assistant text. Unrelated events return the same state reference. Usage
- * rows are written only when durable `turn/end` / `tool/result` events fire
- * and the projection handle is read through `stateOf(session)`; no session
- * rescans, full log reads, or status polling happen here.
+ * assistant text. Unrelated events return the same state reference. R3 keeps
+ * only the in-memory preview cache and projection state: the retired
+ * `activity_usage` ledger is no longer written; usage truth stays in DSH.
  */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
-import type { ActivityUsageRecord, BotActivity } from './activity.ts'
+import type { BotsStore } from './store.ts'
 import { getHostService } from './home-session.ts'
 
 /** Projection key of the host-only usage unit. */
@@ -172,20 +171,21 @@ export interface UsagePeek {
 
 /** Dependencies of the usage collector. */
 export interface DshBotsUsageCollectorDeps {
-  readonly activity: BotActivity
+  readonly store: BotsStore
   readonly registration?: Promise<UsageProjectionHandle | undefined>
   readonly now?: () => number
   /** Resolve worker session attribution when the session is not a Bot Home session. */
   readonly resolveWorkerSession?: (sessionId: string) =>
-    Promise<{ readonly botId: string; readonly activityId: string; readonly workerRunId: string } | undefined>
-    | { readonly botId: string; readonly activityId: string; readonly workerRunId: string }
+    Promise<{ readonly botId: string; readonly issueId?: string; readonly workerRunId: string } | undefined>
+    | { readonly botId: string; readonly issueId?: string; readonly workerRunId: string }
     | undefined
 }
 
 /**
  * Listens only for durable `turn/end` / `tool/result` triggers on plugin
  * sessions, reads `stateOf(session)` from the registered projection, and
- * folds deltas into `activity_usage` rows plus a last-message preview cache.
+ * folds deltas into a last-message preview cache plus projection state (the
+ * retired activity usage ledger is no longer written).
  */
 export class DshBotsUsageCollector {
   private readonly handleReady: Promise<UsageProjectionHandle | undefined>
@@ -197,7 +197,7 @@ export class DshBotsUsageCollector {
 
   /**
    * @param ctx - plugin context for the session event hook and cleanup.
-   * @param deps - Activity service, usage registration, and clock.
+   * @param deps - Bots store, usage registration, and clock.
    */
   constructor(private readonly ctx: Context, private readonly deps: DshBotsUsageCollectorDeps) {
     this.handleReady = (deps.registration ?? Promise.resolve(undefined))
@@ -283,8 +283,8 @@ export class DshBotsUsageCollector {
     if (handle === undefined || this.disposed) return
     const sessionId = isRecord(session) && typeof session.id === 'string' ? session.id : undefined
     if (sessionId === undefined) return
-    let botId = await this.deps.activity.botIdForHomeSession(sessionId)
-    let workerAttribution: { readonly botId: string; readonly activityId: string; readonly workerRunId: string } | undefined
+    let botId = await this.deps.store.botIdForHomeSession(sessionId)
+    let workerAttribution: { readonly botId: string; readonly issueId?: string; readonly workerRunId: string } | undefined
     if (botId === undefined) {
       workerAttribution = await this.deps.resolveWorkerSession?.(sessionId)
       if (workerAttribution === undefined) return
@@ -309,21 +309,10 @@ export class DshBotsUsageCollector {
     const turnValue = data !== undefined && typeof data.turn === 'number' && Number.isFinite(data.turn) ? Math.trunc(data.turn) : undefined
     const at = typeof event.time === 'number' && Number.isFinite(event.time) ? event.time : (this.deps.now ?? (() => Date.now()))()
     this.lastBySession.set(sessionId, { state, at })
-    await this.deps.activity.appendUsage({
-      botId,
-      sessionId,
-      ...(workerAttribution === undefined ? {} : {
-        activityId: workerAttribution.activityId,
-        workerRunId: workerAttribution.workerRunId,
-      }),
-      ...(turnValue === undefined ? {} : { turnId: `turn:${turnValue}` }),
-      at,
-      input: delta.input,
-      output: delta.output,
-      cacheRead: delta.cacheRead,
-      cacheWrite: delta.cacheWrite,
-      toolCalls: delta.toolCalls,
-    })
+    void botId
+    void workerAttribution
+    void delta
+    void turnValue
   }
 }
 
@@ -333,8 +322,6 @@ export function usageTurnId(turn: unknown): string | undefined {
   return `turn:${Math.trunc(turn)}`
 }
 
-/** Re-export the persisted row type for callers that only import usage.ts. */
-export type { ActivityUsageRecord }
 
 /** Stable helper used by tests to build a synthetic message event. */
 export function syntheticAssistantEvent(text: string, usage?: {

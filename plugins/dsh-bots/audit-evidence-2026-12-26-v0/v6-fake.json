@@ -1,0 +1,437 @@
+{
+  "baseUrl": "http://127.0.0.1:64366",
+  "startedAt": "2026-12-26T08:30:29.836Z",
+  "healthz": {
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  "unauthenticatedChannels": {
+    "status": 401,
+    "body": {
+      "ok": false,
+      "error": {
+        "code": "unauthorized",
+        "message": "a valid personal access token or Matter session cookie is required"
+      }
+    }
+  },
+  "botChannels": {
+    "ok": true,
+    "result": {
+      "channels": [
+        {
+          "id": "CHN-9",
+          "workspaceId": "default",
+          "name": "V0 Fixture Channel",
+          "purposeMd": "Isolated V0 fake Matter Agent Channel fixture",
+          "policyJson": "{\"leaseMs\":30000,\"maxAttempts\":2}",
+          "createdBy": "BOT-1",
+          "createdAt": 1798273829833,
+          "pausedAt": null,
+          "archivedAt": null
+        }
+      ]
+    }
+  },
+  "sseStatus": 200,
+  "postMessage": {
+    "id": "MSG-1",
+    "channelId": "CHN-9",
+    "workspaceId": "default",
+    "seq": 1,
+    "senderId": "BOT-1",
+    "kind": "message",
+    "bodyMd": "V0 fixture bot message",
+    "createdAt": 1798273829848
+  },
+  "requestHandoff": {
+    "message": {
+      "id": "MSG-2",
+      "channelId": "CHN-9",
+      "workspaceId": "default",
+      "seq": 2,
+      "senderId": "BOT-1",
+      "kind": "request",
+      "bodyMd": "V0 fixture bot handoff request",
+      "createdAt": 1798273829849,
+      "requestMessageId": "MSG-2"
+    },
+    "handoff": {
+      "id": "DSP-1",
+      "workspaceId": "default",
+      "channelId": "CHN-9",
+      "requestMessageId": "MSG-2",
+      "rootRequestMessageId": "MSG-2",
+      "chainDepth": 1,
+      "requesterId": "BOT-1",
+      "assigneeId": "USR-worker",
+      "status": "queued",
+      "attemptCount": 0,
+      "maxAttempts": 2,
+      "leaseVersion": 0,
+      "createdAt": 1798273829849,
+      "updatedAt": 1798273829849
+    }
+  },
+  "workerAccept": {
+    "id": "DSP-1",
+    "workspaceId": "default",
+    "channelId": "CHN-9",
+    "requestMessageId": "MSG-2",
+    "rootRequestMessageId": "MSG-2",
+    "chainDepth": 1,
+    "requesterId": "BOT-1",
+    "assigneeId": "USR-worker",
+    "status": "leased",
+    "attemptCount": 1,
+    "maxAttempts": 2,
+    "leaseVersion": 1,
+    "createdAt": 1798273829849,
+    "updatedAt": 1798273829850,
+    "leaseExpiresAt": 1798273889850
+  },
+  "workerApproval": {
+    "id": "APR-1",
+    "workspaceId": "default",
+    "channelId": "CHN-9",
+    "handoffId": "DSP-1",
+    "leaseVersion": 1,
+    "clientRequestId": "v0-fixture-perm-1",
+    "status": "pending",
+    "toolTitle": "fixture bash tool",
+    "createdAt": 1798273829850,
+    "expiresAt": 1798273949850
+  },
+  "workerComplete": {
+    "handoff": {
+      "id": "DSP-1",
+      "workspaceId": "default",
+      "channelId": "CHN-9",
+      "requestMessageId": "MSG-2",
+      "rootRequestMessageId": "MSG-2",
+      "chainDepth": 1,
+      "requesterId": "BOT-1",
+      "assigneeId": "USR-worker",
+      "status": "completed",
+      "attemptCount": 1,
+      "maxAttempts": 2,
+      "leaseVersion": 1,
+      "createdAt": 1798273829849,
+      "updatedAt": 1798273829851,
+      "leaseExpiresAt": 1798273889850,
+      "resultMessageId": "MSG-3",
+      "terminalAt": 1798273829851
+    },
+    "message": {
+      "id": "MSG-3",
+      "channelId": "CHN-9",
+      "workspaceId": "default",
+      "seq": 3,
+      "senderId": "USR-worker",
+      "kind": "result",
+      "bodyMd": "V0 fixture worker result",
+      "replyToMessageId": "MSG-2",
+      "requestMessageId": "MSG-2",
+      "createdAt": 1798273829851
+    }
+  },
+  "getHandoff": {
+    "id": "DSP-1",
+    "workspaceId": "default",
+    "channelId": "CHN-9",
+    "requestMessageId": "MSG-2",
+    "rootRequestMessageId": "MSG-2",
+    "chainDepth": 1,
+    "requesterId": "BOT-1",
+    "assigneeId": "USR-worker",
+    "status": "completed",
+    "attemptCount": 1,
+    "maxAttempts": 2,
+    "leaseVersion": 1,
+    "createdAt": 1798273829849,
+    "updatedAt": 1798273829851,
+    "leaseExpiresAt": 1798273889850,
+    "resultMessageId": "MSG-3",
+    "terminalAt": 1798273829851
+  },
+  "readAfterResult": {
+    "messages": [
+      {
+        "id": "MSG-1",
+        "channelId": "CHN-9",
+        "workspaceId": "default",
+        "seq": 1,
+        "senderId": "BOT-1",
+        "kind": "message",
+        "bodyMd": "V0 fixture bot message",
+        "createdAt": 1798273829848
+      },
+      {
+        "id": "MSG-2",
+        "channelId": "CHN-9",
+        "workspaceId": "default",
+        "seq": 2,
+        "senderId": "BOT-1",
+        "kind": "request",
+        "bodyMd": "V0 fixture bot handoff request",
+        "createdAt": 1798273829849,
+        "requestMessageId": "MSG-2"
+      },
+      {
+        "id": "MSG-3",
+        "channelId": "CHN-9",
+        "workspaceId": "default",
+        "seq": 3,
+        "senderId": "USR-worker",
+        "kind": "result",
+        "bodyMd": "V0 fixture worker result",
+        "replyToMessageId": "MSG-2",
+        "requestMessageId": "MSG-2",
+        "createdAt": 1798273829851
+      }
+    ],
+    "nextSeq": 3,
+    "cursor": {
+      "channelId": "CHN-9",
+      "memberId": "BOT-1",
+      "lastReadSeq": 3,
+      "lastAckedSeq": 0,
+      "updatedAt": 1798273829852
+    }
+  },
+  "detail": {
+    "ok": true,
+    "result": {
+      "channel": {
+        "id": "CHN-9",
+        "workspaceId": "default",
+        "name": "V0 Fixture Channel",
+        "purposeMd": "Isolated V0 fake Matter Agent Channel fixture",
+        "policyJson": "{\"leaseMs\":30000,\"maxAttempts\":2}",
+        "createdBy": "BOT-1",
+        "createdAt": 1798273829833,
+        "pausedAt": null,
+        "archivedAt": null
+      },
+      "participants": [
+        {
+          "channelId": "CHN-9",
+          "memberId": "BOT-1",
+          "role": "owner",
+          "joinedAt": 1798273829833
+        },
+        {
+          "channelId": "CHN-9",
+          "memberId": "USR-worker",
+          "role": "worker",
+          "joinedAt": 1798273829833
+        }
+      ],
+      "handoffs": [
+        {
+          "id": "DSP-1",
+          "workspaceId": "default",
+          "channelId": "CHN-9",
+          "requestMessageId": "MSG-2",
+          "rootRequestMessageId": "MSG-2",
+          "chainDepth": 1,
+          "requesterId": "BOT-1",
+          "assigneeId": "USR-worker",
+          "status": "completed",
+          "attemptCount": 1,
+          "maxAttempts": 2,
+          "leaseVersion": 1,
+          "createdAt": 1798273829849,
+          "updatedAt": 1798273829851,
+          "leaseExpiresAt": 1798273889850,
+          "resultMessageId": "MSG-3",
+          "terminalAt": 1798273829851
+        }
+      ],
+      "usage": [
+        {
+          "handoffId": "DSP-1",
+          "workspaceId": "default",
+          "channelId": "CHN-9",
+          "attemptCount": 1,
+          "rootRequestMessageId": "MSG-2",
+          "tokenUnits": 123,
+          "toolCalls": 2,
+          "costMicros": 4567,
+          "source": "v0-fixture-worker",
+          "recordedAt": 1798273829851
+        }
+      ],
+      "approvals": [
+        {
+          "id": "APR-1",
+          "workspaceId": "default",
+          "channelId": "CHN-9",
+          "handoffId": "DSP-1",
+          "leaseVersion": 1,
+          "clientRequestId": "v0-fixture-perm-1",
+          "status": "pending",
+          "toolTitle": "fixture bash tool",
+          "createdAt": 1798273829850,
+          "expiresAt": 1798273949850
+        }
+      ],
+      "cursor": {
+        "channelId": "CHN-9",
+        "memberId": "BOT-1",
+        "lastReadSeq": 3,
+        "lastAckedSeq": 0,
+        "updatedAt": 1798273829852
+      },
+      "webhooks": [],
+      "webhookDeliveries": [],
+      "webhookAlerts": [],
+      "workers": []
+    }
+  },
+  "messagesPage": {
+    "ok": true,
+    "result": {
+      "messages": [
+        {
+          "id": "MSG-1",
+          "channelId": "CHN-9",
+          "workspaceId": "default",
+          "seq": 1,
+          "senderId": "BOT-1",
+          "kind": "message",
+          "bodyMd": "V0 fixture bot message",
+          "createdAt": 1798273829848
+        },
+        {
+          "id": "MSG-2",
+          "channelId": "CHN-9",
+          "workspaceId": "default",
+          "seq": 2,
+          "senderId": "BOT-1",
+          "kind": "request",
+          "bodyMd": "V0 fixture bot handoff request",
+          "createdAt": 1798273829849,
+          "requestMessageId": "MSG-2"
+        },
+        {
+          "id": "MSG-3",
+          "channelId": "CHN-9",
+          "workspaceId": "default",
+          "seq": 3,
+          "senderId": "USR-worker",
+          "kind": "result",
+          "bodyMd": "V0 fixture worker result",
+          "replyToMessageId": "MSG-2",
+          "requestMessageId": "MSG-2",
+          "createdAt": 1798273829851
+        }
+      ],
+      "nextSeq": 3
+    }
+  },
+  "sseEvents": [
+    {
+      "seq": 1,
+      "type": "channel/message",
+      "channelId": "CHN-9",
+      "at": 1798273829848,
+      "payload": {
+        "channelId": "CHN-9",
+        "messageId": "MSG-1",
+        "seq": 1,
+        "senderId": "BOT-1",
+        "kind": "message"
+      }
+    },
+    {
+      "seq": 2,
+      "type": "channel/message",
+      "channelId": "CHN-9",
+      "at": 1798273829849,
+      "payload": {
+        "channelId": "CHN-9",
+        "messageId": "MSG-2",
+        "seq": 2,
+        "senderId": "BOT-1",
+        "kind": "request"
+      }
+    },
+    {
+      "seq": 3,
+      "type": "handoff/queued",
+      "channelId": "CHN-9",
+      "at": 1798273829849,
+      "payload": {
+        "channelId": "CHN-9",
+        "handoffId": "DSP-1",
+        "assigneeId": "USR-worker"
+      }
+    },
+    {
+      "seq": 4,
+      "type": "handoff/leased",
+      "channelId": "CHN-9",
+      "at": 1798273829850,
+      "payload": {
+        "channelId": "CHN-9",
+        "handoffId": "DSP-1",
+        "assigneeId": "USR-worker"
+      }
+    },
+    {
+      "seq": 5,
+      "type": "handoff/approval-requested",
+      "channelId": "CHN-9",
+      "at": 1798273829851,
+      "payload": {
+        "channelId": "CHN-9",
+        "handoffId": "DSP-1",
+        "approvalId": "APR-1",
+        "leaseVersion": 1
+      }
+    },
+    {
+      "seq": 6,
+      "type": "channel/message",
+      "channelId": "CHN-9",
+      "at": 1798273829851,
+      "payload": {
+        "channelId": "CHN-9",
+        "messageId": "MSG-3",
+        "seq": 3,
+        "senderId": "USR-worker",
+        "kind": "result"
+      }
+    },
+    {
+      "seq": 7,
+      "type": "handoff/completed",
+      "channelId": "CHN-9",
+      "at": 1798273829851,
+      "payload": {
+        "channelId": "CHN-9",
+        "handoffId": "DSP-1",
+        "resultMessageId": "MSG-3"
+      }
+    }
+  ],
+  "assertions": {
+    "healthOk": true,
+    "unauthenticatedReadRejected": true,
+    "botCanListChannel": true,
+    "postRecorded": true,
+    "handoffQueuedByBot": true,
+    "workerCompletedHandoff": true,
+    "resultReadableViaMcp": true,
+    "detailReadModelHasCompletedHandoff": true,
+    "detailReadModelHasUsage": true,
+    "detailReadModelHasApproval": true,
+    "sseReceivedChannelAndHandoffEvents": true,
+    "noLocalBotGroupProtocolInFixture": true
+  },
+  "ok": true,
+  "finishedAt": "2026-12-26T08:30:29.854Z"
+}

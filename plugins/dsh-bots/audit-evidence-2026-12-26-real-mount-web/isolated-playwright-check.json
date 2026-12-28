@@ -1,0 +1,49 @@
+{
+  "port": "64162",
+  "profile": "isolated copy of ~/.dsh/profiles/web (with @matter/dsh-bots)",
+  "state": {
+    "title": "Matter v3",
+    "url": "http://127.0.0.1:64162/",
+    "slotErrors": 0,
+    "botsRoot": 1,
+    "rail": [
+      "对话",
+      "Bots 看板",
+      "群聊",
+      "插件",
+      "主页",
+      "自动化任务",
+      "工单",
+      "更多面板与入口"
+    ],
+    "sidebarText": "D Bots 暂无 Bot 点击 Bots 右侧的加号创建一个 Bot。 群聊 暂无群聊 点击加号创建第一个群聊房间。 项目 暂无项目 在工作区浏览器中添加或打开项目。 打开工作区浏览器 对话 暂无对话 开始新会话后，历史对话会显示在这里。 已完成 0 完整工作区浏览器 更多",
+    "mainText": "探索未至之境 预览版 选择工作区 标准模式 选择一个工作区开始",
+    "headButtons": [
+      "打开 Bots 看板",
+      "搜索 Bot",
+      "新建 Bot",
+      "新建群聊",
+      "添加项目",
+      "折叠对话",
+      "筛选对话"
+    ]
+  },
+  "clicks": {
+    "issues": {
+      "slotErrors": 0,
+      "main": "工单 查看和推进工作区里的工单 全部工单 45 待办 6 ISS-2 从会话提炼客户需求并写入 Issue 功能 12/19 12/22 ISS-3 后续架构债收口：tool-issue 拆包、前端原语、client-data 与字段矩阵 功能 12/19 12/21 ISS-34 OpenCode 内置浏览器：内容提取（先技能，后服务端插件） 功能 12/"
+    },
+    "board": {
+      "slotErrors": 0,
+      "main": "Bots 看板 按状态与阻塞推导的只读看板 按 Bot 筛选 全部 Bot 刷新看板 新建 Bot 暂无活动 在 Bot 主聊天里创建任务后，活动会显示在这里。 新建 Bot 共 0 条活动"
+    },
+    "groups": {
+      "slotErrors": 0,
+      "main": "群聊 房间与成员协作 刷新群聊 新建群聊 群聊房间 暂无群聊 点击加号创建第一个群聊房间。 选择一个群聊房间 从左侧选择房间，或新建一个群聊房间开始聊天。 新建群聊"
+    }
+  },
+  "consoleErrorsWarnings": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "badResponses": []
+}

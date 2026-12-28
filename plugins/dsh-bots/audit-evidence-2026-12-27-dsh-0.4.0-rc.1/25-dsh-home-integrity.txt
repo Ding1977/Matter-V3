@@ -1,0 +1,15 @@
+--- ~/.dsh manifest hash AFTER ---
+       0 /tmp/dsh-rc1-upgrade-7609cf74/evidence/dsh-home-after.sha256
+06e533d8111236a9bbea2fee813429642ab0bce3efc4d3e6ea4c333e7124a290  /Users/dylan/.dsh/profiles/desktop/package.json
+76e3a1abeb52aee1bd2921e1d7849a92c3891b333cdd63dd767a58e8757c07fc  /Users/dylan/.dsh/profiles/desktop/cordis.patch.yml
+8cdc3a7c015049917843744a73d4846d9c7c9827d70d01cc66b6912e926d0247  /Users/dylan/.dsh/profiles/web/package.json
+76e3a1abeb52aee1bd2921e1d7849a92c3891b333cdd63dd767a58e8757c07fc  /Users/dylan/.dsh/profiles/web/cordis.patch.yml
+36c0657dd829602fd73fd25020dd1c98ec6ba95e89fb7603de4448118b0d8c7c  /Users/dylan/.dsh/profiles/staging/package.json
+71c9240fa16b77c75396d8b194be4efd7b2d63d31924ccca819f380127e42ba4  /Users/dylan/.dsh/profiles/staging/cordis.patch.yml
+--- original read-only backups sha ---
+06e533d8111236a9bbea2fee813429642ab0bce3efc4d3e6ea4c333e7124a290  /tmp/dsh-rc1-upgrade-7609cf74/backup/desktop-package.json
+76e3a1abeb52aee1bd2921e1d7849a92c3891b333cdd63dd767a58e8757c07fc  /tmp/dsh-rc1-upgrade-7609cf74/backup/desktop-cordis.patch.yml
+8cdc3a7c015049917843744a73d4846d9c7c9827d70d01cc66b6912e926d0247  /tmp/dsh-rc1-upgrade-7609cf74/backup/web-package.json
+76e3a1abeb52aee1bd2921e1d7849a92c3891b333cdd63dd767a58e8757c07fc  /tmp/dsh-rc1-upgrade-7609cf74/backup/web-cordis.patch.yml
+36c0657dd829602fd73fd25020dd1c98ec6ba95e89fb7603de4448118b0d8c7c  /tmp/dsh-rc1-upgrade-7609cf74/backup/staging-package.json
+71c9240fa16b77c75396d8b194be4efd7b2d63d31924ccca819f380127e42ba4  /tmp/dsh-rc1-upgrade-7609cf74/backup/staging-cordis.patch.yml

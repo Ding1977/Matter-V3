@@ -5,7 +5,6 @@ import { BotScheduler, SchedulerJobError } from '../src/host/scheduler.ts'
 import type { SchedulerJobRecord } from '../src/host/scheduler.ts'
 import { BotsMetrics } from '../src/host/metrics.ts'
 import type { BotsLogger } from '../src/host/metrics.ts'
-import type { ActivitySidecarRecord } from '../src/host/activity.ts'
 import { createWakeEnv } from './wake-support.ts'
 import { settle } from './support.ts'
 
@@ -13,10 +12,6 @@ function deferred(): { promise: Promise<void>; resolve(): void } {
   let resolve!: () => void
   const promise = new Promise<void>((res) => { resolve = res })
   return { promise, resolve }
-}
-
-function events(env: Awaited<ReturnType<typeof createWakeEnv>>): readonly Record<string, unknown>[] {
-  return [...env.domain.table('activity_events').entries()].map(([, row]) => row)
 }
 
 function jobs(env: Awaited<ReturnType<typeof createWakeEnv>>): readonly SchedulerJobRecord[] {
@@ -28,17 +23,6 @@ function collectChanged(env: Awaited<ReturnType<typeof createWakeEnv>>): Record<
   ;(env.ctx as unknown as { on(name: string, listener: (payload: Record<string, unknown>) => void): void })
     .on('dshBots/changed', payload => { seen.push(payload) })
   return seen
-}
-
-async function setSidecarBudget(
-  env: Awaited<ReturnType<typeof createWakeEnv>>,
-  activityId: string,
-  budget: { readonly maxTokens?: number; readonly maxCostMicros?: number },
-): Promise<ActivitySidecarRecord> {
-  const current = env.domain.table('activity_sidecar').get(activityId) as unknown as ActivitySidecarRecord
-  const next: ActivitySidecarRecord = { ...current, budget }
-  await env.domain.table('activity_sidecar').put(activityId, next as never)
-  return next
 }
 
 test('submitJob dedupes idempotencyKey and validates kind, payload size, and dependencies', async () => {
@@ -238,11 +222,10 @@ test('scheduler defers jobs until all dependsOn jobs are done', async () => {
   }
 })
 
-test('job success transitions running -> done with lease heartbeat, events, metrics, and log redaction', async () => {
+test('job success transitions running -> done with lease heartbeat, worker revision change, metrics, and log redaction', async () => {
   const env = await createWakeEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
     const changed = collectChanged(env)
     const gate = deferred()
     let started = false
@@ -254,7 +237,7 @@ test('job success transitions running -> done with lease heartbeat, events, metr
     const job = (await env.scheduler.submitJob({
       kind: 'cleanup',
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: 'job-lifecycle',
       payload: { secret: 'PAYLOAD_SECRET' },
     })).job
@@ -265,7 +248,7 @@ test('job success transitions running -> done with lease heartbeat, events, metr
     assert.equal(live?.leaseOwner, 'sched_test_1')
     assert.equal(live?.attempts, 1)
     assert.equal(live?.leaseUntil, env.clock.value + 30_000)
-    assert.equal(events(env).some(event => event.kind === 'worker/started' && event.mail === 'none'), true)
+    assert.equal(live?.issueId, 'ISS-1')
 
     env.clock.value += 5_000
     assert.equal(await env.scheduler.heartbeat(job.jobId), true)
@@ -280,14 +263,10 @@ test('job success transitions running -> done with lease heartbeat, events, metr
     assert.equal(live?.leaseOwner, undefined)
     assert.equal(live?.leaseUntil, undefined)
     assert.equal(live?.attempts, 1)
-    const settled = events(env).find(event => event.kind === 'worker/settled')
-    assert.equal(settled?.mail, 'none')
-    assert.equal(settled?.summary, `job ${job.jobId} done attempts=1`)
-    assert.ok(changed.some(payload => payload.scope === 'worker' && payload.botId === 'bot_1' && payload.activityId === activity.activityId))
+    assert.ok(changed.some(payload => payload.scope === 'worker' && payload.botId === 'bot_1' && payload.issueId === 'ISS-1'))
     assert.equal(env.metrics.get('scheduler_jobs_done'), 1)
     assert.equal(env.logs.some(line => line.includes(job.jobId)), true)
     assert.equal(env.logs.some(line => line.includes('PAYLOAD_SECRET')), false)
-    assert.equal(JSON.stringify(events(env)).includes('PAYLOAD_SECRET'), false)
   } finally {
     await env.dispose()
   }
@@ -297,7 +276,6 @@ test('retryable job failure requeues with backoff/jitter then dead-letter wakes 
   const env = await createWakeEnv({ scheduler: { maxAttempts: 2 } })
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
     const changed = collectChanged(env)
     env.scheduler.registerHandler('cleanup', async () => {
       throw new SchedulerJobError('bots/not-ready', 'ERROR_BODY_SECRET', true)
@@ -305,7 +283,7 @@ test('retryable job failure requeues with backoff/jitter then dead-letter wakes 
     const job = (await env.scheduler.submitJob({
       kind: 'cleanup',
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: 'job-retry',
     })).job
     await env.scheduler.tick()
@@ -315,11 +293,8 @@ test('retryable job failure requeues with backoff/jitter then dead-letter wakes 
     assert.equal(live?.attempts, 1)
     assert.equal(live?.lastError, 'bots/not-ready')
     assert.equal(live?.runAt, env.clock.value + 2_000)
-    const failed = events(env).find(event => event.kind === 'worker/failed')
-    assert.equal(failed?.mail, 'none')
     assert.equal(env.outbox().length, 0)
     assert.equal(env.logs.some(line => line.includes('ERROR_BODY_SECRET')), false)
-    assert.equal(JSON.stringify(events(env)).includes('ERROR_BODY_SECRET'), false)
 
     env.clock.value += 1_999
     await env.scheduler.tick()
@@ -332,12 +307,10 @@ test('retryable job failure requeues with backoff/jitter then dead-letter wakes 
     assert.equal(live?.state, 'dead')
     assert.equal(live?.attempts, 2)
     assert.equal(live?.lastError, 'bots/not-ready')
-    const deadEvent = events(env).find(event => event.kind === 'worker/dead')
-    assert.equal(deadEvent?.mail, 'owed')
     assert.equal(env.metrics.get('scheduler_jobs_dead', { reason: 'bots/not-ready' }), 1)
     assert.ok(changed.some(payload => payload.scope === 'worker' && payload.botId === 'bot_1'))
     // Dead job woke the Bot through the outbox with a durable dedupe key and bounded fact.
-    const outboxRow = env.outbox().find(row => row.idempotencyKey === `activity:${activity.activityId}:event:${deadEvent?.eventId}`)
+    const outboxRow = env.outbox().find(row => row.idempotencyKey === `job:${job.jobId}:dead:2:bots/not-ready`)
     assert.ok(outboxRow)
     assert.equal(outboxRow?.kind, 'wake')
     assert.equal(outboxRow?.digestItem.kind, 'worker/dead')
@@ -345,14 +318,13 @@ test('retryable job failure requeues with backoff/jitter then dead-letter wakes 
     await env.wake.tick()
     assert.equal(env.outbox().find(row => row.outboxId === outboxRow?.outboxId)?.state, 'sent')
     assert.equal(env.delivered.length, 1)
-    assert.ok(env.delivered[0]?.message !== undefined)
     assert.equal(JSON.stringify(env.delivered).includes('ERROR_BODY_SECRET'), false)
 
     // Permanent handler error dies on first attempt.
     const permanent = (await env.scheduler.submitJob({
       kind: 'cleanup',
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: 'job-permanent',
     })).job
     env.scheduler.registerHandler('cleanup', async () => {
@@ -369,7 +341,7 @@ test('retryable job failure requeues with backoff/jitter then dead-letter wakes 
     const noHandler = (await env.scheduler.submitJob({
       kind: 'adapter_sync',
       botId: 'bot_1',
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
       idempotencyKey: 'job-no-handler',
     })).job
     await env.scheduler.tick()
@@ -388,11 +360,10 @@ test('restart recovery requeues expired leased/running jobs preserving attempts 
   const env = await createWakeEnv({ scheduler: { maxAttempts: 2 } })
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
     let runs = 0
     env.scheduler.registerHandler('cleanup', async () => { runs += 1 })
     const job = (await env.scheduler.submitJob({
-      kind: 'cleanup', botId: 'bot_1', idempotencyKey: 'job-recover', activityId: activity.activityId,
+      kind: 'cleanup', botId: 'bot_1', idempotencyKey: 'job-recover', issueId: 'ISS-1',
     })).job
     // Simulate a crash-left running row with an expired lease and one attempt already used.
     await env.domain.table('scheduler_jobs').put(job.jobId, {
@@ -410,12 +381,10 @@ test('restart recovery requeues expired leased/running jobs preserving attempts 
     assert.equal(live?.state, 'done')
     assert.equal(live?.attempts, 2)
     assert.equal(runs, 1)
-    const failed = events(env).find(event => event.kind === 'worker/failed')
-    assert.equal(failed?.summary, `job ${job.jobId} lease expired, requeued attempts=1`)
 
     // A stale lease already at maxAttempts dead-letters and wakes the Bot.
     const deadJob = (await env.scheduler.submitJob({
-      kind: 'cleanup', botId: 'bot_1', idempotencyKey: 'job-recover-dead', activityId: activity.activityId,
+      kind: 'cleanup', botId: 'bot_1', idempotencyKey: 'job-recover-dead', issueId: 'ISS-1',
     })).job
     await env.domain.table('scheduler_jobs').put(deadJob.jobId, {
       ...deadJob,
@@ -431,135 +400,9 @@ test('restart recovery requeues expired leased/running jobs preserving attempts 
     live = await env.scheduler.getJob(deadJob.jobId)
     assert.equal(live?.state, 'dead')
     assert.equal(live?.lastError, 'lease-expired')
-    const deadEvent = events(env).find(event => event.kind === 'worker/dead' && event.summary === `job ${deadJob.jobId} dead code=lease-expired attempts=2`)
-    assert.equal(deadEvent?.mail, 'owed')
-    const wakeRow = env.outbox().find(row => row.idempotencyKey === `activity:${activity.activityId}:event:${deadEvent?.eventId}`)
+    const wakeRow = env.outbox().find(row => row.idempotencyKey === `job:${deadJob.jobId}:dead:2:lease-expired`)
     assert.ok(wakeRow)
     assert.equal(wakeRow?.state, 'owed')
-  } finally {
-    await env.dispose()
-  }
-})
-
-test('budget circuit breaker: pre-run, post-run, and heartbeat abort dead-letter with budget-exceeded event and Bot wake', async () => {
-  // Pre-run exceeded: handler must not run, main status untouched.
-  const env = await createWakeEnv({ scheduler: { heartbeatMs: 20 } })
-  try {
-    await env.seedBot('bot_1')
-    const activity = await env.registerActivity()
-    const budgeted = await setSidecarBudget(env, activity.activityId, { maxTokens: 100 })
-    await env.activity.appendUsage({
-      activityId: activity.activityId,
-      botId: 'bot_1',
-      at: env.clock.value,
-      input: 60,
-      output: 50,
-      cacheRead: 0,
-      cacheWrite: 0,
-      toolCalls: 0,
-    })
-    let called = false
-    env.scheduler.registerHandler('worker_start', async () => { called = true })
-    const pre = (await env.scheduler.submitJob({
-      kind: 'worker_start',
-      botId: 'bot_1',
-      activityId: activity.activityId,
-      idempotencyKey: 'job-budget-pre',
-    })).job
-    await env.scheduler.tick()
-    await env.scheduler.whenIdle()
-    assert.equal(called, false)
-    let live = await env.scheduler.getJob(pre.jobId)
-    assert.equal(live?.state, 'dead')
-    assert.equal(live?.lastError, 'budget-exceeded')
-    assert.equal(live?.attempts, 1)
-    const budgetEvent = events(env).find(event => event.kind === 'activity/budget-exceeded')
-    assert.equal(budgetEvent?.mail, 'owed')
-    assert.ok(String(budgetEvent?.summary).includes('tokens=110'))
-    assert.ok(String(budgetEvent?.summary).includes('maxTokens=100'))
-    assert.equal(events(env).some(event => event.kind === 'worker/dead'), false)
-    const unchanged = env.domain.table('activity_sidecar').get(activity.activityId) as unknown as ActivitySidecarRecord
-    assert.equal(unchanged.status, budgeted.status)
-    assert.equal(unchanged.rev, budgeted.rev)
-    const wakeRow = env.outbox().find(row => row.idempotencyKey === `activity:${activity.activityId}:event:${budgetEvent?.eventId}`)
-    assert.ok(wakeRow)
-    assert.equal(wakeRow?.state, 'owed')
-    assert.equal(wakeRow?.digestItem.kind, 'activity/budget-exceeded')
-    await env.wake.tick()
-    assert.equal(env.outbox().find(row => row.outboxId === wakeRow?.outboxId)?.state, 'sent')
-    assert.equal(env.delivered.length, 1)
-    assert.equal(env.metrics.get('scheduler_jobs_dead', { reason: 'budget-exceeded' }), 1)
-    assert.equal((env.domain.table('activity_sidecar').get(activity.activityId) as unknown as ActivitySidecarRecord).status, budgeted.status)
-
-    // Post-run exceeded (usage written by the handler).
-    const postActivity = await env.registerActivity()
-    await setSidecarBudget(env, postActivity.activityId, { maxTokens: 100 })
-    let postCalled = false
-    env.scheduler.registerHandler('worker_retry', async () => {
-      postCalled = true
-      await env.activity.appendUsage({
-        activityId: postActivity.activityId,
-        botId: 'bot_1',
-        at: env.clock.value,
-        input: 70,
-        output: 40,
-        cacheRead: 0,
-        cacheWrite: 0,
-        toolCalls: 0,
-      })
-    })
-    const post = (await env.scheduler.submitJob({
-      kind: 'worker_retry',
-      botId: 'bot_1',
-      activityId: postActivity.activityId,
-      idempotencyKey: 'job-budget-post',
-    })).job
-    await env.scheduler.tick()
-    await env.scheduler.whenIdle()
-    assert.equal(postCalled, true)
-    live = await env.scheduler.getJob(post.jobId)
-    assert.equal(live?.state, 'dead')
-    assert.equal(live?.lastError, 'budget-exceeded')
-    const postEvent = events(env).find(event => event.kind === 'activity/budget-exceeded' && String(event.summary).includes(post.jobId))
-    assert.equal(postEvent?.mail, 'owed')
-    assert.equal((env.domain.table('activity_sidecar').get(postActivity.activityId) as unknown as ActivitySidecarRecord).status, 'todo')
-    assert.ok(env.outbox().some(row => row.idempotencyKey === `activity:${postActivity.activityId}:event:${postEvent?.eventId}`))
-
-    // Mid-run heartbeat detects usage over budget and aborts the handler signal.
-    const midActivity = await env.registerActivity()
-    await setSidecarBudget(env, midActivity.activityId, { maxTokens: 50 })
-    let signalAborted = false
-    env.scheduler.registerHandler('cleanup', async (_job, context) => {
-      await env.activity.appendUsage({
-        activityId: midActivity.activityId,
-        botId: 'bot_1',
-        at: env.clock.value,
-        input: 60,
-        output: 10,
-        cacheRead: 0,
-        cacheWrite: 0,
-        toolCalls: 0,
-      })
-      await new Promise<void>((_resolve, reject) => {
-        context.signal.addEventListener('abort', () => {
-          signalAborted = true
-          reject(new Error('aborted'))
-        }, { once: true })
-      })
-    })
-    const mid = (await env.scheduler.submitJob({
-      kind: 'cleanup',
-      botId: 'bot_1',
-      activityId: midActivity.activityId,
-      idempotencyKey: 'job-budget-mid',
-    })).job
-    await env.scheduler.tick()
-    await env.scheduler.whenIdle()
-    assert.equal(signalAborted, true)
-    live = await env.scheduler.getJob(mid.jobId)
-    assert.equal(live?.state, 'dead')
-    assert.equal(live?.lastError, 'budget-exceeded')
-    assert.ok(events(env).some(event => event.kind === 'activity/budget-exceeded' && String(event.summary).includes(mid.jobId)))
   } finally {
     await env.dispose()
   }
@@ -625,7 +468,7 @@ test('start() polls at scheduler.pollMs with unref and ctx.effect cleanup', asyn
       now: () => env.clock.value,
       config: env.config,
       queue: env.queue,
-      activity: env.activity,
+      store: env.store,
       wake: env.wake,
       metrics,
       logger,

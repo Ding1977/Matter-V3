@@ -3,17 +3,16 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { BotActivity, type ActivitySidecarRecord, type RegisterTimelineActivityInput } from '../src/host/activity.ts'
+import { BotsStore } from '../src/host/store.ts'
 import { Config } from '../src/host/config.ts'
 import type { Config as BotsConfig } from '../src/host/config.ts'
 import { dshBotsDomain, type DshBotsDomain } from '../src/host/domain.ts'
-import { TimelineExecutionReader, type ActivityExecutionReader } from '../src/host/execution.ts'
 import { BotMatter } from '../src/host/matter.ts'
 import type { MatterEventTimers } from '../src/host/matter-events.ts'
 import { BotsMetrics } from '../src/host/metrics.ts'
 import { SerialQueue } from '../src/host/queue.ts'
-import { createActivityTools, type ActivityToolDefinition } from '../src/host/tools.ts'
-import { BotTransition } from '../src/host/transition.ts'
+import { TaskProjection } from '../src/host/task-projection.ts'
+import type { BotToolDefinition } from '../src/host/tool-types.ts'
 import { BotWake } from '../src/host/wake.ts'
 import { createStorageHarness, provide, type StorageHarness } from './support.ts'
 
@@ -153,6 +152,10 @@ export class FakeMatterServer {
   private channelHandoffSeq = 0
   private channelApprovalSeq = 0
   private sseClients = new Set<ServerResponse>()
+  readonly issueAssignees: Array<{ issueId: string; memberIds: readonly string[] }> = []
+  readonly timelineRows: Array<{ uid: string; issueId: string; item: Record<string, unknown>; payload: Record<string, unknown> }> = []
+  readonly failNextApi = new Set<string>()
+  private activitySeq = 0
   private started = false
   baseUrl = ''
   readonly mcpCalls: FakeMcpCall[] = []
@@ -660,6 +663,10 @@ export class FakeMatterServer {
       this.handleSse(req, res, url)
       return
     }
+    if (req.method === 'POST' && (url.pathname === '/api/matterIssues/setAssignees' || url.pathname === '/api/matterIssues/appendBotTimeline')) {
+      await this.handleIssueWriteApi(req, res, url.pathname)
+      return
+    }
     const channelPath = '/api/v1/agent-channels/'
     if (req.method === 'GET' && url.pathname.startsWith(channelPath) && url.pathname.slice(channelPath.length).length > 0) {
       if (!this.authorize(req)) {
@@ -689,6 +696,79 @@ export class FakeMatterServer {
     }
     res.writeHead(404, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ error: 'not-found' }))
+  }
+
+  /** Handle the R3 issue write HTTP endpoints (setAssignees, appendBotTimeline). */
+  private async handleIssueWriteApi(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
+    if (!this.authorize(req)) {
+      res.writeHead(401, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: { code: 'identity/unauthorized', message: 'invalid token' } }))
+      return
+    }
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)))
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { args?: Record<string, unknown> }
+    const request = (body.args?.request ?? {}) as Record<string, unknown>
+    try {
+      if (pathname === '/api/matterIssues/setAssignees') {
+        if (this.failNextApi.has('setAssignees')) {
+          this.failNextApi.delete('setAssignees')
+          res.writeHead(503, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: { code: 'gateway/bad-request', message: 'injected unavailable' } }))
+          return
+        }
+        const issueId = String(request.issueId ?? '')
+        const memberIds = Array.isArray(request.memberIds) ? request.memberIds.filter((v): v is string => typeof v === 'string') : []
+        const issue = this.requireIssue(issueId)
+        issue.assignees = memberIds
+        issue.rev += 1
+        issue.updatedAt = Date.now()
+        this.issueAssignees.push({ issueId, memberIds })
+        this.recordEvent('issue/assigned', 'issue', issueId, { actorId: 'USR-bot', rev: issue.rev, fields: { assignees: { from: [], to: memberIds } } })
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, value: issue.assignees }))
+        return
+      }
+      if (pathname === '/api/matterIssues/appendBotTimeline') {
+        if (this.failNextApi.has('appendBotTimeline')) {
+          this.failNextApi.delete('appendBotTimeline')
+          res.writeHead(503, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: { code: 'gateway/bad-request', message: 'injected unavailable' } }))
+          return
+        }
+        const issueId = String(request.issueId ?? '')
+        this.requireIssue(issueId)
+        const uid = `${String(request.event) === 'bots/step' ? 'bots:step' : 'bots:report'}:${String(request.sourceId ?? '')}`
+        const existing = this.timelineRows.find(row => row.uid === uid)
+        if (existing !== undefined) {
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: true, value: { item: existing.item, duplicate: true } }))
+          return
+        }
+        this.activitySeq += 1
+        const item = {
+          id: `matter:activity:${String(this.activitySeq)}`,
+          source: 'matter',
+          kind: 'event',
+          eventType: String(request.event),
+          seq: this.activitySeq,
+          actorId: String(request.actorId ?? 'USR-bot'),
+          at: Number(request.at ?? Date.now()),
+          payloadJson: JSON.stringify(request.payload ?? {}),
+        }
+        this.timelineRows.push({ uid, issueId, item, payload: (request.payload ?? {}) as Record<string, unknown> })
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, value: { item, duplicate: false } }))
+        return
+      }
+      res.writeHead(404, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: { code: 'http/not-found', message: 'not found' } }))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      const code = /not found|no issue/.test(message) ? 'issue/not-found' : 'issue/invalid'
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: { code, message } }))
+    }
   }
 
   private async handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -1072,7 +1152,6 @@ export interface MatterEnvOptions {
   readonly reconnectMaxMs?: number
   readonly rng?: () => number
   readonly timers?: MatterEventTimers
-  readonly execution?: ActivityExecutionReader
 }
 
 export interface MatterEnv {
@@ -1083,19 +1162,18 @@ export interface MatterEnv {
   readonly botsRoot: string
   readonly queue: SerialQueue
   readonly config: BotsConfig
-  readonly activity: BotActivity
-  readonly transition: BotTransition
+  readonly store: BotsStore
   readonly matter: BotMatter
+  readonly projection: TaskProjection
   readonly wake: BotWake
   readonly metrics: BotsMetrics
   readonly logs: string[]
   readonly fake: FakeMatterServer | undefined
   readonly agents: Map<string, FakeAgent>
   readonly delivered: { readonly sessionId: string; readonly message: unknown }[]
-  readonly tools: readonly ActivityToolDefinition[]
+  readonly tools: readonly BotToolDefinition[]
   flushOk: boolean
   seedBot(id?: string, overrides?: Record<string, unknown>): Promise<string>
-  registerActivity(overrides?: Partial<RegisterTimelineActivityInput>, botId?: string): Promise<ActivitySidecarRecord>
   outbox(): readonly Record<string, unknown>[]
   startEvents(): void
   stopEvents(): Promise<void>
@@ -1142,15 +1220,13 @@ export async function createMatterEnv(options: MatterEnvOptions = {}): Promise<M
     debug(message: string) { logs.push(message) },
   }
   const metrics = new BotsMetrics()
-  const execution = options.execution ?? new TimelineExecutionReader(ctx)
-  const activity = new BotActivity(ctx, {
+  const store = new BotsStore(ctx, {
     ready: Promise.resolve(domain),
     now: () => clock.value,
     config,
     queue,
-    execution,
   })
-  await activity.ensureInitialized()
+  await store.ensureInitialized()
   const agents = new Map<string, FakeAgent>()
   const delivered: { readonly sessionId: string; readonly message: unknown }[] = []
   provide(ctx, 'agents', { get: (id: string) => agents.get(id), list: () => [...agents.values()] })
@@ -1186,18 +1262,19 @@ export async function createMatterEnv(options: MatterEnvOptions = {}): Promise<M
     now: () => clock.value,
     config,
     queue,
-    activity,
+    store,
     metrics,
     logger,
     rng: options.rng,
     instanceId: 'matter_test_1',
   })
-  const matter = new BotMatter(ctx, {
+  let matter!: BotMatter
+  matter = new BotMatter(ctx, {
     ready: Promise.resolve(domain),
     now: () => clock.value,
     config,
     queue,
-    activity,
+    store,
     wake,
     metrics,
     logger,
@@ -1206,9 +1283,15 @@ export async function createMatterEnv(options: MatterEnvOptions = {}): Promise<M
     ...(options.rng === undefined ? {} : { rng: options.rng }),
     ...(options.timers === undefined ? {} : { timers: options.timers }),
   })
-  const transition = new BotTransition(activity, execution, matter)
-  const tools = createActivityTools({ activity, transition, matter })
-  let regCounter = 0
+  const projection = new TaskProjection(ctx, {
+    ready: Promise.resolve(domain),
+    now: () => clock.value,
+    config,
+    store,
+    getClient: async () => await matter.getClient(),
+    ...(options.rng === undefined ? {} : { rng: options.rng }),
+  })
+  const tools: BotToolDefinition[] = []
   let env!: MatterEnv
   const addAgent = (sessionId: string): void => {
     agents.set(sessionId, {
@@ -1225,9 +1308,9 @@ export async function createMatterEnv(options: MatterEnvOptions = {}): Promise<M
     botsRoot,
     queue,
     config,
-    activity,
-    transition,
+    store,
     matter,
+    projection,
     wake,
     metrics,
     logs,
@@ -1256,19 +1339,6 @@ export async function createMatterEnv(options: MatterEnvOptions = {}): Promise<M
       } as never)
       addAgent(sessionId)
       return sessionId
-    },
-    async registerActivity(overrides: Partial<RegisterTimelineActivityInput> = {}, botId = 'bot_1'): Promise<ActivitySidecarRecord> {
-      regCounter += 1
-      const result = await activity.registerFromTimeline({
-        ownerSessionId: `session-home-${botId}`,
-        botId,
-        treeId: 'tree-1',
-        rootTaskId: `root-${regCounter}`,
-        title: `Activity ${regCounter}`,
-        description: `Description ${regCounter}`,
-        ...overrides,
-      })
-      return result.activity
     },
     outbox(): readonly Record<string, unknown>[] {
       return [...domain.table('mail_outbox').entries()].map(([, row]) => row as Record<string, unknown>)

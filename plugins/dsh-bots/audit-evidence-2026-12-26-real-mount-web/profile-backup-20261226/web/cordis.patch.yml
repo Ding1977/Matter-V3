@@ -1,0 +1,432 @@
+# Your patch layer for this dsh profile, applied after every bundle layer:
+# a top-level YAML array of loader patch entries (id-targeted config
+# overrides, disables, and insert lists; `!!js` expressions allowed).
+- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: 2026-09-28.1
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: matter-gateway
+    model: trae-agent/deepseek-v4.1-flash
+    reasoningEffort: high
+- id: ui-settings-account
+  name: "@deepseek-ai/dsh-client-ui-settings-account"
+  config:
+    version: 1
+    step: done
+    purpose: development
+    process: standard
+    completion: completed
+    usage: detailed
+    developerTools: true
+- id: ui-chat
+  name: "@deepseek-ai/dsh-client-ui-chat"
+  config:
+    transcriptView: detailed
+    performanceUsage: detailed
+- id: ui-settings
+  name: "@deepseek-ai/dsh-client-ui-settings"
+  config:
+    enabled: true
+- id: subagent-model-selection-settings
+  name: "@deepseek-ai/dsh-tool-subagent/model-selection-settings"
+  config:
+    enabled: true
+    allowedModels:
+      - provider: matter-gateway
+        model: trae-agent/deepseek-v4.1-flash
+      - provider: matter-gateway
+        model: deepseek/deepseek-flash
+- id: web-deepseek-api
+  name: "@deepseek-ai/dsh-web-deepseek-api"
+  config:
+    searchBilling: account
+- id: web
+  name: "@deepseek-ai/dsh-web"
+  config:
+    searchProvider: deepseek-search-api
+    fetchProvider: deepseek-fetch-api
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      matter-gateway:
+        displayName: Matter Gateway
+        api: openai-completions
+        baseURL: http://127.0.0.1:4320/v1
+        apiKeyEnv: MATTER_GATEWAY_KEY
+        models:
+          # >>> matter-gateway models (generated) >>>
+          - id: commandcode/deepseek/deepseek-v4.1-flash
+            name: Command Code/DeepSeek V4.1 Flash
+            contextWindow: 1000000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              off: null
+              low: low
+              high: high
+              max: max
+          - id: commandcode/minimax/minimax-m4
+            name: Command Code/MiniMax M4
+            contextWindow: 1000000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh
+              max: max
+          - id: commandcode/tencent/hy4.1-flash
+            name: Command Code/Tencent Hy4.1 Flash
+            contextWindow: 1024000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              off: null
+              high: high
+          - id: deepseek/deepseek-flash
+            name: DeepSeek/DeepSeek-V4.1-Flash
+            contextWindow: 1048576
+            maxTokens: 393216
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: minimax/DeepSeek-Flash
+            name: MiniMax/DeepSeek-Flash
+            contextWindow: 1000000
+            maxTokens: 384000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              off: null
+              low: low
+              high: high
+              max: max
+          - id: minimax/MiniMax-M4
+            name: MiniMax/MiniMax-M4
+            contextWindow: 1000000
+            maxTokens: 262144
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh
+              max: max
+          - id: opencode-go/deepseek-v4.1-flash
+            name: OpenCode Go/DeepSeek V4.1 Flash
+            contextWindow: 1000000
+            maxTokens: 384000
+          - id: opencode-go/glm-5.3-flash
+            name: OpenCode Go/GLM 5.3 Flash
+            contextWindow: 1000000
+            maxTokens: 131072
+          - id: opencode-go/glm-5.4
+            name: OpenCode Go/GLM 5.4
+            contextWindow: 1000000
+            maxTokens: 131072
+          - id: opencode-go/hy4-flash
+            name: OpenCode Go/Hy4 Flash
+            contextWindow: 1048576
+            maxTokens: 65536
+          - id: opencode-go/minimax-m4
+            name: OpenCode Go/MiniMax M4
+            contextWindow: 1000000
+            maxTokens: 262144
+          - id: openrouter/deepseek/deepseek-v4.1-flash-1214
+            name: "OpenRouter/DeepSeek: DeepSeek V4.1 Flash 1214"
+            contextWindow: 1048576
+            maxTokens: 943718
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              max: max
+          - id: openrouter/minimax/minimax-m4
+            name: "OpenRouter/MiniMax: MiniMax M4"
+            contextWindow: 1048576
+            maxTokens: 524288
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              max: max
+          - id: openrouter/moonshotai/kimi-k3.2-flash
+            name: "OpenRouter/MoonshotAI: Kimi K3.2 Flash"
+            contextWindow: 1048576
+            maxTokens: 943718
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              max: max
+          - id: openrouter/z-ai/glm-5.3:free
+            name: "OpenRouter/Z.ai: GLM 5.3 (free)"
+            contextWindow: 1048576
+            maxTokens: 943718
+            input:
+              - text
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              max: max
+          - id: qoder-agent/dfmodel
+            name: Qoder/DeepSeek-Flash
+            contextWindow: 1000000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: qoder-agent/kmodel
+            name: Qoder/Kimi-K3.2-Flash
+            contextWindow: 1000000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh
+              max: max
+          - id: qoder-agent/mmodel_latest
+            name: Qoder/MiniMax-M4
+            contextWindow: 1000000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh
+              max: max
+          - id: qoder-agent/qfmodel
+            name: Qoder/Qwen3.8-Flash
+            contextWindow: 1000000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              medium: medium
+              xhigh: xhigh
+          - id: trae-agent/deepseek-v4.1-flash
+            name: Trae CN/DeepSeek-V4.1-Flash
+            contextWindow: 1000000
+            maxTokens: 128000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: light
+              high: high
+              max: extra_high
+          - id: workbuddy-agent/deepseek-v4.1-flash
+            name: WorkBuddy/DeepSeek-V4.1-Flash
+            contextWindow: 300000
+            maxTokens: 128000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: workbuddy-agent/hy4.1-flash
+            name: WorkBuddy/hy4.1-flash
+            contextWindow: 300000
+            maxTokens: 64000
+            input:
+              - text
+            reasoningEfforts:
+              high: high
+          - id: workbuddy-agent/hy4flash-free
+            name: WorkBuddy/hy4flash-free
+            contextWindow: 300000
+            maxTokens: 64000
+            input:
+              - text
+            reasoningEfforts:
+              high: high
+          - id: zai/glm-5.3-flash
+            name: 智谱 GLM/GLM-5.3-Flash
+            contextWindow: 1000000
+            maxTokens: 131072
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              max: max
+          - id: zai/glm-5.4
+            name: 智谱 GLM/GLM-5.4
+            contextWindow: 1000000
+            maxTokens: 131072
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              medium: medium
+              high: high
+              max: max
+          # <<< matter-gateway models (generated) <<<
+        defaultContextWindow: 1000000
+        defaultMaxTokens: 128000
+        defaultInput:
+          - text
+- insert:
+    - id: llm-agent-host
+      name: "@matter/llm-agent-host"
+      config:
+        qoder:
+          configDir: /Users/dylan/.dsh/agent-creds/qoder
+        trae:
+          home: /Users/dylan/.trae-cn
+          stateDbPath: /Users/dylan/Library/Application Support/Trae
+            CN/User/globalStorage/state.vscdb
+        workbuddy:
+          cacheDir: /Users/dylan/.workbuddy/cache
+- id: llm-agent-host
+  disabled: true
+- insert:
+    - id: llm-controller-host
+      name: "@matter/llm-controller/host"
+- id: llm-controller-host
+  disabled: true
+- id: ui-cua
+  name: "@deepseek-ai/dsh-cua"
+  config:
+    blockSystemInput: false
+    enabled: true
+- id: plugin-market
+  name: "@deepseek-ai/dsh-plugin-market"
+  config:
+    indexes:
+      - http://100.113.32.36:7453/index.json
+- insert:
+    - id: ui-appearance
+      name: "@matter/ui-appearance"
+- id: ui-sidebar-documentpreview
+  name: "@deepseek-ai/dsh-client-ui-sidebar-documentpreview"
+  config:
+    newFilePreview: true
+- id: ui-appearance
+  name: "@matter/ui-appearance"
+  config:
+    theme: opencode:ayu
+- insert:
+    - id: matter-project-controller
+      name: "@matter/project-controller/host"
+      config:
+        workspaceId: default
+        remote:
+          url: http://192.168.3.153:3211
+          tokenEnv: MATTER_TOKEN
+    - id: matter-issue-controller
+      name: "@matter/issue-controller/host"
+      config:
+        workspaceId: default
+        remote:
+          url: http://192.168.3.153:3211
+          tokenEnv: MATTER_TOKEN
+    - id: matter-realtime-controller
+      name: "@matter/realtime-controller/host"
+      config:
+        workspaceId: default
+        remote:
+          url: http://192.168.3.153:3211
+          tokenEnv: MATTER_TOKEN
+    - id: matter-document-controller
+      name: "@matter/document-controller/host"
+      config:
+        workspaceId: default
+        remote:
+          url: http://192.168.3.153:3211
+          tokenEnv: MATTER_TOKEN
+    - id: matter-references-controller
+      name: "@matter/references-controller/host"
+      config:
+        workspaceId: default
+        remote:
+          url: http://192.168.3.153:3211
+          tokenEnv: MATTER_TOKEN
+    - id: matter-identity-controller
+      name: "@matter/identity-controller/host"
+      config:
+        workspaceId: default
+        remote:
+          url: http://192.168.3.153:3211
+          tokenEnv: MATTER_TOKEN
+    - id: matter-team-controller
+      name: "@matter/team-controller/host"
+      config:
+        workspaceId: default
+        remote:
+          url: http://192.168.3.153:3211
+          tokenEnv: MATTER_TOKEN
+    - id: matter-comment-controller
+      name: "@matter/comment-controller/host"
+      config:
+        workspaceId: default
+        remote:
+          url: http://192.168.3.153:3211
+          tokenEnv: MATTER_TOKEN
+    - id: matter-client-data
+      name: "@matter/client-data"
+    - id: matter-ui-matter
+      name: "@matter/ui-matter"
+- id: typert-loader
+  config:
+    packages:
+      - "@matter/project-controller"
+      - "@matter/issue-controller"
+      - "@matter/document-controller"
+      - "@matter/identity-controller"
+      - "@matter/team-controller"
+      - "@matter/comment-controller"
+- id: ui-theme
+  name: "@deepseek-ai/dsh-client-ui-theme"
+  config:
+    preference: system
+
+- insert:
+    - id: ui-gateway
+      name: "@matter/ui-gateway"
+- id: auxiliary-model
+  name: "@deepseek-ai/dsh-auxiliary-model"
+  config:
+    reasoningEffort: high
+    model:
+      provider: matter-gateway
+      model: deepseek/deepseek-flash

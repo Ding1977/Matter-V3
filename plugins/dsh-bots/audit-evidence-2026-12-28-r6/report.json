@@ -1,0 +1,604 @@
+{
+  "phase": "r6",
+  "startedAt": "2026-12-28T09:04:51.953Z",
+  "checks": {
+    "projectAndIssueCreated": true,
+    "assignViaBridge": true,
+    "channelMappingListed": true,
+    "dispatchWorkerSingleEntry": true,
+    "dispatchToolWorks": true,
+    "workerSucceeded": true,
+    "timelineProjected": true,
+    "runningWorkerVisible": true,
+    "ok": true,
+    "dumpTwoColumnOfficialDisabled": true,
+    "dumpTwoColumnForkEnabled": true,
+    "dumpOfficialEnabled": true,
+    "dumpOfficialRuns": true,
+    "uiCheckPassed": true,
+    "uiOfficialFallbackPassed": true,
+    "noServerWarnings": true
+  },
+  "steps": {
+    "matter": {
+      "url": "http://127.0.0.1:57161",
+      "db": "temp sqlite (removed with temp root)",
+      "workspace": "default"
+    },
+    "probe": {
+      "startedAt": "2026-12-28T09:04:54.487Z",
+      "checks": {
+        "projectAndIssueCreated": true,
+        "assignViaBridge": true,
+        "channelMappingListed": true,
+        "dispatchWorkerSingleEntry": true,
+        "dispatchToolWorks": true,
+        "workerSucceeded": true,
+        "timelineProjected": true,
+        "runningWorkerVisible": true,
+        "ok": true
+      },
+      "steps": {
+        "bot": {
+          "id": "bot_1f3f2c67-5789-4b62-aa8e-1358c9473778",
+          "name": "R6 Probe Bot ea6a1dd1",
+          "matterMemberId": "USR-2",
+          "homeSessionId": "session-a306a2f7-db65-4604-8aca-b1b312cce183",
+          "permissionMode": "workspace-write"
+        },
+        "assign": {
+          "issue": {
+            "issueId": "ISS-1",
+            "status": "todo",
+            "rev": 2,
+            "assignees": [
+              "USR-2"
+            ]
+          },
+          "intentState": "confirmed",
+          "duplicate": false
+        },
+        "channelLink": {
+          "roomId": "room_20054cbc-9228-440d-9391-4d116e1ce4c9",
+          "name": "R6 Ops Room",
+          "channelId": "CHN-1",
+          "memberBotIds": [
+            "bot_1f3f2c67-5789-4b62-aa8e-1358c9473778"
+          ],
+          "replyMode": "mentions",
+          "maxRequestDepth": 3
+        },
+        "dispatched": {
+          "workerRunId": "wr_cba272bf-8b83-42f5-a911-1c0b9671e378",
+          "status": "queued",
+          "issueId": "ISS-1"
+        },
+        "workerSettled": {
+          "workerRunId": "wr_cba272bf-8b83-42f5-a911-1c0b9671e378",
+          "state": "succeeded",
+          "status": "succeeded",
+          "attempt": 1,
+          "sessionId": "session-d5e6e512-7724-4fd7-85c1-05d144f5e579",
+          "worktree": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r6-7MmlPo/bots/r6-probe-bot-ea6a1dd1",
+          "summary": "R6 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+          "prUrl": "https://example.invalid/pr/42",
+          "rev": 5
+        },
+        "timeline": {
+          "totalItems": 7,
+          "steps": 2,
+          "reports": [
+            {
+              "summary": "R6 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+              "status": "succeeded"
+            }
+          ]
+        },
+        "runningWorker": {
+          "workerRunId": "wr_2e0ecb3d-610b-46bf-a9ea-7ed84dd2b57d"
+        },
+        "workerLog": [
+          {
+            "sessionId": "session-a306a2f7-db65-4604-8aca-b1b312cce183",
+            "call": 1,
+            "toolCount": 12,
+            "hasTodoWrite": true,
+            "scenario": "normal"
+          },
+          {
+            "sessionId": "session-a306a2f7-db65-4604-8aca-b1b312cce183",
+            "call": 2,
+            "toolCount": 12,
+            "hasTodoWrite": true,
+            "scenario": "normal"
+          },
+          {
+            "sessionId": "session-d5e6e512-7724-4fd7-85c1-05d144f5e579",
+            "call": 1,
+            "toolCount": 14,
+            "hasTodoWrite": true,
+            "scenario": "normal"
+          },
+          {
+            "sessionId": "session-d5e6e512-7724-4fd7-85c1-05d144f5e579",
+            "call": 2,
+            "toolCount": 14,
+            "hasTodoWrite": true,
+            "scenario": "normal"
+          },
+          {
+            "sessionId": "session-a306a2f7-db65-4604-8aca-b1b312cce183",
+            "call": 3,
+            "toolCount": 12,
+            "hasTodoWrite": true,
+            "scenario": "normal"
+          },
+          {
+            "sessionId": "session-d013f9d2-7e78-45eb-907a-f5248e7b7b46",
+            "call": 1,
+            "toolCount": 14,
+            "hasTodoWrite": true,
+            "scenario": "hold"
+          }
+        ]
+      },
+      "issueId": "ISS-1",
+      "issueTitle": "R6 两列导航验证工单 ea6a1dd1",
+      "projectId": "PRJ-1",
+      "emptyIssueId": "ISS-2",
+      "emptyIssueTitle": "R6 空态工单 ea6a1dd1",
+      "finishedAt": "2026-12-28T09:04:55.575Z"
+    },
+    "dumpTwoColumnRows": [
+      {
+        "id": "ui-sidebar",
+        "name": "'@deepseek-ai/dsh-client-ui-sidebar'",
+        "disabled": "!!js process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'",
+        "text": "- id: ui-sidebar\n  name: '@deepseek-ai/dsh-client-ui-sidebar'\n  disabled: !!js process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'\n# == @deepseek-ai/dsh-web-app"
+      },
+      {
+        "id": "ui-sidebar-two-column",
+        "name": "file:///private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r6-7MmlPo/dsh-home/profiles/r6iso/node_modules/@matter/dsh-bots/fork/ui-sidebar/lib/index.js",
+        "disabled": "!!js process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'",
+        "text": "- id: ui-sidebar-two-column\n  name: file:///private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r6-7MmlPo/dsh-home/profiles/r6iso/node_modules/@matter/dsh-bots/fork/ui-sidebar/lib/index.js\n  disabled: !!js process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'\n# == @matter/dsh-bots, patched by /Users/dylan/orca/workspaces/matter-v3/galeocerdo/plugins/dsh-bots/audit-evidence-2026-12-28-r6/overlay.yml"
+      }
+    ],
+    "ui": {
+      "mode": "two-column",
+      "url": "http://127.0.0.1:57162/?token=<redacted>",
+      "startedAt": "2026-12-28T09:04:56.129Z",
+      "screenshots": [
+        "01-two-column-nav-dark.png",
+        "02-bots-list-dark-zh.png",
+        "03-iss-board-light.png",
+        "04-iss-detail-timeline-narrow-390.png",
+        "05-reduce-motion.png",
+        "06-en.png"
+      ],
+      "shellDark": {
+        "twoColumnRoot": true,
+        "railWidth": 56,
+        "listWidth": 224,
+        "rootWidth": 280,
+        "railOnly": false,
+        "railEntries": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "railButtons": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "officialOneColumnPresent": false,
+        "forkPresent": true,
+        "forkStylePresent": true,
+        "legacySelfShellRoot": false,
+        "slotErrors": 0,
+        "sidebarColCount": 1,
+        "bodyChildren": 5,
+        "sidebarCol": "@deepseek-ai/dsh-client-ui-primitives"
+      },
+      "moreMenu": {
+        "opened": true,
+        "items": [
+          "插件",
+          "主页",
+          "自动化任务",
+          "文档",
+          "成员",
+          "团队",
+          "模型网关",
+          "浏览更多插件",
+          "创建你的插件"
+        ]
+      },
+      "shellCollapsed": {
+        "twoColumnRoot": true,
+        "railWidth": 55,
+        "listWidth": null,
+        "rootWidth": 55,
+        "railOnly": true,
+        "railEntries": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "railButtons": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "officialOneColumnPresent": false,
+        "forkPresent": true,
+        "forkStylePresent": true,
+        "legacySelfShellRoot": false,
+        "slotErrors": 0,
+        "sidebarColCount": 1,
+        "bodyChildren": 5,
+        "sidebarCol": "@deepseek-ai/dsh-client-ui-primitives"
+      },
+      "shellExpanded": {
+        "twoColumnRoot": true,
+        "railWidth": 56,
+        "listWidth": 224,
+        "rootWidth": 280,
+        "railOnly": false,
+        "railEntries": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "railButtons": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "officialOneColumnPresent": false,
+        "forkPresent": true,
+        "forkStylePresent": true,
+        "legacySelfShellRoot": false,
+        "slotErrors": 0,
+        "sidebarColCount": 1,
+        "bodyChildren": 5,
+        "sidebarCol": "@deepseek-ai/dsh-client-ui-primitives"
+      },
+      "dragFacts": {
+        "handle": true,
+        "wide": {
+          "rootWidth": 360,
+          "listWidth": 304
+        },
+        "wideMax": {
+          "rootWidth": 420,
+          "listWidth": 364
+        },
+        "narrow": {
+          "rootWidth": 264,
+          "listWidth": 208
+        }
+      },
+      "botsRailFacts": {
+        "globalPanel": true,
+        "mainSlotKey": "",
+        "matterPage": null,
+        "botsPanel": true,
+        "botsRailList": true,
+        "botsRailListRows": 1,
+        "botsRailListText": "Bots R R6 Probe Bot ea6a1dd1 R6 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42 现在 → 1 个频道映射 打开 Agent Channel 面板",
+        "workspacesSlot": true,
+        "workspacesInternal": true,
+        "slotErrors": 0
+      },
+      "botsPanelFacts": {
+        "globalPanel": true,
+        "mainSlotKey": "",
+        "matterPage": null,
+        "botsPanel": true,
+        "botsRailList": true,
+        "botsRailListRows": 1,
+        "botsRailListText": "Bots R R6 Probe Bot ea6a1dd1 R6 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42 现在 → 1 个频道映射 打开 Agent Channel 面板",
+        "workspacesSlot": true,
+        "workspacesInternal": true,
+        "slotErrors": 0
+      },
+      "botsTabs": [
+        "bots",
+        "channelLinks"
+      ],
+      "railReach": {
+        "matter-issues": {
+          "opened": true,
+          "present": true
+        },
+        "matter-projects": {
+          "opened": true,
+          "present": true
+        },
+        "agent-channels": {
+          "opened": true,
+          "present": true
+        },
+        "workspace-hub": {
+          "opened": true,
+          "present": true
+        },
+        "plugins": {
+          "opened": true,
+          "present": true
+        },
+        "schedules": {
+          "opened": true,
+          "present": true
+        },
+        "matter-docs": {
+          "opened": true,
+          "present": true
+        },
+        "matter-members": {
+          "opened": true,
+          "present": true
+        },
+        "matter-teams": {
+          "opened": true,
+          "present": true
+        },
+        "matter-gateway": {
+          "opened": true,
+          "present": true
+        }
+      },
+      "lightFacts": {
+        "bodyBg": "rgb(255, 255, 255)",
+        "bodyColor": "rgb(15, 17, 21)",
+        "page": "issues",
+        "groups": [
+          "todo"
+        ],
+        "cards": [
+          "ISS-1",
+          "ISS-2"
+        ],
+        "slotErrors": 0,
+        "railWidth": 56,
+        "listWidth": 224
+      },
+      "lightShell": {
+        "twoColumnRoot": true,
+        "railWidth": 56,
+        "listWidth": 224,
+        "rootWidth": 280,
+        "railOnly": false,
+        "railEntries": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "railButtons": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "officialOneColumnPresent": false,
+        "forkPresent": true,
+        "forkStylePresent": true,
+        "legacySelfShellRoot": false,
+        "slotErrors": 0,
+        "sidebarColCount": 1,
+        "bodyChildren": 5,
+        "sidebarCol": "@deepseek-ai/dsh-client-ui-primitives"
+      },
+      "narrowDrawerFacts": {
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "noHorizontalOverflow": true,
+        "drawer": true,
+        "wide": "true",
+        "railWidth": 56,
+        "listWidth": 224,
+        "rootWidth": 280,
+        "railEntries": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "slotErrors": 0
+      },
+      "narrowDetailFacts": {
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "noHorizontalOverflow": true,
+        "detail": "ISS-1",
+        "blocks": [
+          "properties",
+          "body",
+          "sessions",
+          "activity",
+          "references",
+          "dsh-bots/workers"
+        ],
+        "activityEvents": [
+          "bots/report",
+          "bots/step",
+          "bots/step",
+          "bots/step",
+          "bots/step",
+          "issue/assigned",
+          "issue/created"
+        ],
+        "workersBlock": "ready",
+        "slotErrors": 0
+      },
+      "reduceMotionFacts": {
+        "reducedMotionQuery": true,
+        "rootTransition": "0s",
+        "railTransition": "0s",
+        "railWidth": 56,
+        "listWidth": 224,
+        "slotErrors": 0
+      },
+      "enShell": {
+        "twoColumnRoot": true,
+        "railWidth": 56,
+        "listWidth": 224,
+        "rootWidth": 280,
+        "railOnly": false,
+        "railEntries": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "railButtons": [
+          "__conversation__",
+          "dsh-bots",
+          "matter-issues",
+          "matter-projects",
+          "agent-channels"
+        ],
+        "officialOneColumnPresent": false,
+        "forkPresent": true,
+        "forkStylePresent": true,
+        "legacySelfShellRoot": false,
+        "slotErrors": 0,
+        "sidebarColCount": 1,
+        "bodyChildren": 5,
+        "sidebarCol": "@deepseek-ai/dsh-client-ui-primitives"
+      },
+      "enRailFacts": {
+        "railLabel": "Global navigation",
+        "conversationLabel": "Conversation",
+        "botsLabel": "Bots",
+        "listHeading": null
+      },
+      "enBotsFacts": {
+        "railListPresent": true,
+        "panelPresent": true,
+        "cjkInChrome": false,
+        "text": "Bots R R6 Probe Bot ea6a1dd1 R6 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42 1m → 1 channel mappings Open Agent Channel panel",
+        "slotErrors": 0
+      },
+      "twoColumnDefault": true,
+      "railEntriesComplete": true,
+      "collapseLeavesRail": true,
+      "dragRange": true,
+      "botsRailEntryFillsColumn": true,
+      "botsPanelOpens": true,
+      "railReachComplete": true,
+      "issBoardReused": true,
+      "narrowDrawerTwoColumns": true,
+      "narrowDetailTimeline": true,
+      "reduceMotionDisabled": true,
+      "englishCopy": true,
+      "consoleErrors": [],
+      "expectedAuthProbeErrors": [
+        "error: Access to fetch at 'http://127.0.0.1:57161/matter/auth/me' from origin 'http://127.0.0.1:57162' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+        "error: Failed to load resource: net::ERR_FAILED",
+        "error: Access to fetch at 'http://127.0.0.1:57161/matter/auth/oidc/status' from origin 'http://127.0.0.1:57162' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+        "error: Failed to load resource: net::ERR_FAILED"
+      ],
+      "slotErrors": 0,
+      "ok": true,
+      "finishedAt": "2026-12-28T09:06:05.776Z"
+    },
+    "dumpOfficialRows": [
+      {
+        "id": "ui-sidebar",
+        "name": "'@deepseek-ai/dsh-client-ui-sidebar'",
+        "disabled": "!!js process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'",
+        "text": "- id: ui-sidebar\n  name: '@deepseek-ai/dsh-client-ui-sidebar'\n  disabled: !!js process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'\n# == @deepseek-ai/dsh-web-app"
+      },
+      {
+        "id": "ui-sidebar-two-column",
+        "name": "file:///private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r6-7MmlPo/dsh-home/profiles/r6iso/node_modules/@matter/dsh-bots/fork/ui-sidebar/lib/index.js",
+        "disabled": "!!js process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'",
+        "text": "- id: ui-sidebar-two-column\n  name: file:///private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r6-7MmlPo/dsh-home/profiles/r6iso/node_modules/@matter/dsh-bots/fork/ui-sidebar/lib/index.js\n  disabled: !!js process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'\n# == @matter/dsh-bots, patched by /Users/dylan/orca/workspaces/matter-v3/galeocerdo/plugins/dsh-bots/audit-evidence-2026-12-28-r6/overlay.yml"
+      }
+    ],
+    "uiOfficial": {
+      "mode": "official",
+      "url": "http://127.0.0.1:57454/?token=<redacted>",
+      "startedAt": "2026-12-28T09:06:08.244Z",
+      "screenshots": [],
+      "officialFacts": {
+        "officialOneColumn": true,
+        "forkPresent": false,
+        "twoColumnRoot": false,
+        "legacySelfShellRoot": false,
+        "slotErrors": 0,
+        "panelRows": [
+          "新建会话",
+          "收起侧边栏",
+          "新建会话",
+          "全局面板",
+          "插件",
+          "主页",
+          "从侧边栏取消固定主页",
+          "Agent Channels",
+          "从侧边栏取消固定Agent Channels",
+          "自动化任务",
+          "从侧边栏取消固定自动化任务",
+          "Bots",
+          "从侧边栏取消固定Bots",
+          "工单",
+          "从侧边栏取消固定工单",
+          "项目",
+          "从侧边栏取消固定项目",
+          "文档",
+          "从侧边栏取消固定文档",
+          "成员",
+          "从侧边栏取消固定成员",
+          "团队",
+          "从侧边栏取消固定团队",
+          "模型网关",
+          "从侧边栏取消固定模型网关",
+          "更多",
+          "搜索会话",
+          "视图选项",
+          "添加工作区",
+          "会话"
+        ],
+        "plugins": [
+          "@deepseek-ai/dsh-client-ui-primitives",
+          "@deepseek-ai/dsh-client-ui-primitives",
+          "@deepseek-ai/dsh-client-ui-primitives",
+          "@deepseek-ai/dsh-client-ui-primitives",
+          "@deepseek-ai/dsh-client-ui-primitives",
+          "@deepseek-ai/dsh-client-ui-primitives",
+          "@deepseek-ai/dsh-client-ui-primitives",
+          "@deepseek-ai/dsh-client-ui-primitives",
+          "@deepseek-ai/dsh-client-ui-primitives",
+          "@deepseek-ai/dsh-client-ui-primitives"
+        ]
+      },
+      "officialOneColumnShell": true,
+      "consoleErrors": [],
+      "slotErrors": 0,
+      "ok": true,
+      "finishedAt": "2026-12-28T09:06:13.528Z"
+    },
+    "serverWarnings": []
+  },
+  "ok": true,
+  "finishedAt": "2026-12-28T09:06:13.962Z"
+}

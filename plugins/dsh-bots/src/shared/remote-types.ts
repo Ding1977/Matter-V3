@@ -46,9 +46,10 @@ export interface BotWhoCanAskEntryDto {
   readonly source?: string
 }
 
-/** One skill available to a Bot home directory. */
+/** One skill available to a Bot home directory (matches the native model-visible catalog). */
 export interface BotSkillDto {
   readonly name: string
+  readonly description?: string
   readonly source: string
 }
 
@@ -65,6 +66,10 @@ export interface BotSummaryDto {
   readonly model?: string
   readonly permissionMode?: string
   readonly homeSessionId?: string
+  /** Pre-v2 Home session id kept read-only; never receives new deliveries. */
+  readonly legacyHomeSessionId?: string
+  /** Matter member id bound to this Bot as an Agent Channel participant. */
+  readonly matterMemberId?: string
   readonly whoCanAskCount?: number
   readonly skillsCount?: number
   readonly lastActiveAt?: number
@@ -74,6 +79,8 @@ export interface BotSummaryDto {
   readonly counts?: BotCountsDto
   /** Bot home directory path, for the Matter member-page read model. */
   readonly homeDir?: string
+  /** Bot folder slug under the bots root (read-only). */
+  readonly folder?: string
   /** Matter channel name mapped to this Bot, when one is bound. */
   readonly channelName?: string
   /** Matter channel id mapped to this Bot, when one is bound. */
@@ -91,6 +98,8 @@ export interface BotDetailDto extends BotSummaryDto {
   readonly skills?: readonly BotSkillDto[]
   readonly whoCanAsk?: readonly BotWhoCanAskDto[]
   readonly launch?: BotLaunchDto
+  /** Whether the Bot can still create or repair a Home session (no legacy lock in progress). */
+  readonly homeSessionAvailable?: boolean
   readonly rev: number
   /** Number of shares; omitted while sharing is not implemented. */
   readonly sharesCount?: number
@@ -105,124 +114,94 @@ export interface BotsSnapshotDto {
   readonly bots: readonly BotSummaryDto[]
 }
 
-/** Unified Activity main status vocabulary. */
-export type ActivityStatus =
-  | 'backlog'
-  | 'todo'
-  | 'in_progress'
-  | 'in_review'
-  | 'done'
-  | 'canceled'
-  | 'duplicate'
-
-/** Blocking sub-state shown alongside the main status. */
-export interface ActivityBlockerDto {
-  readonly kind: 'human' | 'external'
-  readonly question?: string
-  readonly options?: readonly string[]
-  readonly reason?: string
-  readonly wakeRef?: string
-  readonly askEventId?: string
-  readonly since: number
-}
-
-/** Read-only rollup of the execution sub-state owned by Timeline. */
-export interface ActivityExecutionDto {
-  readonly kind: 'plan'
-  readonly sessionId: string
-  readonly treeId: string
-  readonly rootTaskId: string
-  readonly rollup: 'pending' | 'active' | 'paused' | 'blocked' | 'done' | 'retired'
-  readonly progress?: number
-  readonly counts?: Readonly<Record<string, number>>
-}
-
-/** Matter binding projection cached on one bound Activity; never carries secrets or bodies. */
-export interface ActivityMatterBindingDto {
-  readonly issueId: string
-  /** Cached Matter issue revision used as baseRev for authoritative writes. */
-  readonly rev?: number
-  readonly statusConfirmedAt?: number
-  readonly stale: boolean
-  readonly bindingState: 'active' | 'trashed'
-  readonly questionCommentId?: string
-}
-
-/** Activity row shown on boards and in Bot detail lists. */
-export interface ActivitySummaryDto {
-  readonly activityId: string
-  readonly displayId: string
-  readonly number?: number
+/** Options accepted by `listWorkerRuns`; R3 filters by Matter issue and worker run. */
+export interface ListWorkerRunsOptionsDto {
+  readonly botId?: string
   readonly issueId?: string
-  readonly botId: string
-  readonly hostId?: string
-  readonly title: string
-  readonly status: ActivityStatus
-  readonly blocker: ActivityBlockerDto | null
-  readonly execution: ActivityExecutionDto | null
-  readonly rev: number
-  readonly updatedAt: number
-  readonly linkKinds?: readonly string[]
-  /** Present when the Activity is bound to a Matter issue. */
-  readonly matter?: ActivityMatterBindingDto
-}
-
-/** One external link attached to an Activity; values are native keys or URLs. */
-export interface ActivityLinkDto {
-  readonly linkId: string
-  readonly activityId: string
-  readonly kind: string
-  readonly value: string
-  readonly label?: string
-  readonly createdAt: number
-  readonly createdBy: string
-}
-
-/** One recent Activity event summary; never includes full payloads. */
-export interface ActivityEventSummaryDto {
-  readonly eventId: string
-  readonly at: number
-  readonly kind: string
-  readonly summary?: string
-}
-
-/** Complete Activity read model for the detail surface. */
-export interface ActivityDetailDto extends ActivitySummaryDto {
-  readonly description?: string
-  readonly links?: readonly ActivityLinkDto[]
-  readonly workerRuns?: readonly WorkerRunDto[]
-  readonly recentEvents?: readonly ActivityEventSummaryDto[]
-}
-
-/** One column of the derived Activity board. */
-export interface ActivityBoardColumnDto {
-  readonly key: string
-  readonly status: ActivityStatus
-  readonly blocker?: 'human' | 'external'
-  readonly activities: readonly ActivitySummaryDto[]
-}
-
-/** Paged board view derived from status and blocker. */
-export interface ActivityBoardDto {
-  readonly revision: number
-  readonly generatedAt: number
-  readonly botId?: string
-  readonly columns: readonly ActivityBoardColumnDto[]
-  readonly total: number
-  readonly nextCursor?: string
-}
-
-/** Options accepted by `getBoard`. */
-export interface GetBoardOptionsDto {
-  readonly botId?: string
-  readonly cursor?: string
+  readonly workerRunId?: string
   readonly limit?: number
 }
 
-/** Options accepted by `listWorkerRuns`. */
-export interface ListWorkerRunsOptionsDto {
+/** Request for one controlled assignee write on a Matter issue. */
+export interface AssignIssueRequestDto {
+  readonly requestId: string
+  readonly issueId: string
+  /** Explicit member ids; mutually exclusive with `toBotId`/`clear`. */
+  readonly memberIds?: readonly string[]
+  /** Reassign to this Bot's Matter member id (`matterMemberId`). */
+  readonly toBotId?: string
+  /** Clear all assignees. */
+  readonly clear?: boolean
+  /** Revision the caller read; a stale value conflicts without overwriting. */
+  readonly expectedRev?: number
+  /** Calling Bot id; when present the issue must be bound to this Bot. */
   readonly botId?: string
-  readonly activityId?: string
+}
+
+/** Request for one gated status write on a Matter issue. */
+export interface SetIssueStatusRequestDto {
+  readonly requestId: string
+  readonly issueId: string
+  readonly status: string
+  readonly baseRev: number
+  readonly noDeliverableReason?: string
+  readonly botId?: string
+  readonly force?: boolean
+  readonly forceReason?: string
+}
+
+/** Request for one controlled issue comment. */
+export interface AddIssueCommentRequestDto {
+  readonly requestId: string
+  readonly issueId: string
+  readonly md: string
+  readonly botId?: string
+}
+
+/** Gate verdict returned with a controlled write. */
+export interface IssueWriteGateDto {
+  readonly allowed: boolean
+  readonly code: string
+  readonly reason: string
+}
+
+/** Result of one controlled Matter issue write. */
+export interface IssueWriteResultDto {
+  readonly issue: {
+    readonly issueId: string
+    readonly status: string
+    readonly rev: number
+    readonly assignees?: readonly string[]
+  }
+  readonly intentId: string
+  readonly intentState: string
+  readonly duplicate: boolean
+  readonly gate?: IssueWriteGateDto
+}
+
+/** One persisted Matter write intent, as the owner reads it. */
+export interface IssueIntentDto {
+  readonly intentId: string
+  readonly kind: string
+  readonly state: 'pending' | 'confirmed' | 'stale' | 'failed'
+  readonly attempts: number
+  readonly issueId?: string
+  readonly requestId?: string
+  readonly sourceId?: string
+  readonly baseRev?: number
+  readonly commentId?: string
+  readonly resultSummary?: string
+  readonly errorCode?: string
+  readonly errorSummary?: string
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+/** Options accepted by `listIssueIntents`. */
+export interface ListIssueIntentsOptionsDto {
+  readonly issueId?: string
+  readonly state?: 'pending' | 'confirmed' | 'stale' | 'failed'
+  readonly kind?: string
 }
 
 /** Execution adapter identifiers supported by WorkerRun. */
@@ -248,26 +227,45 @@ export type WorkerRunStatus =
 /** One worker execution attempt. */
 export interface WorkerRunDto {
   readonly workerRunId: string
-  readonly activityId: string
+  /** Matter issue this run executes, when bound; replaces the retired Activity id. */
+  readonly issueId?: string
   readonly botId: string
   readonly hostId?: string
   readonly adapter: WorkerRunAdapter
   readonly status: WorkerRunStatus
   readonly sessionId?: string
   readonly worktree?: string
+  readonly worktreeAdapter?: 'dsh-worktrees' | 'worktree-adapter'
   readonly prUrl?: string
   readonly attempt: number
   readonly maxAttempts?: number
   readonly startedAt?: number
   readonly finishedAt?: number
   readonly summary?: string
+  readonly evidence?: readonly WorkerRunEvidenceDto[]
+  readonly links?: readonly WorkerRunLinkDto[]
   readonly error?: { readonly code: string; readonly message: string; readonly retryable: boolean }
   readonly updatedAt?: number
+}
+
+/** One evidence reference reported by a settled worker run. */
+export interface WorkerRunEvidenceDto {
+  readonly kind: string
+  readonly ref: string
+  readonly note?: string
+}
+
+/** One external link reported by a settled worker run. */
+export interface WorkerRunLinkDto {
+  readonly kind: string
+  readonly value: string
 }
 
 /** Request accepted by `createBot` once the write surface is enabled. */
 export interface CreateBotRequestDto {
   readonly requestId: string
+  /** Execution host id; defaults to `local`, or `ssh:<alias>` for a configured SSH execution host. */
+  readonly hostId?: string
   readonly name: string
   readonly folder?: string
   readonly avatar?: string
@@ -288,6 +286,8 @@ export interface UpdateBotPatchDto {
   readonly paused?: boolean
   readonly sidebarOrder?: number
   readonly whoCanAsk?: readonly BotWhoCanAskEntryDto[]
+  /** Bind or clear the Matter member id used as the Bot's Agent Channel participant identity. */
+  readonly matterMemberId?: string | null
 }
 
 /** Request accepted by `updateBot`. */
@@ -315,24 +315,11 @@ export interface RestoreBotRequestDto {
 /** Client-visible Bots change notification emitted on the Cordis event bus. */
 export interface BotsChangedEvent {
   readonly revision: number
-  readonly scope: 'bot' | 'activity' | 'worker' | 'group'
+  readonly scope: 'bot' | 'worker' | 'group' | 'link'
   readonly botId?: string
-  readonly activityId?: string
-}
-
-/** Answer value supplied to `answerBlocker`. */
-export interface BotBlockerAnswerDto {
-  readonly kind: 'choice' | 'text'
-  readonly value: string
-}
-
-/** Request accepted by `answerBlocker` once the write surface is enabled. */
-export interface AnswerBlockerRequestDto {
-  readonly requestId: string
-  readonly activityId: string
-  readonly expectedRev: number
-  readonly askEventId: string
-  readonly answer: BotBlockerAnswerDto
+  readonly issueId?: string
+  readonly workerRunId?: string
+  readonly linkId?: string
 }
 
 /** Wake outbox delivery states. */
@@ -347,40 +334,26 @@ export type WakeOutboxKind =
   | 'group-mention'
   | 'human-directive'
 
-/** Bounded group room context carried by a group mention digest item. */
-export interface WakeDigestGroupContextDto {
-  readonly roomId: string
-  readonly messageId?: string
-  readonly seq?: number
-  readonly threadId?: string
-  readonly author?: string
-  readonly mention?: string
-  readonly excerpt?: string
-  readonly excerptBeforeChars?: number
-  readonly excerptAfterChars?: number
-  readonly chainId?: string
-  readonly depth?: number
-  readonly followUps?: 'steer' | 'queue'
-  readonly replyTo?: string
-}
-
 /** One bounded structured fact included in a wake digest. */
 export interface WakeDigestItemDto {
-  readonly activityId?: string
-  readonly displayId?: string
+  /** Matter issue context, when known; replaces the retired Activity id. */
+  readonly issueId?: string
+  readonly workerRunId?: string
   readonly kind: string
   readonly fact: string
   readonly requiredAction: string
   readonly idempotencyKey: string
   readonly completedSteps?: readonly string[]
-  readonly groupContext?: WakeDigestGroupContextDto
 }
 
 /** Owner-visible summary of one outbox row returned by `retryOutbox`. */
 export interface WakeOutboxDto {
   readonly outboxId: string
   readonly botId: string
-  readonly activityId?: string
+  readonly issueId?: string
+  readonly workerRunId?: string
+  /** Matter Agent Channel context for channel-event digests (R5). */
+  readonly channelId?: string
   readonly kind: WakeOutboxKind
   readonly idempotencyKey: string
   readonly digestItem?: WakeDigestItemDto
@@ -454,27 +427,30 @@ export interface AutomationRunDto {
   readonly summary?: string
 }
 
-/** Owner-visible automation read model; never contains webhook secrets or hashes. */
+/** Owner-visible automation rule read model; task and history live in `ctx.schedule`. */
 export interface AutomationDto {
   readonly automationId: string
   readonly botId: string
   readonly title: string
-  readonly prompt: string
+  /** Prompt read through from the referenced `ctx.schedule` task when available. */
+  readonly prompt?: string
   readonly trigger: AutomationTriggerDto
   readonly enabled: boolean
+  /** Referenced `ctx.schedule` task id; Bots never copies the task or its history. */
   readonly scheduleId?: string
   readonly targetSessionId?: string
+  /** Referenced Matter Agent Channel webhook subscription (`WHK-n`), when one is bound. */
   readonly webhookSubscriptionId?: string
-  readonly webhookEndpoint?: string
-  readonly activityId?: string
+  readonly channelId?: string
+  readonly issueId?: string
+  /** Whether `ctx.schedule` is mounted right now (schedule rules are read-only while absent). */
   readonly scheduleAvailable?: boolean
+  /** Whether the experimental `ctx.webhookRuntime` is mounted right now. */
+  readonly webhookRuntimeAvailable?: boolean
   readonly degradedReason?: string
   readonly rev: number
   readonly createdAt: number
   readonly updatedAt: number
-  readonly lastRunAt?: number
-  readonly lastRunStatus?: AutomationRunDto['status']
-  readonly recentRuns?: readonly AutomationRunDto[]
 }
 
 /** Create request for one automation; owner-only and `requestId` idempotent. */
@@ -482,11 +458,13 @@ export interface CreateAutomationRequestDto {
   readonly requestId: string
   readonly botId: string
   readonly title: string
-  readonly prompt: string
+  /** Required for schedule rules (stored by `ctx.schedule`); optional for webhook rules. */
+  readonly prompt?: string
   readonly trigger: AutomationTriggerDto
   readonly enabled?: boolean
   readonly targetSessionId?: string
-  readonly activityId?: string
+  readonly issueId?: string
+  readonly channelId?: string
 }
 
 /** Partial update accepted by `updateAutomation`. */
@@ -496,7 +474,8 @@ export interface UpdateAutomationPatchDto {
   readonly trigger?: AutomationTriggerDto
   readonly enabled?: boolean
   readonly targetSessionId?: string
-  readonly activityId?: string
+  readonly issueId?: string
+  readonly channelId?: string
 }
 
 /** Update request for one automation with optimistic revision locking. */
@@ -531,182 +510,34 @@ export interface ListAutomationsOptionsDto {
   readonly botId?: string
 }
 
-/** Options for owner-only automation run history reads. */
-export interface ListAutomationRunsOptionsDto {
-  readonly automationId?: string
-  readonly botId?: string
-  readonly limit?: number
-}
-
-/** Group message delivery record owned by the outbox digest handoff. */
-export interface GroupMessageDeliveryDto {
-  readonly botId: string
-  readonly messageId?: string
-}
-
-/** Author of one group room message. */
-export interface GroupMessageAuthorDto {
-  readonly kind: 'owner' | 'bot' | 'system'
-  readonly id: string
-  readonly name?: string
-}
-
-/** Chain-level budget ceilings applied to bot-to-bot group requests. */
+/** Chain-level budget ceilings kept in room policy (enforcement now lives in Agent Channel). */
 export interface GroupChainBudgetsDto {
   readonly maxTokens?: number
   readonly maxToolCalls?: number
   readonly maxCostMicros?: number
 }
 
-/** Guardrail settings of one group room. */
+/** Bots-owned room policy stored beside the room↔channel mapping. */
 export interface GroupRoomSettingsDto {
   readonly replyMode: 'mentions' | 'all'
   readonly maxRequestDepth: number
   readonly chainBudgets?: GroupChainBudgetsDto
 }
 
-/** Settings accepted when creating or updating a group room. */
+/** Settings accepted when creating or updating one mapping row (service-level). */
 export interface GroupRoomSettingsInputDto {
   readonly replyMode?: 'mentions' | 'all'
   readonly maxRequestDepth?: number
   readonly chainBudgets?: GroupChainBudgetsDto | null
 }
 
-/** Owner-visible group room read model. */
-export interface GroupRoomDto {
+/** Read-only room↔Agent Channel mapping projected by `dshBots/listChannelLinks`. */
+export interface ChannelLinkDto {
   readonly roomId: string
   readonly name: string
-  readonly memberBotIds: readonly string[]
   readonly channelId?: string
-  readonly settings: GroupRoomSettingsDto
-  readonly createdBy?: string
-  readonly createdAt: number
-  readonly updatedAt?: number
-  readonly rev: number
-}
-
-/** Owner-visible group message read model. */
-export interface GroupMessageDto {
-  readonly messageId: string
-  readonly roomId: string
-  readonly threadId?: string
-  readonly seq: number
-  readonly author: GroupMessageAuthorDto
-  readonly text: string
-  readonly mentions: readonly string[]
-  readonly followUps: 'steer' | 'queue'
-  readonly effectiveFollowUps?: 'steer' | 'queue'
-  readonly replyTo?: string
-  readonly requestId?: string
-  readonly chainId?: string
-  readonly depth?: number
-  readonly createdAt: number
-  readonly deliveredTo: readonly GroupMessageDeliveryDto[]
-  readonly ambiguousMentions?: readonly string[]
-  readonly matter?: {
-    readonly linked: boolean
-    readonly matterChannelId?: string
-    readonly matterMessageId?: string
-    readonly errorCode?: string
-  }
-}
-
-/** Group request lifecycle states for handoff and peer ask. */
-export type GroupRequestState = 'sending' | 'sent' | 'failed' | 'unknown' | 'done'
-
-/** Kind of a bot-to-bot group request. */
-export type GroupRequestKind = 'handoff' | 'peer'
-
-/** Owner-visible group request read model. */
-export interface GroupRequestDto {
-  readonly requestId: string
-  readonly roomId: string
-  readonly fromBotId: string
-  readonly toBotId: string
-  readonly kind: GroupRequestKind
-  readonly state: GroupRequestState
-  readonly payload?: string
-  readonly depth: number
-  readonly chainId: string
-  readonly retries: number
-  readonly messageId?: string
-  readonly lastError?: string
-  readonly createdAt: number
-  readonly updatedAt: number
-  readonly rev: number
-}
-
-/** Create request accepted by owner-only `createGroupRoom`. */
-export interface CreateGroupRoomRequestDto {
-  readonly requestId: string
-  readonly name: string
   readonly memberBotIds: readonly string[]
-  readonly channelId?: string
-  readonly settings?: GroupRoomSettingsInputDto
-}
-
-/** Partial room changes accepted by `updateGroupRoom`. */
-export interface UpdateGroupRoomPatchDto {
-  readonly name?: string
-  readonly memberBotIds?: readonly string[]
-  readonly channelId?: string | null
-  readonly settings?: GroupRoomSettingsInputDto
-}
-
-/** Update request accepted by owner-only `updateGroupRoom`. */
-export interface UpdateGroupRoomRequestDto {
-  readonly requestId: string
-  readonly roomId: string
-  readonly patch: UpdateGroupRoomPatchDto
-  readonly expectedRev?: number
-}
-
-/** Options accepted by `listGroupMessages`. */
-export interface ListGroupMessagesOptionsDto {
-  readonly roomId: string
-  readonly threadId?: string
-  readonly sinceSeq?: number
-  readonly limit?: number
-}
-
-/** Owner-authored group message accepted by `sendGroupMessage`. */
-export interface SendGroupMessageRequestDto {
-  readonly requestId: string
-  readonly roomId: string
-  readonly text: string
-  readonly mentions?: readonly string[]
-  readonly followUps?: 'steer' | 'queue'
-  readonly threadId?: string
-  readonly replyTo?: string
-}
-
-/** Result returned by group message sends (quiet suppresses the room message). */
-export interface GroupSendResultDto {
-  readonly quiet: boolean
-  readonly message?: GroupMessageDto
-  readonly effectiveFollowUps: 'steer' | 'queue'
-  readonly deliveredTo: readonly GroupMessageDeliveryDto[]
-  readonly ambiguousMentions: readonly string[]
-}
-
-/** Options accepted by `listGroupRequests`. */
-export interface ListGroupRequestsOptionsDto {
-  readonly roomId?: string
-  readonly state?: GroupRequestState
-  readonly limit?: number
-}
-
-/** Request accepted by owner-only `acknowledgeGroupRequest`. */
-export interface AcknowledgeGroupRequestDto {
-  readonly requestId: string
-  readonly groupRequestId: string
-  readonly result?: string
-}
-
-/** Host-side webhook event ingress request (owner-only Remote extension point). */
-export interface IngestAutomationEventRequestDto {
-  readonly subscriptionId: string
-  readonly eventSeq: string
-  readonly eventType?: string
-  readonly summary?: string
+  readonly replyMode: 'mentions' | 'all'
+  readonly maxRequestDepth: number
+  readonly chainBudgets?: GroupChainBudgetsDto
 }

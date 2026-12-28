@@ -1,91 +1,65 @@
 /**
- * `@matter/dsh-bots` Client face (S7a).
+ * `@matter/dsh-bots` Client face (R6).
  *
- * Registers the Matter `sidebar` shell occupant and `shell.leading` control in
- * place of the official `ui-sidebar` bundle (disabled by this package's
- * bundle patch), or stays passive when `Config.ui.sidebarShell === 'official'`
- * or when the official shell already occupies the slot. It also owns the
- * optional `dshBots` Remote mount, the Bots data store, and focus/visibility +
- * low-frequency refresh for the Bots group.
+ * Registers only the Bots brand row into public DSH slots: `sidebar.panellist`
+ * (`dsh-bots`, order 12), `sidebar.panellist.trailing` (same id, needs-you
+ * badge), the `main` keyed panel `dsh-bots`, the two-column fork's
+ * `sidebar.rail.list` keyed entry `dsh-bots` (the right-column Bots list), the
+ * `dshBots` Remote mount with focus/visibility/online refresh, the locale
+ * dictionary, and the read-only ISS detail block `dsh-bots/workers` through
+ * ui-matter's `matterDetailBlocks` service.
+ *
+ * Navigation shell ownership belongs to the official `ui-sidebar` (single
+ * column) or the bundled two-column fork `@matter/ui-sidebar-two-column`
+ * (rail 56px + list column), selected by the bundle patch
+ * (`DSH_BOTS_SIDEBAR_SHELL=two-column|official`). This plugin never claims the
+ * `sidebar` or `shell.leading` single slots.
  *
  * The module is a side-effect-free lazy factory: all registrations, timers,
  * listeners, and the Remote mount are owned by `ctx.effect`.
  */
 import { TYPERT_REMOTE } from '../../lib/typert.remote-client.js'
+import { IconAgentsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { BotsChangedEvent } from '../shared/remote-types.ts'
 import { BotsStore, startRefreshLoop, type BotsRemoteApi } from './bots-store.ts'
-import { BoardStore } from './workspace-store.ts'
-import { BOTS_PANEL_ID } from './panel.ts'
+import { AGENT_CHANNELS_PANEL_ID, BOTS_PANEL_ID } from './panel.ts'
 import { localeBanks, SIDEBAR_NS } from './locales.ts'
-import { HeaderLeadingControls } from './shell/HeaderLeading.tsx'
-import { PanelIcon, PanelTrailing } from './shell/PanelIcon.tsx'
-import { panelMetadataOf, SidebarRoot } from './shell/SidebarRoot.tsx'
-import { BotsBoardPanel, type BoardPanelInjected } from './workspace/BoardPanel.tsx'
-import { IconBoard } from './primitives/icons.tsx'
-import type {
-  EntryClickAttributes, HostObservable, PanelMetadata, ShortcutRow, SidebarInjected,
-} from './shell/types.ts'
+import { BotsPanel, type BotsPanelInjected } from './workspace/BotsPanel.tsx'
+import { BotsRailList } from './workspace/BotsRailList.tsx'
+import { registerBotsDetailBlocks, type BotsDetailBlockHost } from './workspace/BotsDetailBlocks.tsx'
+import { NotificationsTrailing } from './workspace/NotificationsTrailing.tsx'
+import { BotsUiStore } from './ui-store.ts'
 
 /** Cordis plugin label / module id. */
 export const name = 'dsh-bots'
 
-/** Required client services: shell geometry, slot ledger, navigation, copy, shortcuts. */
-export const inject: readonly string[] = ['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts']
+/** Required client services: slots, layout (navigation), locale. */
+export const inject: readonly string[] = ['slots', 'layout', 'uiWorkspace', 'locale']
 
-/** Panel whose launcher always stays and never enters the More customization list. */
-const FIXED_PANEL_ID = 'plugins'
+/** ui-matter ISS board panel id registered by @matter/ui-matter (R3 reuses it). */
+const MATTER_ISSUES_PANEL_ID = 'matter-issues'
 
-/** Main-panel child declarations mirrored from the official `ui-sidebar` contract. */
-const SIDEBAR_SECTION_INJECT = {
-  hooks: { sectionScroller: (_standard: unknown, context: { useSectionScroller: unknown }) => context.useSectionScroller },
-}
-
-const SIDEBAR_CHILDREN = {
-  'sidebar.brand.mark': { kind: 'single', scope: 'root' },
-  'sidebar.brand.name': { kind: 'single', scope: 'root' },
-  'sidebar.toggle.badge': { kind: 'single', scope: 'root' },
-  'sidebar.panellist.actions': { kind: 'list', scope: 'root' },
-  'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SIDEBAR_SECTION_INJECT },
-  'sidebar.settings': { kind: 'single', scope: 'root' },
-  'sidebar.footer.action': { kind: 'list', scope: 'root' },
-  'sidebar.session.action': { kind: 'hoc', scope: 'root' },
-} as const
-
-interface SlotEntryLike {
-  readonly options: Record<string, unknown> & {
-    readonly name?: string
-    readonly id?: unknown
-    readonly order?: unknown
-    readonly label?: unknown
-  }
-}
+/** `Config.ui.sidebarShell` modes (R6): two-column fork default or official one-column fallback. */
+export type SidebarShellMode = 'two-column' | 'official'
 
 interface SlotsLike {
   inject(key: string, callback: () => unknown): () => void
   register(options: Record<string, unknown>, component: unknown): () => void
-  registerFactory(options: Record<string, unknown>, component: unknown): () => void
-  entriesOfSlot(key: string): readonly SlotEntryLike[]
-  entries(key: string): readonly SlotEntryLike[]
-  subscribe(key: string, listener: () => void): () => void
+  entriesOfSlot(key: string): readonly { readonly options: Record<string, unknown> }[]
 }
 
 interface LocaleLike {
   register(ns: string, banks: Record<string, Record<string, string>>): () => void
-  subscribe?(listener: () => void): () => void
   bind?(ns: string): (key: string, params?: Readonly<Record<string, string | number>>) => string
 }
 
 interface LayoutLike {
-  toggleSidebar(): void
   selectPanel(id: string | null): void
 }
 
 interface WorkspaceNavigationLike {
   startSession(workspaceId?: string): void
   openSession(sessionId: unknown): void
-}
-
-interface AnalyticsLike {
-  track?(event: string, attributes: unknown): void
 }
 
 interface RemoteLike {
@@ -107,7 +81,6 @@ interface ClientContext {
   inject?(deps: readonly string[], callback: (scope: EffectScope) => void): unknown
   slots: SlotsLike
   locale: LocaleLike
-  shortcuts?: { catalog?: HostObservable<readonly ShortcutRow[]> }
   layout?: LayoutLike
   uiWorkspace?: WorkspaceNavigationLike
 }
@@ -123,22 +96,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Resolve `Config.ui.sidebarShell` from the browser-synced Host config.
- * Absent/unknown values keep the default Matter shell.
+ * `two-column` is the R6 default; only an explicit `'official'` selects the
+ * one-column official fallback. The Host bundle patch (env
+ * `DSH_BOTS_SIDEBAR_SHELL`) decides which sidebar row loads; a synced Client
+ * config value cannot load or unload official rows, it only reports the mode.
+ * @param config - browser-synced Host config.
+ * @returns resolved mode (`two-column` unless the config explicitly says official).
  */
-export function sidebarShellOf(config: unknown): 'dsh-bots' | 'official' {
-  if (!isRecord(config)) return 'dsh-bots'
+export function sidebarShellOf(config: unknown): SidebarShellMode {
+  if (!isRecord(config)) return 'two-column'
   const uiRef = config.ui
-  if (!isRecord(uiRef) && typeof uiRef !== 'function') return 'dsh-bots'
+  if (!isRecord(uiRef) && typeof uiRef !== 'function') return 'two-column'
   try {
     const value = isRecord(uiRef) && typeof uiRef.get === 'function' ? uiRef.get() : uiRef
     if (isRecord(value) && value.sidebarShell === 'official') return 'official'
   } catch {
-    return 'dsh-bots'
+    return 'two-column'
   }
-  return 'dsh-bots'
+  return 'two-column'
 }
 
-function createObservable<T>(initial: T): HostObservable<T> & { set(next: T): void } {
+function createObservable<T>(initial: T): { getSnapshot(): T; subscribe(listener: () => void): () => void; set(next: T): void } {
   let value = initial
   const listeners = new Set<() => void>()
   return {
@@ -155,16 +133,15 @@ function createObservable<T>(initial: T): HostObservable<T> & { set(next: T): vo
   }
 }
 
-function emptyObservable<T>(value: T): HostObservable<T> {
+function emptyObservable<T>(value: T): { getSnapshot(): T; subscribe(listener: () => void): () => void } {
   return { getSnapshot: () => value, subscribe: () => () => {} }
 }
 
-function attachBotsRemote(ctx: ClientContext, store: BotsStore, boardStore: BoardStore): void {
+function attachBotsRemote(ctx: ClientContext, store: BotsStore): void {
   const mountScope = (scope: EffectScope): void => {
     const remote = (scope.remote ?? (scope.get?.('remote') as RemoteLike | undefined))
     if (remote === undefined) {
       store.markUnavailable()
-      boardStore.markUnavailable()
       return
     }
     let disposed = false
@@ -187,25 +164,57 @@ function attachBotsRemote(ctx: ClientContext, store: BotsStore, boardStore: Boar
           ) as BotsRemoteApi | undefined
           if (namespace === undefined) {
             store.markUnavailable()
-            boardStore.markUnavailable()
             return
           }
           store.attach(namespace)
-          boardStore.attach(namespace)
           if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             detachLoop = startRefreshLoop(store, { window, document })
           }
           if (typeof remote.$on === 'function') {
             try {
               // Best-effort: works when the Host forwards dshBots/changed; polling is the correctness fallback.
-              detachEvents = remote.$on('dshBots/changed', () => { void store.refresh() })
+              detachEvents = remote.$on('dshBots/changed', () => {
+                void store.refresh()
+              })
             } catch {
               detachEvents = undefined
             }
           }
+          // Owner-only strict Remote stream forwarding the same Host event; works without DSH core allowlist changes.
+          if (typeof namespace.subscribeChanges === 'function') {
+            try {
+              const controller = new AbortController()
+              let stopped = false
+              const handle = namespace.subscribeChanges(controller.signal) as AsyncIterable<BotsChangedEvent> & { dispose?: () => void }
+              const disposeHandle = () => {
+                stopped = true
+                controller.abort()
+                try {
+                  handle.dispose?.()
+                } catch {
+                  // Stream handle teardown is best-effort during unmount/HMR.
+                }
+              }
+              detachEvents = ((previous) => () => {
+                previous?.()
+                disposeHandle()
+              })(detachEvents)
+              void (async () => {
+                try {
+                  for await (const _event of handle) {
+                    if (stopped || disposed) break
+                    void store.refresh()
+                  }
+                } catch {
+                  // A closed or unavailable stream degrades to focus/visibility/online refresh.
+                }
+              })()
+            } catch {
+              // Older Hosts without the change stream keep the best-effort $on and focus refresh fallback.
+            }
+          }
         } catch (error: unknown) {
           store.markUnavailable()
-          boardStore.markUnavailable()
           console.warn('dsh-bots: dshBots Remote unavailable', error)
         }
       })()
@@ -216,7 +225,6 @@ function attachBotsRemote(ctx: ClientContext, store: BotsStore, boardStore: Boar
         if (unmount !== undefined) void unmount()
         unmount = undefined
         store.detach()
-        boardStore.detach()
       }
     }, 'dsh-bots: dshBots Remote')
   }
@@ -224,14 +232,12 @@ function attachBotsRemote(ctx: ClientContext, store: BotsStore, boardStore: Boar
     ctx.inject(['remote'], (scope) => { mountScope(scope) })
     if (typeof ctx.get === 'function' && ctx.get('remote') === undefined) {
       store.markUnavailable()
-      boardStore.markUnavailable()
     }
     return
   }
   const existing = typeof ctx.get === 'function' ? ctx.get('remote') as RemoteLike | undefined : undefined
   if (existing === undefined) {
     store.markUnavailable()
-    boardStore.markUnavailable()
     return
   }
   mountScope({
@@ -246,52 +252,39 @@ function createBotResult(outcome: Awaited<ReturnType<BotsStore['createBot']>>): 
   return { ok: false, code: outcome.error.code ?? 'load-failed' }
 }
 
-function wireInjected(ctx: ClientContext, store: BotsStore): SidebarInjected {
-  const workspace = (ctx.get?.('uiWorkspace') as WorkspaceNavigationLike | undefined) ?? ctx.uiWorkspace
-  const layout = (ctx.get?.('layout') as LayoutLike | undefined) ?? ctx.layout
-  const analytics = (ctx.get?.('productAnalytics') as AnalyticsLike | undefined)
-  // Pin choices live in memory for the lifetime of this activation (official semantics).
-  const pins = createObservable<readonly string[]>([])
+function layoutOf(ctx: ClientContext): LayoutLike | undefined {
+  return (ctx.get?.('layout') as LayoutLike | undefined) ?? ctx.layout
+}
 
+function workspaceOf(ctx: ClientContext): WorkspaceNavigationLike | undefined {
+  return (ctx.get?.('uiWorkspace') as WorkspaceNavigationLike | undefined) ?? ctx.uiWorkspace
+}
+
+function callbacksOf(ctx: ClientContext, store: BotsStore) {
   return {
-    startSession: (workspaceId) => {
-      workspace?.startSession(workspaceId)
-    },
-    toggleSidebar: () => { layout?.toggleSidebar() },
-    selectPanel: (id) => { layout?.selectPanel(id) },
-    setPinned: (id: string, pinned: boolean): void => {
-      const current = pins.getSnapshot()
-      if (id === FIXED_PANEL_ID || pinned !== current.includes(id)) return
-      pins.set(pinned ? current.filter(entry => entry !== id) : [...current, id])
-    },
-    trackEntryClick: (attributes: EntryClickAttributes) => {
-      try {
-        analytics?.track?.('sidebar_menu_click', attributes)
-      } catch {
-        // Product analytics is optional and must never block navigation.
-      }
-    },
-    openBotChat: async (bot) => {
+    openBotChat: async (bot: { readonly id: string; readonly homeSessionId?: string }) => {
       try {
         let sessionId = bot.homeSessionId
         if (sessionId === undefined || sessionId === '') {
           const detail = await store.ensureHomeSession(bot.id)
           if (!detail.ok) {
             const code = detail.error.code ?? ''
-            return { ok: false, reason: code.includes('home-session-unavailable') || code.includes('not-ready') ? 'missing' : 'failed' }
+            return { ok: false as const, reason: code.includes('home-session-unavailable') || code.includes('not-ready') ? 'missing' as const : 'failed' as const }
           }
           sessionId = detail.value.homeSessionId
-          if (sessionId === undefined || sessionId === '') return { ok: false, reason: 'missing' }
+          if (sessionId === undefined || sessionId === '') return { ok: false as const, reason: 'missing' as const }
         }
-        if (workspace === undefined) return { ok: false, reason: 'failed' }
+        const workspace = workspaceOf(ctx)
+        if (workspace === undefined) return { ok: false as const, reason: 'failed' as const }
         workspace.openSession(sessionId)
-        return { ok: true }
+        return { ok: true as const }
       } catch {
-        return { ok: false, reason: 'failed' }
+        return { ok: false as const, reason: 'failed' as const }
       }
     },
-    openWorker: (worker) => {
+    openWorker: (worker: { readonly sessionId?: string }) => {
       if (worker.sessionId === undefined || worker.sessionId === '') return 'no-session'
+      const workspace = workspaceOf(ctx)
       if (workspace === undefined) return 'failed'
       try {
         workspace.openSession(worker.sessionId)
@@ -300,140 +293,123 @@ function wireInjected(ctx: ClientContext, store: BotsStore): SidebarInjected {
         return 'failed'
       }
     },
-    createBot: async (botName, folder) => createBotResult(await store.createBot(botName, folder)),
+    createBot: async (botName: string, folder?: string) => createBotResult(await store.createBot(botName, folder)),
     refreshBots: () => { void store.refresh() },
     openBoard: () => {
       try {
-        layout?.selectPanel(BOTS_PANEL_ID)
+        // R3/R6: board and ISS/PRJ detail are ui-matter's matter-issues panel.
+        layoutOf(ctx)?.selectPanel(MATTER_ISSUES_PANEL_ID)
       } catch {
-        // The main panel is not registered in this profile.
+        // The Matter issues panel is not registered in this profile.
       }
     },
-    readActivity: activityId => store.fetchActivity(activityId),
-    loadWorkerRuns: options => store.listWorkerRuns(options),
-    answerBlocker: request => store.answerBlocker(request),
-    readBotDetail: botId => store.fetchBotDetail(botId),
-    saveBot: request => store.updateBot(request),
-    // DSH 0.4 exposes no public local-user profile service to sidebar plugins; the owner badge uses the Orca default initial.
-    userInitial: 'D',
-    hooks: {
-      panels: emptyObservable<readonly PanelMetadata[]>([]),
-      shortcuts: emptyObservable<readonly ShortcutRow[]>([]),
-      entryPins: { getSnapshot: () => pins.getSnapshot(), subscribe: listener => pins.subscribe(listener) },
-      entryActions: emptyObservable(false),
-      bots: store,
+    openAgentChannels: () => {
+      try {
+        // R5: group chat is the official Agent Channel panel; Bots owns no room panel.
+        layoutOf(ctx)?.selectPanel(AGENT_CHANNELS_PANEL_ID)
+      } catch {
+        // The Agent Channel panel is not installed in this profile.
+      }
     },
   }
 }
 
 /**
- * Register the Matter sidebar shell unless the official shell won or the Host
- * config selected the official fallback.
+ * Register the Bots client face.
  * @param ctx - Client root context.
  * @param config - Browser-synced Host config (`ui.sidebarShell`).
  */
 export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown): void {
-  const shellMode = sidebarShellOf(config)
+  // Resolved for diagnostics only; the Host bundle patch owns which sidebar row loads.
+  void sidebarShellOf(config)
   const store = new BotsStore()
-  const boardStore = new BoardStore()
   ctx.effect(() => () => { store.dispose() }, 'dsh-bots: bots store')
-  attachBotsRemote(ctx, store, boardStore)
+  attachBotsRemote(ctx, store)
 
   ctx.effect(() => ctx.locale.register(SIDEBAR_NS, localeBanks), 'dsh-bots: dictionaries')
   const translate = typeof ctx.locale.bind === 'function'
     ? ctx.locale.bind(SIDEBAR_NS)
     : (key: string): string => key
 
-  const panels = createObservable<readonly PanelMetadata[]>([])
-  const entryActions = createObservable<boolean>(ctx.slots.entriesOfSlot('sidebar.panellist.actions').length > 0)
-  const syncPanels = (): void => {
-    const next = panelMetadataOf(ctx.slots.entriesOfSlot('sidebar.panellist'))
-    const previous = panels.getSnapshot()
-    if (previous.length === next.length && previous.every((panel, index) => {
-      const candidate = next[index]
-      return candidate !== undefined && panel.id === candidate.id && panel.order === candidate.order && panel.label === candidate.label
-    })) return
-    panels.set(next)
-  }
-  ctx.effect(() => ctx.slots.subscribe('sidebar.panellist', syncPanels), 'dsh-bots: panel entries')
-  ctx.effect(() => ctx.slots.subscribe('sidebar.panellist.actions', () => {
-    entryActions.set(ctx.slots.entriesOfSlot('sidebar.panellist.actions').length > 0)
-  }), 'dsh-bots: panel actions')
-  if (typeof ctx.locale.subscribe === 'function') {
-    ctx.effect(() => ctx.locale.subscribe!(syncPanels), 'dsh-bots: panel labels')
-  }
-  syncPanels()
+  const uiStore = new BotsUiStore()
+  ctx.effect(() => () => { uiStore.reset() }, 'dsh-bots: ui store')
+  const callbacks = callbacksOf(ctx, store)
 
-  const injected = wireInjected(ctx, store)
-  injected.hooks.panels = panels
-  injected.hooks.entryActions = {
-    getSnapshot: () => entryActions.getSnapshot(),
-    subscribe: listener => entryActions.subscribe(listener),
-  }
-  injected.hooks.shortcuts = ctx.shortcuts?.catalog ?? emptyObservable<readonly ShortcutRow[]>([])
-  const injectProps = (): SidebarInjected => injected
-
-  // The Bots Board main panel and its sidebar entry register independently of the sidebar shell
-  // choice, so both the Matter shell and the official fallback can open the board.
-  const BotBoardIcon = ({ size = 18 }: { readonly size?: number; readonly active?: boolean }) => (
-    <IconBoard size={size} />
-  )
-  const injectBoardProps = (): BoardPanelInjected => ({
-    loadBoard: () => boardStore.refresh(),
-    refreshBoard: () => boardStore.refresh(),
-    setBoardFilter: botId => boardStore.setBotFilter(botId),
-    loadMoreBoard: () => boardStore.loadMore(),
-    readActivity: activityId => store.fetchActivity(activityId),
-    loadWorkerRuns: activityId => store.listWorkerRuns({ activityId }),
-    answerBlocker: request => store.answerBlocker(request),
-    readBotDetail: botId => store.fetchBotDetail(botId),
-    saveBot: request => store.updateBot(request),
-    createBot: async (name, folder) => createBotResult(await store.createBot(name, folder)),
-    refreshBots: () => { void store.refresh() },
-    hooks: { bots: store, board: boardStore },
-  })
+  // `sidebar.panellist` (order 12): rail icon + list; official shell and the two-column fork both read it.
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',
     id: BOTS_PANEL_ID,
-    order: 15,
-    label: () => translate('board.title'),
+    order: 12,
+    label: () => translate('bots.title'),
     locale: SIDEBAR_NS,
-  }, BotBoardIcon))
+  }, ({ size = 18, active }: { readonly size?: number; readonly active?: boolean }) => (
+    <IconAgentsOutlineRegular size={size} />
+  )))
+  // `sidebar.panellist.trailing`: needs-you count on the same id (hidden at zero).
+  const injectTrailingProps = () => ({ hooks: { bots: store } })
+  ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+    name: 'sidebar.panellist.trailing',
+    id: BOTS_PANEL_ID,
+    locale: SIDEBAR_NS,
+    inject: injectTrailingProps,
+  }, NotificationsTrailing))
+  // `main[key=dsh-bots]`: the Bots workspace panel (list + inline detail + create + channel mapping tab).
+  const injectPanelProps = (): BotsPanelInjected => ({
+    loadBotDetail: botId => store.fetchBotDetail(botId),
+    saveBot: request => store.updateBot(request),
+    createBot: async (name, folder) => createBotResult(await store.createBot(name, folder)),
+    ensureHomeSession: botId => store.ensureHomeSession(botId),
+    archiveBot: request => store.archiveBot(request),
+    restoreBot: request => store.restoreBot(request),
+    refreshBots: callbacks.refreshBots,
+    openSession: (sessionId) => {
+      const workspace = workspaceOf(ctx)
+      try {
+        workspace?.openSession(sessionId)
+      } catch {
+        // Opening a missing session degrades without breaking the panel.
+      }
+    },
+    openBotChat: bot => callbacks.openBotChat(bot),
+    openAgentChannels: callbacks.openAgentChannels,
+    refreshChannelLinks: callbacks.refreshBots,
+    ui: uiStore,
+    hooks: { bots: store },
+  })
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: BOTS_PANEL_ID,
     locale: SIDEBAR_NS,
-    inject: injectBoardProps,
-  }, BotsBoardPanel))
+    inject: injectPanelProps,
+  }, BotsPanel))
 
-  if (shellMode === 'official') return
-
-  ctx.slots.inject('sidebar', function* () {
-    // The official ui-sidebar (or another occupant) already owns the sidebar declaration: stay passive.
-    const occupied = ctx.slots.entries('sidebar').some(entry => entry.options?.name === 'sidebar')
-    if (occupied) return
-    yield ctx.slots.registerFactory({
-      name: 'sidebar.panel.icon',
-      scope: 'root',
-      inline: true,
-      children: { 'sidebar.panellist': { kind: 'list', scope: 'root' } },
-    }, PanelIcon)
-    yield ctx.slots.registerFactory({
-      name: 'sidebar.panel.trailing',
-      scope: 'root',
-      inline: true,
-      children: { 'sidebar.panellist.trailing': { kind: 'list', scope: 'root', inline: true } },
-    }, PanelTrailing)
-    yield ctx.slots.register({
-      name: 'sidebar',
-      locale: SIDEBAR_NS,
-      children: SIDEBAR_CHILDREN,
-      inject: injectProps,
-    }, SidebarRoot)
-    yield ctx.slots.inject('shell.leading', () => ctx.slots.register({
-      name: 'shell.leading',
-      locale: SIDEBAR_NS,
-      inject: injectProps,
-    }, HeaderLeadingControls))
+  // R6 two-column fork: the keyed `sidebar.rail.list` entry fills the right column for the Bots rail item.
+  const injectRailListProps = () => ({
+    openBotChat: callbacks.openBotChat,
+    openWorker: callbacks.openWorker,
+    createBot: callbacks.createBot,
+    refreshBots: callbacks.refreshBots,
+    openBoard: callbacks.openBoard,
+    openAgentChannels: callbacks.openAgentChannels,
+    openSession: (sessionId: string) => {
+      try {
+        workspaceOf(ctx)?.openSession(sessionId)
+      } catch {
+        // Degrade without breaking the list.
+      }
+    },
+    hooks: { bots: store },
   })
+  ctx.slots.inject('sidebar.rail.list', () => ctx.slots.register({
+    name: 'sidebar.rail.list',
+    key: BOTS_PANEL_ID,
+    locale: SIDEBAR_NS,
+    inject: injectRailListProps,
+  }, BotsRailList))
+
+  // R3/R6 ISS detail read-only block: mounted into ui-matter's matterDetailBlocks service; degrades silently otherwise.
+  registerBotsDetailBlocks(ctx as unknown as BotsDetailBlockHost, store, translate)
 }
+
+/** Unused observable helper kept for tests that assert shell hooks are not exposed. */
+export { createObservable, emptyObservable }

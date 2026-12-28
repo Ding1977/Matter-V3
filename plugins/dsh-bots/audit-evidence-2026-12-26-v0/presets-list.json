@@ -1,0 +1,36 @@
+{
+  "presets": [
+    {
+      "id": "standard",
+      "order": 1,
+      "isDefault": true
+    },
+    {
+      "id": "chat",
+      "order": 2,
+      "isDefault": false
+    },
+    {
+      "id": "ptc",
+      "order": 3,
+      "isDefault": false
+    },
+    {
+      "id": "minimal",
+      "order": 4,
+      "isDefault": false
+    },
+    {
+      "id": "cordis",
+      "order": 5,
+      "isDefault": false
+    },
+    {
+      "id": "probe-bot",
+      "name": "Probe Bot",
+      "description": "Isolated V0 native probe preset",
+      "order": 20,
+      "isDefault": false
+    }
+  ]
+}

@@ -2,11 +2,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { BotActivity, type ActivitySidecarRecord, type RegisterTimelineActivityInput } from '../src/host/activity.ts'
+import { BotsStore } from '../src/host/store.ts'
 import { Config } from '../src/host/config.ts'
 import type { Config as BotsConfig } from '../src/host/config.ts'
 import { dshBotsDomain, type DshBotsDomain } from '../src/host/domain.ts'
-import { TimelineExecutionReader } from '../src/host/execution.ts'
 import { BotsMetrics } from '../src/host/metrics.ts'
 import { SerialQueue } from '../src/host/queue.ts'
 import { BotScheduler } from '../src/host/scheduler.ts'
@@ -68,7 +67,7 @@ export class FakeAdapter implements WorkerAdapter {
     return {
       externalId: sessionId,
       sessionId,
-      ...(ctx.worktree === undefined ? {} : { worktree: ctx.worktree }),
+      ...(ctx.worktree === undefined ? {} : { worktree: ctx.remoteCwd ?? ctx.worktree }),
       ...(ctx.permissionSnapshot === undefined ? {} : { permissionSnapshot: ctx.permissionSnapshot }),
     }
   }
@@ -104,10 +103,14 @@ export class FakeAdapter implements WorkerAdapter {
 }
 
 export interface WorkerEnvOptions {
+  readonly projection?: {
+    observeWorkerTerminal(input: Record<string, unknown>): Promise<void>
+  }
   readonly clock?: { value: number }
   readonly workers?: Partial<BotsConfig['workers']>
   readonly scheduler?: Partial<BotsConfig['scheduler']>
   readonly worktree?: Partial<BotsConfig['worktree']>
+  readonly execHost?: Partial<BotsConfig['execHost']>
   readonly graceMs?: number
   readonly withWritePermission?: boolean
 }
@@ -121,7 +124,7 @@ export interface WorkerEnv {
   readonly worktreeBasePath: string
   readonly queue: SerialQueue
   readonly config: BotsConfig
-  readonly activity: BotActivity
+  readonly store: BotsStore
   readonly wake: BotWake
   readonly scheduler: BotScheduler
   readonly workers: WorkerRuns
@@ -134,9 +137,7 @@ export interface WorkerEnv {
   permissionSets: Array<{ readonly sessionId: string; readonly preset: string }>
   readonly permissionCurrent: Map<string, string>
   seedBot(id?: string, overrides?: Record<string, unknown>): Promise<string>
-  registerActivity(overrides?: Partial<RegisterTimelineActivityInput>, botId?: string): Promise<ActivitySidecarRecord>
   runs(): readonly WorkerRunRecord[]
-  events(): readonly Record<string, unknown>[]
   outbox(): readonly WakeOutboxRecord[]
   dispose(): Promise<void>
 }
@@ -155,6 +156,7 @@ export async function createWorkerEnv(options: WorkerEnvOptions = {}): Promise<W
     workers: options.workers,
     scheduler: options.scheduler,
     worktree: { basePath: worktreeBasePath, ...options.worktree },
+    ...(options.execHost === undefined ? {} : { execHost: options.execHost }),
   } as BotsConfig) as BotsConfig
   const logs: string[] = []
   const logger = {
@@ -163,15 +165,13 @@ export async function createWorkerEnv(options: WorkerEnvOptions = {}): Promise<W
     debug(message: string) { logs.push(message) },
   }
   const metrics = new BotsMetrics()
-  const execution = new TimelineExecutionReader(ctx)
-  const activity = new BotActivity(ctx, {
+  const store = new BotsStore(ctx, {
     ready: Promise.resolve(domain),
     now: () => clock.value,
     config,
     queue,
-    execution,
   })
-  await activity.ensureInitialized()
+  await store.ensureInitialized()
   const permissionCurrent = new Map<string, string>()
   const permissionSets: Array<{ readonly sessionId: string; readonly preset: string }> = []
   const presets: Record<string, { readonly sandbox: string; readonly approval: string }> = {
@@ -204,7 +204,7 @@ export async function createWorkerEnv(options: WorkerEnvOptions = {}): Promise<W
     now: () => clock.value,
     config,
     queue,
-    activity,
+    store,
     metrics,
     logger,
     rng: () => rngValue.value,
@@ -215,7 +215,7 @@ export async function createWorkerEnv(options: WorkerEnvOptions = {}): Promise<W
     now: () => clock.value,
     config,
     queue,
-    activity,
+    store,
     wake,
     metrics,
     logger,
@@ -226,7 +226,6 @@ export async function createWorkerEnv(options: WorkerEnvOptions = {}): Promise<W
     ready: Promise.resolve(domain),
     now: () => clock.value,
     config,
-    activity,
   })
   const fake = new FakeAdapter('dsh-session')
   const adapters = new Map<WorkerAdapterKind, WorkerAdapter>([['dsh-session', fake]])
@@ -236,16 +235,16 @@ export async function createWorkerEnv(options: WorkerEnvOptions = {}): Promise<W
     now: () => clock.value,
     config,
     queue,
-    activity,
+    store,
     wake,
     scheduler,
     metrics,
     logger,
     worktree,
     adapters,
+    ...(options.projection === undefined ? {} : { projection: options.projection as never }),
     ...(options.graceMs === undefined ? {} : { graceMs: options.graceMs }),
   })
-  let regCounter = 0
   const env: WorkerEnv = {
     harness,
     ctx,
@@ -255,7 +254,7 @@ export async function createWorkerEnv(options: WorkerEnvOptions = {}): Promise<W
     worktreeBasePath,
     queue,
     config,
-    activity,
+    store,
     wake,
     scheduler,
     workers,
@@ -288,24 +287,8 @@ export async function createWorkerEnv(options: WorkerEnvOptions = {}): Promise<W
       } as never)
       return sessionId
     },
-    async registerActivity(overrides: Partial<RegisterTimelineActivityInput> = {}, botId = 'bot_1'): Promise<ActivitySidecarRecord> {
-      regCounter += 1
-      const result = await activity.registerFromTimeline({
-        ownerSessionId: `session-home-${botId}`,
-        botId,
-        treeId: 'tree-1',
-        rootTaskId: `root-${regCounter}`,
-        title: `Activity ${regCounter}`,
-        description: `Description ${regCounter}`,
-        ...overrides,
-      })
-      return result.activity
-    },
     runs(): readonly WorkerRunRecord[] {
       return [...domain.table('worker_runs').entries()].map(([, row]) => row as unknown as WorkerRunRecord)
-    },
-    events(): readonly Record<string, unknown>[] {
-      return [...domain.table('activity_events').entries()].map(([, row]) => row as unknown as Record<string, unknown>)
     },
     outbox(): readonly WakeOutboxRecord[] {
       return [...domain.table('mail_outbox').entries()].map(([, row]) => row as unknown as WakeOutboxRecord)

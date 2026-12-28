@@ -1,0 +1,2 @@
+{"table":"group_rooms","key":"room_channel","record":{"roomId":"room_channel","name":"Team","channelId":"CHN-1","memberBotIds":["bot_a"],"settings":{"replyMode":"mentions","maxRequestDepth":4},"createdAt":1,"updatedAt":1,"rev":1}}
+{"table":"group_rooms","key":"room_local","record":{"roomId":"room_local","name":"Local","memberBotIds":["bot_a"],"createdAt":1,"updatedAt":1,"rev":1}}

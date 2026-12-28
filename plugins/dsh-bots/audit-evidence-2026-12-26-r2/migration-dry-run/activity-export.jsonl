@@ -1,0 +1,2 @@
+{"table":"activity_sidecar","key":"act_a","record":{"activityId":"act_a","ownerSessionId":"s1","botId":"bot_a","title":"T","source":"timeline","status":"todo","issueId":"ISS-1","blocker":null,"createdAt":1,"updatedAt":1,"rev":1}}
+{"table":"counters","key":"activity","record":{"name":"activity","value":3,"updatedAt":1}}

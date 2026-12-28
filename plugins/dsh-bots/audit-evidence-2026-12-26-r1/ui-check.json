@@ -1,0 +1,10 @@
+{
+  "url": "http://127.0.0.1:50228/?token=<redacted>",
+  "startedAt": "2026-12-27T01:23:15.800Z",
+  "slotErrors": 0,
+  "slotCrashText": false,
+  "botsShellPresent": true,
+  "matterBotPresetListed": false,
+  "consoleMessages": [],
+  "finishedAt": "2026-12-27T01:23:19.402Z"
+}

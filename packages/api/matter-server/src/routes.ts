@@ -29,6 +29,7 @@ import {
   addDocumentRelationSchema,
   archiveProjectSchema,
   createDocumentSchema,
+  appendBotTimelineSchema,
   createIssuePropertySchema,
   createIssueSchema,
   createLabelSchema,
@@ -338,6 +339,8 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       issueService.getSessions(callerOf(ctx), args.issueId)),
     endpoint("matterIssues", "getActivity", requestArgs(getIssueActivitySchema), (ctx, args) =>
       issueService.getActivity(callerOf(ctx), args.request)),
+    endpoint("matterIssues", "appendBotTimeline", requestArgs(appendBotTimelineSchema), (ctx, args) =>
+      issueService.appendBotTimeline(callerOf(ctx), args.request)),
     endpoint("matterIssues", "create", requestArgs(createIssueSchema), (ctx, args) =>
       issueService.create(callerOf(ctx), args.request)),
     endpoint("matterIssues", "update", requestArgs(updateIssueSchema), (ctx, args) =>

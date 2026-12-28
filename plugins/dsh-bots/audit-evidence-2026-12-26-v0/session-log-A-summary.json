@@ -1,0 +1,195 @@
+{
+  "header": {
+    "type": "session",
+    "version": 4,
+    "id": "session-a21b9c44-a11f-44c8-b26f-109774dfc616",
+    "createdAt": 1798273820214,
+    "cwd": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-probe-6PGFTp/wsA",
+    "isSeeded": false,
+    "delegationDepth": 0,
+    "agentPreset": "probe-bot"
+  },
+  "counts": {
+    "permission/preset": 1,
+    "sandbox/mode": 1,
+    "approval/policy": 1,
+    "session/end-seed": 1,
+    "agent/inbox/spliced": 14,
+    "turn/start": 7,
+    "step/start": 7,
+    "system/message": 1,
+    "user/message": 9,
+    "request/header": 1,
+    "request/context": 1,
+    "assistant/message": 7,
+    "step/end": 7,
+    "turn/end": 7
+  },
+  "agentMessages": [],
+  "channelMessages": [
+    {
+      "seq": 15,
+      "id": "4fbf98c7-3a6f-468a-90b7-5a95650eaf51",
+      "source": {
+        "kind": "v0-matter-channel-event",
+        "form": "notice",
+        "summary": "Matter channel/message on CHN-9",
+        "eventType": "channel/message",
+        "eventSeq": 1,
+        "channelId": "CHN-9"
+      },
+      "texts": [
+        "Channel CHN-9 delivered an event: ",
+        "Matter channel event channel/message seq=1: {\"channelId\":\"CHN-9\",\"messageId\":\"MSG-1\",\"seq\":1,\"senderId\":\"BOT-1\",\"kind\":\"message\"}"
+      ]
+    },
+    {
+      "seq": 26,
+      "id": "b44460f6-1206-4145-829d-916dc712fe8e",
+      "source": {
+        "kind": "v0-matter-channel-event",
+        "form": "notice",
+        "summary": "Matter channel/message on CHN-9",
+        "eventType": "channel/message",
+        "eventSeq": 2,
+        "channelId": "CHN-9"
+      },
+      "texts": [
+        "Channel CHN-9 delivered an event: ",
+        "Matter channel event channel/message seq=2: {\"channelId\":\"CHN-9\",\"messageId\":\"MSG-2\",\"seq\":2,\"senderId\":\"BOT-1\",\"kind\":\"request\"}"
+      ]
+    },
+    {
+      "seq": 33,
+      "id": "de52b32a-fb42-4ac0-864c-34e75578e891",
+      "source": {
+        "kind": "v0-matter-channel-event",
+        "form": "notice",
+        "summary": "Matter handoff/queued on CHN-9",
+        "eventType": "handoff/queued",
+        "eventSeq": 3,
+        "channelId": "CHN-9"
+      },
+      "texts": [
+        "Channel CHN-9 delivered an event: ",
+        "Matter channel event handoff/queued seq=3: {\"channelId\":\"CHN-9\",\"handoffId\":\"DSP-1\",\"assigneeId\":\"USR-worker\"}"
+      ]
+    },
+    {
+      "seq": 40,
+      "id": "b99829ff-ca2f-4330-a70c-0159af63a4bc",
+      "source": {
+        "kind": "v0-matter-channel-event",
+        "form": "notice",
+        "summary": "Matter handoff/leased on CHN-9",
+        "eventType": "handoff/leased",
+        "eventSeq": 4,
+        "channelId": "CHN-9"
+      },
+      "texts": [
+        "Channel CHN-9 delivered an event: ",
+        "Matter channel event handoff/leased seq=4: {\"channelId\":\"CHN-9\",\"handoffId\":\"DSP-1\",\"assigneeId\":\"USR-worker\"}"
+      ]
+    },
+    {
+      "seq": 47,
+      "id": "b91e0548-9c2f-4951-8727-7948dac2efcb",
+      "source": {
+        "kind": "v0-matter-channel-event",
+        "form": "notice",
+        "summary": "Matter handoff/approval-requested on CHN-9",
+        "eventType": "handoff/approval-requested",
+        "eventSeq": 5,
+        "channelId": "CHN-9"
+      },
+      "texts": [
+        "Channel CHN-9 delivered an event: ",
+        "Matter channel event handoff/approval-requested seq=5: {\"channelId\":\"CHN-9\",\"handoffId\":\"DSP-1\",\"approvalId\":\"APR-1\",\"leaseVersion\":1}"
+      ]
+    },
+    {
+      "seq": 54,
+      "id": "7e660f5e-1c3f-4925-994f-ff1288bf10e9",
+      "source": {
+        "kind": "v0-matter-channel-event",
+        "form": "notice",
+        "summary": "Matter channel/message on CHN-9",
+        "eventType": "channel/message",
+        "eventSeq": 6,
+        "channelId": "CHN-9"
+      },
+      "texts": [
+        "Channel CHN-9 delivered an event: ",
+        "Matter channel event channel/message seq=6: {\"channelId\":\"CHN-9\",\"messageId\":\"MSG-3\",\"seq\":3,\"senderId\":\"USR-worker\",\"kind\":\"result\"}"
+      ]
+    },
+    {
+      "seq": 61,
+      "id": "e56e2b84-f8c1-4eb1-bce5-4a0b9f58bfbe",
+      "source": {
+        "kind": "v0-matter-channel-event",
+        "form": "notice",
+        "summary": "Matter handoff/completed on CHN-9",
+        "eventType": "handoff/completed",
+        "eventSeq": 7,
+        "channelId": "CHN-9"
+      },
+      "texts": [
+        "Channel CHN-9 delivered an event: ",
+        "Matter channel event handoff/completed seq=7: {\"channelId\":\"CHN-9\",\"handoffId\":\"DSP-1\",\"resultMessageId\":\"MSG-3\"}"
+      ]
+    }
+  ],
+  "turns": [
+    {
+      "seq": 22,
+      "turn": 1,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 29,
+      "turn": 2,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 36,
+      "turn": 3,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 43,
+      "turn": 4,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 50,
+      "turn": 5,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 57,
+      "turn": 6,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 64,
+      "turn": 7,
+      "reason": {
+        "kind": "completed"
+      }
+    }
+  ],
+  "totalEvents": 65
+}

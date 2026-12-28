@@ -1,0 +1,117 @@
+date: 2026-12-27T01:52:59Z
+git HEAD: d99b2a3b29ae626e8cef7ca09645ae3b5c156062
+git branch: Ding1977/dsh-0-4-0
+git status:
+--- profile backups (read-only copy) ---
+profile desktop:
+total 2072
+drwx------@ 46 dylan  staff   1472 Dec 27 08:15 .
+drwx------@  6 dylan  staff    192 Dec 22 06:19 ..
+drwxr-xr-x@  4 dylan  staff    128 Dec 14 13:06 .dsh-market
+drwx------@  3 dylan  staff     96 Dec 15 05:30 .plugin-manager
+drwxr-xr-x   5 dylan  staff    160 Dec 14 13:04 backup-20261214-130441
+-rw-------   1 dylan  staff  14771 Dec 27 08:15 cordis.patch.yml
+-rw-------@  1 dylan  staff  74432 Dec 24 08:35 cordis.patch.yml.bak-20261224-085237
+-rw-------@  1 dylan  staff  74432 Dec 24 19:52 cordis.patch.yml.bak-comment-controller-20261224-195209
+-rw-------@  1 dylan  staff  14698 Dec 24 07:21 cordis.patch.yml.bak-gateway-20261224-072248
+-rw-------@  1 dylan  staff   5434 Dec 24 07:28 cordis.patch.yml.bak-gateway-20261224-072823
+-rw-------@  1 dylan  staff  74405 Dec 24 07:34 cordis.patch.yml.bak-gateway-20261224-073409
+-rw-------@  1 dylan  staff  73936 Dec 25 06:03 cordis.patch.yml.bak-gateway-20261225-060333
+-rw-------@  1 dylan  staff  64003 Dec 25 06:10 cordis.patch.yml.bak-gateway-20261225-061040
+-rw-------@  1 dylan  staff  59211 Dec 25 07:08 cordis.patch.yml.bak-gateway-20261225-070810
+-rw-------@  1 dylan  staff   9661 Dec 25 08:43 cordis.patch.yml.bak-gateway-20261225-084325
+-rw-------@  1 dylan  staff  11458 Dec 25 13:23 cordis.patch.yml.bak-gateway-20261225-132352
+-rw-------@  1 dylan  staff  16107 Dec 25 14:45 cordis.patch.yml.bak-gateway-20261225-144555
+-rw-------   1 dylan  staff  11232 Dec 25 15:18 cordis.patch.yml.bak-gateway-20261225-151821
+-rw-------   1 dylan  staff  11232 Dec 25 16:58 cordis.patch.yml.bak-gateway-20261225-165849
+-rw-------   1 dylan  staff  11232 Dec 25 20:14 cordis.patch.yml.bak-gateway-20261225-201437
+-rw-------   1 dylan  staff  11045 Dec 25 20:29 cordis.patch.yml.bak-gateway-20261225-202942
+-rw-------   1 dylan  staff  11232 Dec 25 23:00 cordis.patch.yml.bak-gateway-20261225-230029
+-rw-------   1 dylan  staff  11602 Dec 26 02:01 cordis.patch.yml.bak-gateway-20261226-020115
+-rw-------   1 dylan  staff  11602 Dec 26 07:27 cordis.patch.yml.bak-gateway-20261226-072742
+-rw-------   1 dylan  staff  12677 Dec 26 12:59 cordis.patch.yml.bak-gateway-20261226-125956
+-rw-------   1 dylan  staff  13155 Dec 27 00:02 cordis.patch.yml.bak-gateway-20261227-000254
+-rw-------   1 dylan  staff  13609 Dec 27 02:03 cordis.patch.yml.bak-gateway-20261227-020329
+-rw-------   1 dylan  staff  13825 Dec 27 02:18 cordis.patch.yml.bak-gateway-20261227-021833
+-rw-------   1 dylan  staff  14081 Dec 27 04:19 cordis.patch.yml.bak-gateway-20261227-041909
+06e533d8111236a9bbea2fee813429642ab0bce3efc4d3e6ea4c333e7124a290  /Users/dylan/.dsh/profiles/desktop/package.json
+76e3a1abeb52aee1bd2921e1d7849a92c3891b333cdd63dd767a58e8757c07fc  /Users/dylan/.dsh/profiles/desktop/cordis.patch.yml
+profile web:
+total 2000
+drwxr-xr-x@ 48 dylan  staff   1536 Dec 27 08:15 .
+drwx------@  6 dylan  staff    192 Dec 22 06:19 ..
+drwxr-xr-x@  6 dylan  staff    192 Dec 20 14:03 .dsh-market
+drwx------@  3 dylan  staff     96 Dec 24 04:01 .plugin-manager
+-rw-------   1 dylan  staff  14771 Dec 27 08:15 cordis.patch.yml
+-rw-------@  1 dylan  staff  74432 Dec 24 08:35 cordis.patch.yml.bak-20261224-085237
+-rw-------@  1 dylan  staff  14873 Dec 24 07:01 cordis.patch.yml.bak-gateway-20261224-072248
+-rw-------@  1 dylan  staff   5433 Dec 24 07:28 cordis.patch.yml.bak-gateway-20261224-072823
+-rw-------@  1 dylan  staff  74405 Dec 24 07:34 cordis.patch.yml.bak-gateway-20261224-073410
+-rw-------@  1 dylan  staff  73936 Dec 25 06:03 cordis.patch.yml.bak-gateway-20261225-060333
+-rw-------@  1 dylan  staff  64003 Dec 25 06:10 cordis.patch.yml.bak-gateway-20261225-061040
+-rw-------@  1 dylan  staff   5357 Dec 25 07:08 cordis.patch.yml.bak-gateway-20261225-070810
+-rw-------@  1 dylan  staff   9653 Dec 25 08:43 cordis.patch.yml.bak-gateway-20261225-084325
+-rw-------@  1 dylan  staff  11458 Dec 25 13:24 cordis.patch.yml.bak-gateway-20261225-132402
+-rw-------@  1 dylan  staff  16921 Dec 25 14:45 cordis.patch.yml.bak-gateway-20261225-144555
+-rw-------   1 dylan  staff  11254 Dec 25 15:18 cordis.patch.yml.bak-gateway-20261225-151821
+-rw-------   1 dylan  staff  11244 Dec 25 16:58 cordis.patch.yml.bak-gateway-20261225-165849
+-rw-------   1 dylan  staff  11244 Dec 25 20:14 cordis.patch.yml.bak-gateway-20261225-201437
+-rw-------   1 dylan  staff  11057 Dec 25 20:29 cordis.patch.yml.bak-gateway-20261225-202943
+-rw-------   1 dylan  staff  11244 Dec 25 23:00 cordis.patch.yml.bak-gateway-20261225-230029
+-rw-------   1 dylan  staff  11614 Dec 26 02:01 cordis.patch.yml.bak-gateway-20261226-020115
+-rw-------   1 dylan  staff  11614 Dec 26 07:27 cordis.patch.yml.bak-gateway-20261226-072743
+-rw-------   1 dylan  staff  12677 Dec 26 12:59 cordis.patch.yml.bak-gateway-20261226-125956
+-rw-------   1 dylan  staff  13155 Dec 27 00:02 cordis.patch.yml.bak-gateway-20261227-000255
+-rw-------   1 dylan  staff  13609 Dec 27 02:03 cordis.patch.yml.bak-gateway-20261227-020329
+-rw-------   1 dylan  staff  13825 Dec 27 02:18 cordis.patch.yml.bak-gateway-20261227-021834
+-rw-------   1 dylan  staff  14081 Dec 27 04:19 cordis.patch.yml.bak-gateway-20261227-041910
+-rw-------   1 dylan  staff  14081 Dec 27 07:30 cordis.patch.yml.bak-gateway-20261227-073003
+-rw-------   1 dylan  staff  14423 Dec 27 08:15 cordis.patch.yml.bak-gateway-20261227-081515
+8cdc3a7c015049917843744a73d4846d9c7c9827d70d01cc66b6912e926d0247  /Users/dylan/.dsh/profiles/web/package.json
+76e3a1abeb52aee1bd2921e1d7849a92c3891b333cdd63dd767a58e8757c07fc  /Users/dylan/.dsh/profiles/web/cordis.patch.yml
+profile staging:
+total 240
+drwxr-xr-x@ 17 dylan  staff    544 Dec 24 20:03 .
+drwx------@  6 dylan  staff    192 Dec 22 06:19 ..
+drwxr-xr-x@  6 dylan  staff    192 Dec 22 06:19 .dsh-market
+drwx------@  3 dylan  staff     96 Dec 24 04:01 .plugin-manager
+-rw-------@  1 dylan  staff  14486 Dec 24 20:05 cordis.patch.yml
+-rw-r--r--@  1 dylan  staff  13661 Dec 22 04:35 cordis.patch.yml.bak-identity-20261222
+-rw-r--r--   1 dylan  staff  14528 Dec 22 06:20 cordis.patch.yml.bak-index
+-rw-------@  1 dylan  staff  13661 Dec 22 04:07 cordis.patch.yml.bak-oc-dsh-web
+-rw-------@  1 dylan  staff  14590 Dec 23 17:09 cordis.patch.yml.bak-official-models-20261224-200315
+-rw-------@  1 dylan  staff  14570 Dec 22 16:36 cordis.patch.yml.bak-trae-live-20261223
+-rw-r--r--@  1 dylan  staff    223 Dec 24 20:10 cordis.yml
+drwxr-xr-x@ 15 dylan  staff    480 Dec 24 04:01 node_modules
+-rw-------@  1 dylan  staff   1569 Dec 24 04:00 package.json
+-rw-------@  1 dylan  staff   1604 Dec 20 14:29 package.json.bak-dsh04
+-rw-------@  1 dylan  staff   1494 Dec 20 14:29 package.json.bak-oc-dsh-web
+-rw-r--r--@  1 dylan  staff   3561 Dec 24 04:01 pnpm-lock.yaml
+-rw-r--r--@  1 dylan  staff     61 Dec 20 06:27 pnpm-workspace.yaml
+36c0657dd829602fd73fd25020dd1c98ec6ba95e89fb7603de4448118b0d8c7c  /Users/dylan/.dsh/profiles/staging/package.json
+71c9240fa16b77c75396d8b194be4efd7b2d63d31924ccca819f380127e42ba4  /Users/dylan/.dsh/profiles/staging/cordis.patch.yml
+--- ~/.dsh manifest hash BEFORE ---
+       0 /tmp/dsh-rc1-upgrade-7609cf74/evidence/dsh-home-before.sha256
+--- app version ---
+0.4.0-alpha.1
+--- processes ---
+ 4477 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness --max-old-space-size=512 --experimental-vm-modules /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-ptc-runtime-node/lib/process.js 134217728
+ 4730 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Frameworks/DeepSeek Harness Helper.app/Contents/MacOS/DeepSeek Harness Helper --type=utility --utility-sub-type=audio.mojom.AudioService --lang=zh-CN --service-sandbox-type=audio --message-loop-type-ui --user-data-dir=/Users/dylan/Library/Application Support/@deepseek-ai/dsh-desktop --standard-schemes=dsh-app --secure-schemes=dsh-app --cors-schemes=dsh-app --fetch-schemes=dsh-app --streaming-schemes=dsh-app --code-cache-schemes=dsh-app --shared-files --field-trial-handle=1718379636,r,3248082447460141526,12550799582450715415,262144 --enable-features=PdfUseShowSaveFilePicker,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TimeoutHangingVideoCaptureStarts,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1935764596,r,9702810023465288022,10218503595386697808,4 --trace-process-track-uuid=3190708990997080739 --seatbelt-client=72
+ 4964 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar.unpacked/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/darwin-arm64/dsh-cua-animator
+ 9485 /usr/local/bin/node --experimental-transform-types /Users/dylan/projects/matter-v3/packages/api/matter-server/lib/cli.js --host 192.168.3.153 --port 3211 --db /Users/dylan/.dsh-matter-v3/data/matter.sqlite --workspace default --repo-root /Users/dylan/projects/matter-v3 --repo-id matter-v3
+35874 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js web --no-open --port 0
+47885 /Users/dylan/projects/dsh-src/apps/desktop/.desktop-build/development/Harness Dev.app/Contents/MacOS/Electron --inspect=127.0.0.1:9229 --remote-debugging-port=9222 --user-data-dir=/Users/dylan/projects/dsh-src/apps/desktop/.desktop-dev/electron-user-data /Users/dylan/projects/dsh-src/apps/desktop
+47897 /Users/dylan/projects/dsh-src/apps/desktop/.desktop-build/development/Harness Dev.app/Contents/Frameworks/Electron Helper.app/Contents/MacOS/Electron Helper --type=gpu-process --user-data-dir=/Users/dylan/projects/dsh-src/apps/desktop/.desktop-dev/electron-user-data --gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA= --shared-files --field-trial-handle=1718379636,r,10547429603309739707,14500955272760793764,262144 --enable-features=PdfUseShowSaveFilePicker,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TimeoutHangingVideoCaptureStarts,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1935764596,r,2570809367997609869,1723483832149757186,4 --trace-process-track-uuid=3190708988185955192 --seatbelt-client=36
+47898 /Users/dylan/projects/dsh-src/apps/desktop/.desktop-build/development/Harness Dev.app/Contents/Frameworks/Electron Helper.app/Contents/MacOS/Electron Helper --type=utility --utility-sub-type=network.mojom.NetworkService --lang=zh-CN --service-sandbox-type=network --user-data-dir=/Users/dylan/projects/dsh-src/apps/desktop/.desktop-dev/electron-user-data --standard-schemes=dsh-app --secure-schemes=dsh-app --cors-schemes=dsh-app --fetch-schemes=dsh-app --streaming-schemes=dsh-app --code-cache-schemes=dsh-app --shared-files --field-trial-handle=1718379636,r,10547429603309739707,14500955272760793764,262144 --enable-features=PdfUseShowSaveFilePicker,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TimeoutHangingVideoCaptureStarts,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1935764596,r,2570809367997609869,1723483832149757186,4 --trace-process-track-uuid=3190708989122997041 --seatbelt-client=38
+47909 /Users/dylan/projects/dsh-src/apps/desktop/.desktop-build/development/Harness Dev.app/Contents/Frameworks/Electron Helper (Renderer).app/Contents/MacOS/Electron Helper (Renderer) --type=renderer --user-data-dir=/Users/dylan/projects/dsh-src/apps/desktop/.desktop-dev/electron-user-data --standard-schemes=dsh-app --secure-schemes=dsh-app --cors-schemes=dsh-app --fetch-schemes=dsh-app --streaming-schemes=dsh-app --code-cache-schemes=dsh-app --app-path=/Users/dylan/projects/dsh-src/apps/desktop --enable-sandbox --remote-debugging-port=9222 --lang=zh-CN --num-raster-threads=4 --enable-zero-copy --enable-gpu-memory-buffer-compositor-resources --enable-main-frame-before-activation --renderer-client-id=4 --launch-time-ticks=195844806115 --shared-files --field-trial-handle=1718379636,r,10547429603309739707,14500955272760793764,262144 --enable-features=PdfUseShowSaveFilePicker,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TimeoutHangingVideoCaptureStarts,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1935764596,r,2570809367997609869,1723483832149757186,4 --trace-process-track-uuid=3190708990060038890 --seatbelt-client=63
+47912 /Users/dylan/projects/dsh-src/apps/desktop/.desktop-build/development/Harness Dev.app/Contents/MacOS/Electron --expose-internals --inspect=127.0.0.1:9230 /Users/dylan/projects/dsh-src/apps/desktop/.desktop-build/development/project/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js /Users/dylan/projects/dsh-src/apps/desktop/.desktop-build/development/project /Users/dylan/projects/dsh-src/apps/desktop/.desktop-dev/home/profiles/desktop /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime /Users/dylan/projects/dsh-src/apps/desktop/node_modules/pnpm/bin/pnpm.mjs /Users/dylan/projects/dsh-src/apps/desktop/scripts/node-bin --frame-receiver-path /Users/dylan/projects/dsh-src/apps/desktop/lib/native/darwin-arm64/frame-forwarding.node
+48609 /Users/dylan/projects/dsh-src/apps/desktop/.desktop-build/development/Harness Dev.app/Contents/Frameworks/Electron Helper (Renderer).app/Contents/MacOS/Electron Helper (Renderer) --type=renderer --user-data-dir=/Users/dylan/projects/dsh-src/apps/desktop/.desktop-dev/electron-user-data --standard-schemes=dsh-app --secure-schemes=dsh-app --cors-schemes=dsh-app --fetch-schemes=dsh-app --streaming-schemes=dsh-app --code-cache-schemes=dsh-app --app-path=/Users/dylan/projects/dsh-src/apps/desktop --enable-sandbox --remote-debugging-port=9222 --lang=zh-CN --num-raster-threads=4 --enable-zero-copy --enable-gpu-memory-buffer-compositor-resources --enable-main-frame-before-activation --renderer-client-id=10 --launch-time-ticks=195974470703 --shared-files --field-trial-handle=1718379636,r,10547429603309739707,14500955272760793764,262144 --enable-features=PdfUseShowSaveFilePicker,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TimeoutHangingVideoCaptureStarts,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1935764596,r,2570809367997609869,1723483832149757186,4 --trace-process-track-uuid=3190708995682289984 --seatbelt-client=65
+71449 /Users/dylan/Library/Application Support/DeepSeek Harness/Computer Use/ff07675afda992f70a457090a802c71a3e5bba753beff83cada4300c084cfeb6/DSH Computer Use.app/Contents/MacOS/dsh-cua-native --serve --startup-id B86254B9-D90A-47CD-BD91-BF2DA9377E27 --runtime-key ff07675afda992f70a457090a802c71a3e5bba753beff83cada4300c084cfeb6 --runtime-directory /tmp/dsh-cua-501 --startup-timeout-ms 5000.0
+71907 /Users/dylan/AItools/apps/Orca.app/Contents/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler --no-rate-limit --no-upload-gzip --monitor-self-annotation=ptype=crashpad-handler --database=/Users/dylan/Library/Application Support/orca/Crashpad --annotation=_productName=orca --annotation=_version=1.4.323 --annotation=plat=OS X --annotation=prod=Electron --annotation=ver=45.8.2 --handshake-fd=17
+75576 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness
+75582 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Frameworks/DeepSeek Harness Helper.app/Contents/MacOS/DeepSeek Harness Helper --type=gpu-process --user-data-dir=/Users/dylan/Library/Application Support/@deepseek-ai/dsh-desktop --gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA= --shared-files --field-trial-handle=1718379636,r,3248082447460141526,12550799582450715415,262144 --enable-features=PdfUseShowSaveFilePicker,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TimeoutHangingVideoCaptureStarts,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1935764596,r,9702810023465288022,10218503595386697808,4 --trace-process-track-uuid=3190708988185955192 --seatbelt-client=29
+75583 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Frameworks/DeepSeek Harness Helper.app/Contents/MacOS/DeepSeek Harness Helper --type=utility --utility-sub-type=network.mojom.NetworkService --lang=zh-CN --service-sandbox-type=network --user-data-dir=/Users/dylan/Library/Application Support/@deepseek-ai/dsh-desktop --standard-schemes=dsh-app --secure-schemes=dsh-app --cors-schemes=dsh-app --fetch-schemes=dsh-app --streaming-schemes=dsh-app --code-cache-schemes=dsh-app --shared-files --field-trial-handle=1718379636,r,3248082447460141526,12550799582450715415,262144 --enable-features=PdfUseShowSaveFilePicker,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TimeoutHangingVideoCaptureStarts,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1935764596,r,9702810023465288022,10218503595386697808,4 --trace-process-track-uuid=3190708989122997041 --seatbelt-client=29
+75596 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Frameworks/DeepSeek Harness Helper (Renderer).app/Contents/MacOS/DeepSeek Harness Helper (Renderer) --type=renderer --user-data-dir=/Users/dylan/Library/Application Support/@deepseek-ai/dsh-desktop --standard-schemes=dsh-app --secure-schemes=dsh-app --cors-schemes=dsh-app --fetch-schemes=dsh-app --streaming-schemes=dsh-app --code-cache-schemes=dsh-app --app-path=/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar --enable-sandbox --lang=zh-CN --num-raster-threads=4 --enable-zero-copy --enable-gpu-memory-buffer-compositor-resources --enable-main-frame-before-activation --renderer-client-id=4 --launch-time-ticks=204401338006 --shared-files --field-trial-handle=1718379636,r,3248082447460141526,12550799582450715415,262144 --enable-features=PdfUseShowSaveFilePicker,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TimeoutHangingVideoCaptureStarts,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1935764596,r,9702810023465288022,10218503595386697808,4 --trace-process-track-uuid=3190708990060038890 --seatbelt-client=62
+75597 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness --expose-internals /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar/dsh /Users/dylan/.dsh/profiles/desktop /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/runtime/bin --frame-receiver-path /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar.unpacked/lib/native/darwin-arm64/frame-forwarding.node
+79330 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js web --no-open --port 0
+80093 /Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Frameworks/DeepSeek Harness Helper (Renderer).app/Contents/MacOS/DeepSeek Harness Helper (Renderer) --type=renderer --user-data-dir=/Users/dylan/Library/Application Support/@deepseek-ai/dsh-desktop --standard-schemes=dsh-app --secure-schemes=dsh-app --cors-schemes=dsh-app --fetch-schemes=dsh-app --streaming-schemes=dsh-app --code-cache-schemes=dsh-app --app-path=/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/app.asar --enable-sandbox --lang=zh-CN --num-raster-threads=4 --enable-zero-copy --enable-gpu-memory-buffer-compositor-resources --enable-main-frame-before-activation --renderer-client-id=6 --launch-time-ticks=224690022380 --shared-files --field-trial-handle=1718379636,r,3248082447460141526,12550799582450715415,262144 --enable-features=PdfUseShowSaveFilePicker,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TimeoutHangingVideoCaptureStarts,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=1935764596,r,9702810023465288022,10218503595386697808,4 --trace-process-track-uuid=3190708991934122588 --seatbelt-client=42

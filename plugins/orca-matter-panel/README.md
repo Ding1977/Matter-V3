@@ -5,17 +5,28 @@ Orca 的 **Matter v3** 插件（`pluginKey: local.matter-v3`，`trusted-worker`�
 ## Summary
 
 - **右侧栏活动栏「Matter v3」启动器 / 状态页**：显示 DSH Web 服务状态（未启动 / 启动中 / 运行中 / 启动失败）与 Orca 内置浏览器标签页状态（已打开 / 未打开 / 未知）；提供「打开 Matter v3」主按钮和「刷新状态」按钮，并显示加载、空、错误与说明状态。
-- **命令面板「打开 Matter v3」**：执行同一个打开流程，返回值直接显示在命令面板结果里。
-- **状态栏项「Matter v3」**：点击打开或复用页面；带状态文字与色调。带 `contributes.statusBarItems` 的插件 worker 在启用期间保持常驻，因此 DSH Web 子进程与内存中的登录地址在插件启用期间一直可用。
+- **命令面板「打开 Matter v3（linmo 工作区）」**：执行同一个打开流程，返回值直接显示在命令面板结果里。
+- **状态栏项「Matter v3」**：位于状态栏左侧（`alignment: "left"`），点击打开或复用页面；状态文字与提示会说明标签页固定在 linmo 工作区。带 `contributes.statusBarItems` 的插件 worker 在启用期间保持常驻，因此 DSH Web 子进程与内存中的登录地址在插件启用期间一直可用。
 - **启动并复用 DSH Web**：第一次点击时执行与 `plugins/oc-dsh-web` 相同的白名单 profile 同步，然后以 `ELECTRON_RUN_AS_NODE=1` 启动 DSH Web（`bin.js web --no-open --port 0`，随机端口）。之后复用同一进程；DSH Web 异常退出后再次点击会重新启动，并复用/导航已有的 Matter v3 标签页，不会每次重复启动。
-- **在 Orca 内置浏览器中打开**：worker 通过 Orca CLI（`orca tab list` / `tab create --split right --focus --worktree <当前工作区>` / `goto` / `tab switch --focus`）把带一次性登录令牌的 URL 交给 Orca 的内置浏览器。打开后 DSH Web 用该令牌换取会话 Cookie，标签页标题由 Matter 应用固定为「Matter v3」。
-- **明确的错误态**：找不到 Orca CLI、当前没有聚焦工作区、无法列出或创建标签页、DSH Web 启动失败/超时等都会以已脱敏的中文消息显示在面板、命令结果、日志与状态栏提示中。
+- **在 Orca 内置浏览器中打开（固定位置 + 跨工作区复用）**：新标签页固定开在 linmo 的 Home Chat 工作区（可配置，见下文「固定打开位置」）；worker 通过 Orca CLI（`orca browser tab list --worktree all` / `tab create --split right --focus --worktree <固定选择器>` / `goto` / `tab switch --focus [--worktree <固定选择器>]`）把带一次性登录令牌的 URL 交给 Orca 的内置浏览器。已有 Matter v3 标签页时优先复用并聚焦它（先在固定工作区校验，若标签页在别的 worktree 则用全局 page id 聚焦原标签页，不重复新建）。打开后 DSH Web 用该令牌换取会话 Cookie，标签页标题由 Matter 应用固定为「Matter v3」。
+- **明确的错误态**：找不到 Orca CLI、无法定位固定工作区且当前没有聚焦工作区、无法列出或创建标签页、DSH Web 启动失败/超时等都会以已脱敏的中文消息显示在面板、命令结果、日志与状态栏提示中。
+
+## 固定打开位置
+
+「打开 Matter v3」不再依赖当前聚焦工作区，按以下顺序解析新标签页的目标工作区：
+
+1. **显式配置**：设置环境变量 `MATTER_PANEL_WORKTREE` 为 Orca 工作区选择器（如 `folder:<id>`、`id:<repo-id>::<path>`、`path:/abs/path`，也接受绝对路径）。这是修改固定位置最直接的方式。
+2. **自动发现**：默认用 `orca bot chats --bot linmo --json` 找到 Home Chat（`home: true`，优先 `homeOf: "owner"` 且未关闭），再用 `orca agent list --json` 按 Home Chat 的 `orcaSessionId` 找到其 `worktreeId`，并转换为 `folder:<id>` / `id:<repo>::<path>` 选择器。可用 `MATTER_PANEL_BOT` 换成别的 bot 名。
+3. **回退**：若上述两步都失败（找不到 CLI、找不到 Home Chat 或没有关联工作区），回退到当前聚焦工作区，并在面板/命令结果/状态说明中给出中文提示，说明可用 `MATTER_PANEL_WORKTREE` 配置固定位置。
+
+复用已有 Matter v3 标签页时先以 `orca browser tab list --worktree all --json` 按端口、标题与本机回环地址匹配（同之前逻辑）。聚焦时先带固定 `--worktree` 执行 `orca browser tab switch --page <id> --focus --worktree <固定选择器>`；Orca CLI 对 `--worktree` 只做归属校验，如果旧标签页在别的 worktree 会返回 `browser_tab_not_found`，此时自动改用不带 `--worktree` 的 `orca browser tab switch --page <id> --focus` 聚焦原标签页（页面 id 全局唯一），不删除也不复制标签页。若要把它挪到固定位置，关闭原标签页后再点一次打开即可在新位置创建。
 
 ## 触发方式
 
 1. 右侧栏活动栏点击 **Matter v3** 图标，打开启动器面板，点击 **打开 Matter v3**。
-2. 命令面板执行 **打开 Matter v3**。
-3. 点击底部状态栏的 **Matter v3** 项。
+2. 命令面板执行 **打开 Matter v3（linmo 工作区）**。
+3. 点击底部状态栏左侧的 **Matter v3** 项。
+4. 按快捷键 `Mod+Alt+M`（macOS 为 Option+Command+M，由 `contributes.keybindings` 绑定到 `matter.open`）。
 
 首次点击会同步 profile 并启动 DSH Web，可能需要几秒钟；同一插件运行期间再次触发会复用已运行的 DSH Web 进程与已打开的 Matter v3 标签页（用户关闭标签页后用已登录的根地址新开一个标签页，不重启 DSH Web）。操作与故障恢复步骤见[在 Orca 中接入 Matter v3](../../docs/cookbook/orca-matter-v3.md)，集成边界与理由见 [Orca 客户端接入 Agent Note](../../.agents/notes/implemented/architecture/2026-12-23-orca-client-integration.md)。
 
@@ -41,19 +52,21 @@ Orca 的 **Matter v3** 插件（`pluginKey: local.matter-v3`，`trusted-worker`�
 | `/bin/launchctl getenv MATTER_TOKEN` | 自动探测 | worker 环境的 `MATTER_TOKEN` 缺失时通过 launchd 环境读取（2 秒超时，失败忽略） |
 | `MATTER_PANEL_TOKEN_FILE` | 未设置 | 可选后备：仅当上述两者都缺失时读取这个 0600 文件的 token |
 | `MATTER_PANEL_STATE_DIR` | `<ORCA_USER_DATA_PATH>/matter-v3-panel`（未设置时为 `$HOME/.orca/matter-v3-panel`） | 存放 `dsh-web.json` 的目录（0600 文件） |
+| `MATTER_PANEL_WORKTREE` | 未设置（自动发现） | 固定打开工作区的 Orca 选择器，如 `folder:<id>`、`id:<repo-id>::<path>` 或绝对路径；设置后不再自动发现 `MATTER_PANEL_BOT` 的 Home Chat |
+| `MATTER_PANEL_BOT` | `linmo` | 自动发现 Home Chat 工作区所用的 bot 名 |
 | `ORCA_CLI_COMMAND` | 未设置 | Orca CLI 完整路径；优先使用 |
 | `ORCA_CLI_BIN_DIR` | 未设置 | 若设置则取 `<目录>/orca` |
 | `ORCA_USER_DATA_PATH` | 由 Orca 提供 | 用于确定默认状态文件目录 |
 
-Orca CLI 解析顺序：`ORCA_CLI_COMMAND` → `ORCA_CLI_BIN_DIR/orca` → `PATH` 中的 `orca` → `/Applications/Orca.app/Contents/Resources/bin/orca` → `$HOME/AItools/apps/Orca.app/Contents/Resources/bin/orca`。工作区通过 `workspace.readContext` 与 `workspace.list` 解析为 `id:<repo>::<path>` / `folder:<id>` / `path:<path>` 选择器传给 `tab create --worktree`。面板与状态栏不显示任何 URL 或令牌；`Matter v3` 只是标签标题。
+Orca CLI 解析顺序：`ORCA_CLI_COMMAND` → `ORCA_CLI_BIN_DIR/orca` → `PATH` 中的 `orca` → `/Applications/Orca.app/Contents/Resources/bin/orca` → `$HOME/AItools/apps/Orca.app/Contents/Resources/bin/orca`。固定目标通过 `MATTER_PANEL_WORKTREE` 或 `orca bot chats --bot <bot> --json` + `orca agent list --json` 解析为 `folder:<id>` / `id:<repo>::<path>` 选择器；只有回退时才用 `workspace.readContext` 与 `workspace.list` 读取当前聚焦工作区。面板与状态栏不显示任何 URL 或令牌；`Matter v3` 只是标签标题。
 
 ## 权限与批准（需要主人操作）
 
 清单 `orca-plugin.json` 声明的访问：
 
 - **execution `trusted-worker`**：插件 worker 在独立 Node 进程中以用户账号运行，因此需要审批；它需要启动 DSH Web 子进程、同步本机 DSH profile、运行 Orca CLI 并读写插件状态文件。
-- **capability `workspace:read`**：读取当前聚焦的工作区与工作区列表（名称、分支、路径等），仅用于把内置浏览器标签页打开到当前工作区；这是新插件新增的权限项。
-- **contributions**：面板 `Matter v3`、命令 `打开 Matter v3`、状态栏项 `Matter v3`。
+- **capability `workspace:read`**：读取当前聚焦的工作区与工作区列表（名称、分支、路径等），仅在无法定位固定工作区时用于回退到当前工作区（以及解析工作区名称/路径）；这是新插件新增的权限项。
+- **contributions**：面板 `Matter v3`、命令 `打开 Matter v3（linmo 工作区）`、状态栏项 `Matter v3`。
 - 旧插件 `local.matter-panel` 已卸载；本插件使用新的 `pluginKey: local.matter-v3`，旧批准不能作为新权限的通行证。
 
 批准必须由主人确认权限项与指纹后执行，自动化流程不得自行批准：
@@ -91,7 +104,7 @@ orca plugin check . --json
 - `src/protocol.ts` 拥有面板 ↔ worker 的请求契约（`matter.status` / `matter.open` 与返回状态）。
 - `src/panel.tsx` 是启动器 / 状态页 UI；`src/worker.ts` 是配置解析、profile 同步、DSH Web 子进程、Orca CLI 调用与状态栏/命令接线，`src/panel.check.ts` 提供 `orca plugin check` 场景。
 - `orca-plugin.json` 声明面板、命令、状态栏项与权限能力；新增能力或执行权限会改变指纹并要求主人重新批准。
-- `WEB_BUNDLE_ALLOWLIST` 控制可进入 Web profile 的桌面 bundle；`MATTER_WEB_BUNDLES` / `MATTER_WEB_PACKAGES` 让 `@matter/ui-matter` 与 `@matter/client-data`、`@matter/ui-appearance`、各 `@matter/*-controller` 在桌面 profile 已安装时自动进入 Web 的 bundles 与 `link:` 依赖；DSH 升级后新增 bundle 需要在此补入。新增类型由 `orca plugin types .` 生成到被忽略的 `.orca/`，不要提交。
+- `WEB_BUNDLE_ALLOWLIST` 控制可进入 Web profile 的桌面 bundle（含 Matter Bots 的 `@matter/dsh-bots`，桌面 profile 以 `link:` 依赖接入并在 `dsh.profile.bundles` 末尾声明）；`MATTER_WEB_BUNDLES` / `MATTER_WEB_PACKAGES` 让 `@matter/ui-matter` 与 `@matter/client-data`、`@matter/ui-appearance`、各 `@matter/*-controller` 在桌面 profile 已安装时自动进入 Web 的 bundles 与 `link:` 依赖；DSH 升级后新增 bundle 需要在此补入。新增类型由 `orca plugin types .` 生成到被忽略的 `.orca/`，不要提交。
 - 插件边界是启动器：需要 Matter 数据的扩展应另做 `worker-panel` 并持最小权限 PAT 经 Matter HTTP 代理，不把 PAT 放进沙箱面板、插件清单或本插件；命令模板见[在 Orca 中接入 Matter v3](../../docs/cookbook/orca-matter-v3.md)。
 
 ## Known Limitations
@@ -102,6 +115,8 @@ orca plugin check . --json
 - **独立 DSH Web 实例，不与 OpenCode Desktop 的 `oc-dsh-web` 共享进程**：外部已运行的 DSH Web 使用它自己的随机端口与一次性登录令牌，Orca 侧无法取得该令牌；本插件启动自己管理的 DSH Web，并把 Orca 中已有的「Matter v3」标签页导航到自己的实例，而不是再开第二个标签页。它不读取、不附着、也不结束外部 DSH Web 实例（包括外部固定端口 63564 实例）；若今后需要跨应用共用一个 DSH Web，需要另行提供共享登录机制。
 - worker 被 Orca 正常停止/卸载时会在 `deactivate` 里结束 DSH Web 进程并清理状态文件；若 Orca 被强制结束，残留进程由下一次启动的状态文件清理逻辑识别（通过 `ps` 校验命令行）后替换。
 - 标签页复用按内存中的 pageId、已知端口，以及「Matter v3」标题和本机回环地址匹配；若用户在浏览器里把标签页标题改掉并关闭了页面，可能新建一个标签页（仍复用同一 DSH Web 进程）。
+- 旧标签页在别的 worktree 时，Orca CLI 没有把浏览器标签页移到另一个 worktree 的命令，因此会聚焦原标签页而不是复制或删除；要固定到 linmo 工作区，关闭旧标签页后再点一次打开。
+- 自动发现依赖 `orca bot chats --bot <bot> --json` 的 Home Chat 标记和 `orca agent list --json` 中该聊天的 `worktreeId`；Home Chat 尚未进入 agent 列表或列表不可读时会回退到当前聚焦工作区并给出中文提示，可设置 `MATTER_PANEL_WORKTREE` 直接固定。
 - 首次启动前的 profile 同步是白名单快照覆盖；Web profile 的手工修改会在下次启动时被覆盖（保留 `.bak-matter-v3` 备份）。DSH 升级后新增的 bundle 需要补入 `WEB_BUNDLE_ALLOWLIST`。
 - 不提供 SSE 健康轮询或后台自动重开；DSH Web 退出后状态显示「启动失败」，再次触发即可重启。
 - Matter token 依赖本机 `MATTER_TOKEN` 环境变量、`/bin/launchctl getenv MATTER_TOKEN` 或 `MATTER_PANEL_TOKEN_FILE`（0600）三者之一；若 Orca worker 环境与 launchd 都不可用且未配置后备文件，面板会给出缺少 `MATTER_TOKEN` 的提示，需要主人通过环境变量或 0600 后备文件提供 token。

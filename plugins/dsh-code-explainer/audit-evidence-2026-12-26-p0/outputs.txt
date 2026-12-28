@@ -1,0 +1,79 @@
+@matter/dsh-code-explainer P0 — DSH 0.4.0-alpha.1 隔离实测记录（2026-12-26）
+
+环境与安全
+- 安装版 DSH 0.4.0-alpha.1：/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh（版本输出 0.4.0-alpha.1）。
+- 隔离：临时 DSH_HOME（mktemp 体系下 /private/var/.../T/opencode/ce-dsh-home，验收结束后删除）、临时 Chrome user-data-dir（--headless=new + CDP :9333）与临时 profile；未读写真实 ~/.dsh profile，未改真实 ~/.dsh/storages 或 ~/.dsh/cache。
+- 临时 profile bundles：@deepseek-ai/dsh-base、@deepseek-ai/dsh-web-app、@matter/dsh-code-explainer（profile node_modules/@matter/dsh-code-explainer 链接到本 worktree 插件目录）；profile cordis.patch.yml 将插件行固定为 `config: { modelMode: 'off' }`，启动命令同时 `env -u MATTER_GATEWAY_KEY`，使验收全程只走「未接模型」规则降级。
+- 为了验证右侧栏页面与 DSH 编辑器文件预览，在临时 DSH_HOME 的 storages/workspace.json 里预置了一个临时工作区（环境资源目录指向当前 worktree 根），不触碰任何真实工作区/会话；页面中的会话是临时 DSH_HOME 内新建的测试会话。
+- 验证页面加载：Chrome headless 159（--headless=new --remote-debugging-port=9333 --window-size=1440,1000），以安装版启动日志中的 token URL 打开；token 在所有记录中省略。
+- 未调用真实模型/付费服务（最终一轮）——重要说明见下方「首次运行事故与纠正」；最终证据中的讲解全部来自规则降级，卡片标「未接模型」且原因为「配置为 modelMode=off」。
+- 验收后已 kill 临时 dsh/Chrome 并删除临时 DSH_HOME、临时 profile、Chrome profile 与临时脚本/截图源目录；仓库内仅保留本证据副本。
+
+首次运行事故与纠正（如实披露）
+- 第一次隔离启动时插件行使用默认 `modelMode: auto`。在打开主面板查看 dsh-bots 的 remote.ts 与从「逛一遍」跳转 constants.ts 时，插件按设计尝试模型链：
+  a) DSH 默认模型 `deepseek-official/deepseek-flash` 对 shared/constants.ts 生成了一次真实模型讲解并成功写入缓存（缓存 modelIdentity=`dsh:deepseek-official/deepseek-flash`，dto.degradedReason=null）；
+  b) 本地网关 http://127.0.0.1:4320/v1 收到一次请求但返回空响应（`gateway-chat-empty-response`），remote.ts 的 DSH 模型请求因 `dsh-llm-finish:max-tokens` 未完成，两者均回退规则讲解。
+- 发现后立即停止服务、删除该轮缓存、在隔离 profile 中固定 `modelMode: off`（并 `env -u MATTER_GATEWAY_KEY`）、重启并以全新浏览器存储重跑全部证据采集。最终交付的截图/输出全部来自 `modelMode: off` 的规则讲解；上述一次真实模型调用已如实记录，建议评审知悉成本影响（仅一次，临时 DSH_HOME 内，无凭据外传、无代码修改）。
+
+启动与页面加载
+- dsh web 日志（最终轮）：仅启动 URL 行与 `[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)`；插件无 warning/error。
+- 页面标题 DeepSeek Harness；左侧栏（真实 DSH 官方侧栏）入口出现「代码中文讲解助手」（aria-label 同名），另有官方插件/自动化任务/更多；`[data-slot-error]` 数量 0；控制台无 plugin error；无 console error（仅宿主自身布局 warning「Measure loop restarted more than 5 times」出现于右侧栏调整/重排，见 run-rightbar.txt）。
+- 临时工作区「code-explainer 验收」加载成功，hero/新会话页正常；随后在临时工作区内创建/使用测试会话以打开右侧栏。
+
+主面板实测（source: main-panel-output.txt）
+- 点击左侧栏「代码中文讲解助手」打开 `main` 面板；面板首屏标题「代码中文讲解助手」，4 个 tab「结构地图 / 逛一遍 / 文件讲解 / 术语表」；Host 状态「讲解服务已连接 · 模型：关闭模型：使用规则讲解」；`data-ce-runtime-phase=ready`。
+- 在根目录输入框填 `/Users/dylan/orca/workspaces/matter-v3/code-explainer/plugins/dsh-bots` 并点「加载这个目录」：
+  - 结构地图就绪：stats「已扫描 135 个文件、14 个文件夹；发现 60 个核心/入口文件」；
+  - 根节点角色「项目根目录「dsh-bots」：这个项目里的全部代码、配置和文档都装在这个文件夹里（共扫描到 135 个文件、14 个文件夹）」；
+  - 目录角色示例「audit-evidence-2026-12-26-s5b：…」；文件行含入口/主干/边角徽标（页面查出 3 个「入口」徽标）；
+  - 树内找到 `remote.ts`（路径匹配 .../plugins/dsh-bots/src/host/remote.ts），点击后进入「文件讲解」tab：
+    - 文件卡片名 remote.ts；角色「核心代码文件：定义了 34 个函数/类，是功能实现的主体」；一句话「这是「host」的一份核心代码文件（remote.ts）：里面写了 34 个可重复使用的函数/类，是功能实现的主体。」；
+    - 模型徽标「未接模型」，降级原因「未接模型：配置为 modelMode=off，使用基于结构规则的讲解。」；
+    - 解析出 65 个段落、29 条术语首次出现、491 行只读源码；
+    - 「打个比方」页：「可以把它想成一份岗位说明书：开头先把要用的工具放进工具箱（导入依赖），接着把一项项具体工作写成能反复照做的步骤（函数/类）。」；
+    - 「详细」页只在该 tab 激活后才渲染（`data-ce-detail-expanded`），展示文件行数、语言、分类依据、导入/导出/主要部分（如 invalidField 第 127–130 行、BotAdminService 等）；
+    - 点击段落「BotAdminServiceDeps」（第 97–125 行）弹出中文卡片：负责什么/何时被用到/和谁配合/依据「依据：第 97–125 行（点击跳到代码）」，规则生成徽标；点击依据后内置只读源码 29 行（97–125）高亮（`data-ce-highlight=true`）。
+  - 「逛一遍」tab：自动生成 10 步路线，第 1 步为入口文件 index.ts（第 396–401 行应用函数 apply），随后 9 步顺着导入列出 constants.ts / activity.ts / config.ts / automations.ts / credentials.ts / domain.ts / group-tools.ts / groups.ts / matter-channel-adapter.ts，每步带「依据：第 a–b 行 · 文件名」与「跳到这一步的代码」；点击第 2 步跳到 constants.ts 并高亮第 1 行（`data-ce-highlight=true`）。
+  - 「术语表」tab：70 条术语搜索表格（function/函数等）；DOM 行数 70。
+  - 全程 `[data-slot-error]=0`、控制台错误 0。
+
+右侧栏页面 + DSH 编辑器文件预览实测（source: rightbar-output.txt）
+- 打开右侧边栏（`aria-label=打开右侧边栏` 或 `data-dockkit-add-tab`），右栏 guide 显示「工作区文件 / 新建终端 / 代码中文讲解助手（把代码讲成人话：只读讲解，不改代码）/ 更多工具」；点击「代码中文讲解助手」卡片打开右侧栏页面：`data-ce-panel-variant=sidebar`、`phase=ready`、位于 `[data-slot="rightbar.session"]` 内，根输入框预填会话工作目录。
+- 将根目录改为 `.../plugins/dsh-bots` 并加载：结构地图 135 文件/14 文件夹/60 核心入口文件，树中找到 remote.ts。
+- 点击结构树里 `remote.ts` → 调用 `sidebarRight.openResource(dsh-resource://file/session/<sid>/.../remote.ts, { params: { line } })` → 右侧栏打开真实 DSH 文档预览 tab，由本插件的 `documentPreviews` 扩展渲染：
+  - `[data-ce-document]` 存在，路径 .../plugins/dsh-bots/src/host/remote.ts；文件中文卡片：一句话/打个比方/详细三档 tab（默认一句话 selected=true），模型徽标「未接模型」，降级原因「配置为 modelMode=off」；
+  - 官方只读代码查看器真实渲染：`[data-code-viewer]` 存在（不是 mock HTML）；同屏右侧有 65 个段落清单和 29 条术语首次出现；
+  - 点击段落「BotAdminServiceDeps」弹出卡片（负责什么/何时被用到/和谁配合/依据），点击依据触发官方 CodeMirror 行高亮（`.cm-line` 上 `data-code-viewer-mark` 命中 1 处）；
+  - 在官方 CodeMirror 某一行（`export class BotAdminService extends TypertRemoteService {`）用浏览器 Selection 选中并触发 source viewer mouseup：选区文字进入 `explainSelection`，弹出选中讲解卡片，角色「类「BotAdminService」：一张图纸…解析到 32 个方法：constructor、getBotsSnapshot、getBot、getBoard 等（依据：第 132–491 行）」，note 说明选区落在第 132–491 行范围内，依据「依据：第 132–491 行（点击跳到代码）」；验证了选段讲解主链路；
+  - 文档预览工具栏存在本插件按钮「结构地图与讲解」（`data-ce-document-action`）；点击后打开/聚焦右侧栏页面并带当前文件路径，面板自动切到「文件讲解」tab，`data-ce-file-input` 值为 remote.ts 绝对路径，文件卡片渲染成功；
+  - 全程 `[data-slot-error]=0`；控制台仅一条宿主布局 warning（`Measure loop restarted more than 5 times`），无 error；无插件 crash。
+
+磁盘缓存实测
+- 临时 DSH_HOME/cache/dsh-code-explainer 下生成 2 个 JSON（0600）：
+  - `9baca03ec6bb…json`：modelIdentity=`rules:rule-explainer-v1`，path 以 `/plugins/dsh-bots/src/host/remote.ts` 结尾，dto.fromCache=false，degradedReason=`未接模型：配置为 modelMode=off，使用基于结构规则的讲解。`
+  - `073a08d7107c…json`：modelIdentity=`rules:rule-explainer-v1`，path 以 `/plugins/dsh-bots/src/shared/constants.ts` 结尾，同降级原因。
+- 第二次打开同一文件（右侧栏 document preview，主面板已请求过 remote.ts）命中缓存并在文件卡片显示「来自磁盘缓存」标记（DOM 中 `[data-ce-from-cache]` 由 FileCardView 渲染；截图 11-document-preview.png）。
+- 单测另外覆盖：同内容同模型第二次不调用 provider、内容变更后新 key、模型身份不同走不同 key（test/explainer.test.ts）。
+
+npm ci + npm run check（source: check-output.txt）
+- `npm ci --legacy-peer-deps`：added 72 packages，通过。
+- `npm run check`：build（Typert 5 产物 + host tsc + client esbuild 102 KiB）→ typecheck → typecheck:test → 单测 35 项全部通过（35 pass / 0 fail，约 0.68s），无 TypeScript 错误。
+
+截图清单（均为隔离 DSH 真实页面，1440x1000）
+- 02-panel-open.png：主面板首屏（标题、4 个 tab、已连接状态）。
+- 03-structure-map.png：真实 Matter `plugins/dsh-bots` 的结构地图（135 文件统计、入口/主干/边角徽标、中文角色）。
+- 04-file-explanation.png：real `src/host/remote.ts` 文件讲解（卡片 + 段落清单 + 术语 + 只读源码高亮）。
+- 06-detail.png：文件卡片「详细」档展开。
+- 07-block-card-highlight.png：段落卡片（负责什么/何时用到/和谁配合/依据）+ 依据行高亮。
+- 08-tour.png：逛一遍 10 步路线与依据。
+- 09-glossary.png：术语表 70 条。
+- 10-rightbar-panel.png：右侧栏 guide 打开本插件页面（`variant=sidebar`）。
+- 11-document-preview.png：DSH 编辑器文件预览由 documentPreviews 扩展渲染：中文卡片 + 官方只读 CodeMirror + 段落/术语 + 工具栏「结构地图与讲解」按钮。
+- 13-document-block-highlight.png：文档预览内段落卡片与 CodeMirror 行高亮。
+- 14-document-selection-card.png：在官方代码查看器选中一行后的选段讲解卡片。
+- 15-action-panel-file.png：文档预览工具栏按钮打开的面板（当前文件定位到 remote.ts）。
+
+未做到/差异（详见 README 与规格）
+- DSH 0.4.0-alpha.1 的「编辑器」是右侧栏只读文档预览，不是可编辑 IDE；没有公开的编辑器内联装饰 / hover provider / CodeMirror 扩展注入 / 选区回调 API。因此段落「悬停/点击」以右侧段落清单（悬停摘要浮卡 + 点击完整卡片）实现；「选段讲解」通过浏览器 window.getSelection() 取选中文字交 Host 定位实现；术语首次出现以可跳转行清单而非源码内联标注实现；行跳转复用官方 params.line/revealLine 高亮（独立面板另有内置只读源码行高亮）。
+- 本次隔离实测用临时工作区种子 + 右侧栏 guide 入口 + 结构树点击 openResource 打开真实 DSH 文档预览；未通过原生目录选择器走「选择工作区」流程（headless 下原生目录选择无法自动化），该交互本身未改动也不由本插件提供。
+- 隔离实测固定了 modelMode off 以避免成本；DSH LLM 与本地网关的真实调用链路由单测（fake DSH LLM / 本地 fake OpenAI HTTP gateway）验证，未在最终证据中调用真实模型/网关。

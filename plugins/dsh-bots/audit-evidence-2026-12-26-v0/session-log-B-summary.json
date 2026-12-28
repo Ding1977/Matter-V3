@@ -1,0 +1,238 @@
+{
+  "header": {
+    "type": "session",
+    "version": 4,
+    "id": "session-f181e76d-5bbb-4145-8161-dda1ba6c19e3",
+    "createdAt": 1798273820224,
+    "cwd": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/v0-probe-6PGFTp/wsB",
+    "isSeeded": false,
+    "delegationDepth": 0,
+    "agentPreset": "standard"
+  },
+  "counts": {
+    "permission/preset": 1,
+    "sandbox/mode": 1,
+    "approval/policy": 1,
+    "session/end-seed": 2,
+    "agent/inbox/spliced": 21,
+    "turn/start": 8,
+    "step/start": 10,
+    "system/message": 1,
+    "user/message": 17,
+    "request/header": 2,
+    "request/context": 1,
+    "assistant/message": 9,
+    "step/end": 10,
+    "turn/end": 8,
+    "developer/message": 1,
+    "assistant/attempt": 1
+  },
+  "agentMessages": [
+    {
+      "seq": 9,
+      "id": "fed066db-30ff-4801-b393-8c18f4f071da",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V4 idle followup probe"
+      ]
+    },
+    {
+      "seq": 23,
+      "id": "20302558-106d-418e-8778-c62f5648dc57",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V4 running base message"
+      ]
+    },
+    {
+      "seq": 29,
+      "id": "b2098f07-4550-4536-b76d-55e1d167019c",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V4 steer at next boundary"
+      ]
+    },
+    {
+      "seq": 37,
+      "id": "53cc0933-cdfe-463d-ac72-b86bf9c21a1b",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V4 running turn base"
+      ]
+    },
+    {
+      "seq": 45,
+      "id": "8253e81c-1d65-462c-9541-3e1f61385dcc",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V4 followup queued for next turn"
+      ]
+    },
+    {
+      "seq": 54,
+      "id": "a57c66e5-b16e-4fdd-98a9-98a8bcabf441",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V5 tool-path preflight message"
+      ]
+    },
+    {
+      "seq": 68,
+      "id": "3d4081e3-3ece-49f3-b70d-893166c48bc9",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V5 rapid send 1"
+      ]
+    },
+    {
+      "seq": 73,
+      "id": "f743b466-1227-4798-b86a-acca63703832",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V5 rapid send 2"
+      ]
+    },
+    {
+      "seq": 74,
+      "id": "e1df4821-b4da-4cd2-8914-7df4b4105ae9",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V5 rapid send 3"
+      ]
+    },
+    {
+      "seq": 82,
+      "id": "691a661c-f75e-4cfd-8380-0a107baa3db5",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V5 cancel during acceptance"
+      ]
+    },
+    {
+      "seq": 90,
+      "id": "47a46ec5-7c91-4893-94af-7920c7bb3b4e",
+      "source": {
+        "kind": "agent-message",
+        "form": "relay",
+        "senderSessionId": "session-a21b9c44-a11f-44c8-b26f-109774dfc616"
+      },
+      "texts": [
+        "Session session-a21b9c44-a11f-44c8-b26f-109774dfc616 sent a message: ",
+        "V0-V5 cancel running keeping inbox message"
+      ]
+    }
+  ],
+  "channelMessages": [],
+  "turns": [
+    {
+      "seq": 18,
+      "turn": 1,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 32,
+      "turn": 2,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 41,
+      "turn": 3,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 48,
+      "turn": 4,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 61,
+      "turn": 5,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 77,
+      "turn": 6,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 85,
+      "turn": 7,
+      "reason": {
+        "kind": "completed"
+      }
+    },
+    {
+      "seq": 93,
+      "turn": 8,
+      "reason": {
+        "kind": "aborted",
+        "reason": {
+          "kind": "user"
+        }
+      }
+    }
+  ],
+  "totalEvents": 94
+}

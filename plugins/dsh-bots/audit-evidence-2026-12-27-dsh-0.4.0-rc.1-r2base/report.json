@@ -1,0 +1,149 @@
+{
+  "phase": "rc1-r2base",
+  "startedAt": "2026-12-27T06:07:13.949Z",
+  "checks": {
+    "cliIsRc1": true,
+    "dumpConfigClean": true,
+    "probeOk": true,
+    "createBotRealWrite": true,
+    "searchStreamSurface": true,
+    "remotesRespond": true,
+    "uiCheckPassed": true,
+    "noServerWarnings": true
+  },
+  "steps": {
+    "version": "0.4.0-rc.1",
+    "dumpConfig": {
+      "bytes": 56299,
+      "stderr": "",
+      "compatibilityWarning": false,
+      "hasPresetMatterBot": true,
+      "hasPresetMatterWorker": true,
+      "hasPresetToolsRow": true,
+      "hasUiSidebarRow": true,
+      "uiSidebarDisabledExpr": "!!js process.env.DSH_BOTS_SIDEBAR_SHELL === 'dsh-bots'",
+      "uiSidebarDisabledByDefault": true,
+      "hasBotsBundle": true
+    },
+    "probe": {
+      "startedAt": "2026-12-27T06:07:15.450Z",
+      "checks": {
+        "createBotWroteDurable": true,
+        "getBotMatchesCreate": true,
+        "searchStreamPresent": true,
+        "legacySearchRemoved": true,
+        "searchStreamDoneFrame": true,
+        "remotesRespond": true
+      },
+      "createdBot": {
+        "id": "bot_0a908210-5f52-4136-8f76-e528c338df3c",
+        "name": "RC1 Probe Bot",
+        "folder": "rc1-probe-bot",
+        "homeDir": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/rc1-r2base-8TR7bZ/home/.dsh/bots/rc1-probe-bot",
+        "agentPreset": "matter-bot",
+        "homeSessionId": "session-efbcb7ef-7703-4c44-9c75-7e6cdf08c033",
+        "homeSessionState": "ready"
+      },
+      "snapshotAfterCreate": {
+        "revision": 2,
+        "botIds": [
+          "bot_0a908210-5f52-4136-8f76-e528c338df3c"
+        ],
+        "names": [
+          "RC1 Probe Bot"
+        ]
+      },
+      "detail": {
+        "id": "bot_0a908210-5f52-4136-8f76-e528c338df3c",
+        "name": "RC1 Probe Bot",
+        "folder": "rc1-probe-bot",
+        "rev": 2,
+        "homeSessionAvailable": true
+      },
+      "getBotMatchesCreate": true,
+      "searchSurface": {
+        "hasSearchStream": true,
+        "hasClientSessionsSearchStream": false,
+        "hasLegacySearch": false,
+        "hasSessionControllerSearch": false
+      },
+      "searchStream": {
+        "frameTypes": [
+          "done"
+        ],
+        "done": {
+          "type": "done",
+          "hasMore": false,
+          "available": true,
+          "complete": true
+        },
+        "matchCount": 0,
+        "error": null
+      },
+      "searchStreamFrameShape": true,
+      "remotes": {
+        "getBoardOk": true,
+        "listAutomationsOk": true,
+        "listWorkerRunsOk": true
+      },
+      "ok": true,
+      "finishedAt": "2026-12-27T06:07:15.593Z"
+    },
+    "customShellUrl": "http://127.0.0.1:51373/?token=<redacted>",
+    "ui": {
+      "url": "http://127.0.0.1:51371/?token=<redacted>",
+      "startedAt": "2026-12-27T06:07:16.976Z",
+      "screenshots": [
+        "01-rc1-official-shell-bots-empty.png",
+        "02-rc1-bots-panel.png",
+        "03-rc1-create-bot-dialog.png",
+        "04-rc1-after-create.png",
+        "05-rc1-bot-detail.png",
+        "06-rc1-home-opened.png",
+        "07-rc1-official-rail-collapsed.png",
+        "08-rc1-custom-shell-wide.png",
+        "09-rc1-custom-shell-collapsed.png"
+      ],
+      "initial": {
+        "customShellPresent": false,
+        "sidebarCollapsed": false,
+        "slotErrors": 0,
+        "bodyTextSample": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\nBots\n群聊\n更多\n工作区\n暂无会话\n更多\n探索未至之境\n预览版\n选择工作区\n标准模式\n选择一个工作区开始"
+      },
+      "botsPanelOpened": true,
+      "botsPanelVisible": true,
+      "createDialogVisible": true,
+      "createdBotVisible": true,
+      "detailVisible": true,
+      "homeSessionOpened": true,
+      "officialTogglePresent": true,
+      "officialRailCollapsed": true,
+      "officialSlotErrors": [],
+      "custom": {
+        "customShellPresent": true,
+        "wide": "true",
+        "hasWorkspaceSlot": true,
+        "slotErrors": 0,
+        "bodyTextSample": "Bots\n暂无 Bot\n点击 Bots 右侧的加号创建一个 Bot。\n群聊\n暂无群聊\n点击加号创建第一个群聊房间。\n项目\ndefault-workspace\n现在\n1 个对话\n对话\n新对话\n现在\ndefault-workspace\n已完成 0\n完整工作区浏览器\n更多\n探索未至之境\n预览版\n默认工作区\n标准模式\n描述你想要构建的内容, / 调用指令, @ 文件或对话\n工作区内修改\n请选择模型"
+      },
+      "customCollapsed": {
+        "wide": "false",
+        "railWorkspace": 1,
+        "header": 1,
+        "slotErrors": 0,
+        "crashText": false
+      },
+      "customShellCollapsedOwner": true,
+      "slotErrors": 0,
+      "hasCustomShell": false,
+      "consoleMessages": [],
+      "pageErrors": [],
+      "ok": true,
+      "finishedAt": "2026-12-27T06:07:38.061Z"
+    },
+    "customServerWarnings": [],
+    "serverWarnings": []
+  },
+  "ok": true,
+  "finishedAt": "2026-12-27T06:08:03.224Z"
+}

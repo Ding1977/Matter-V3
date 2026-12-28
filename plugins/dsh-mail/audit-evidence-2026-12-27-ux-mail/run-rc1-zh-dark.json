@@ -1,0 +1,1210 @@
+{
+ "mode": "rc1",
+ "tag": "rc1-zh-dark",
+ "locale": "zh-CN",
+ "theme": "dark",
+ "root": "/private/tmp/mailux-dark",
+ "startedAt": "2026-12-27T21:17:43.357Z",
+ "steps": [
+  {
+   "step": "mock",
+   "detail": {
+    "imapPort": 59277,
+    "smtpPort": 59278,
+    "uidValidity": "42"
+   }
+  },
+  {
+   "step": "dsh-version",
+   "detail": {
+    "bin": "/tmp/dsh-bots-rc1-cli/node_modules/.bin/dsh",
+    "version": "0.4.0-rc.1",
+    "mode": "rc1"
+   }
+  },
+  {
+   "step": "web-started",
+   "detail": {
+    "base": "http://127.0.0.1:59279",
+    "pid": 73205
+   }
+  },
+  {
+   "step": "landing",
+   "detail": {
+    "title": "DeepSeek Harness",
+    "firstLines": [
+     "新会话",
+     "⌥",
+     "⌘",
+     "N",
+     "插件",
+     "自动化任务",
+     "邮件",
+     "更多",
+     "工作区",
+     "暂无会话",
+     "更多",
+     "探索未至之境"
+    ]
+   }
+  },
+  {
+   "step": "mail-empty",
+   "detail": {
+    "text": [
+     "新会话",
+     "⌥",
+     "⌘",
+     "N",
+     "插件",
+     "自动化任务",
+     "邮件",
+     "更多",
+     "工作区",
+     "暂无会话",
+     "更多",
+     "邮件",
+     "写邮件",
+     "还没有邮箱账户，到「插件管理 → 邮件」设置区添加。"
+    ]
+   }
+  },
+  {
+   "step": "settings-initial",
+   "detail": {
+    "snippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n邮件\n更多\n工作区\n暂无会话\n更多\n邮件\n写邮件\n还没有邮箱账户，到「插件管理 → 邮件」设置区添加。\n邮件设置\n\n账户和授权由你管理。助手只能按已授予的权限访问缓存与草稿。\n\n刷新\n添加邮箱账户\n\n还没有邮箱账户。添加账户后，你可以创建草稿并审核寄出。\n\n本地缓存设置\n远程图片显示\n始终阻止\n允许通过本机代理显示\n可在插件管理 → 邮件设置区或邮件页设置弹窗调整；邮件正文内不提供解除阻止的按钮。始终阻止：不显示也不请求；允许显示：仅通过本机内存代理读取，图片只留在内存、不写本地缓存。\nAI 辅助\n启用邮件 AI 辅助\n仅在点击 AI 按钮时调用 DSH 默认模型；关闭后邮件页 AI 请求会被拒绝。不会自动分析、不保存 AI 结果，也不会把附件字节发给模型。\n保留邮件缓存的天数\n0 表示不保留历史缓存；不会删除账户或已保存草稿。清理在插件激活、同步邮件与保存设置时执行。\n单封附件上限（KB）\n仅调整宿主本地缓存和附件上限。单次请求还受宿主配置 maxRequestBytes 限制。\n\n宿主当前最多保留正文 2000000 字符。\n\n当前请求大小上限：50331648 字节（在插件配置 maxRequestBytes 调整）。\n\n保存本地设置\n重新读取设置\n操作记录\n展开\n\n记录宿主本地执行过的账户、草稿与发送操作。默认收起，点击「展开」查看最近记录；这里不会触发任何邮件操作。"
+   }
+  },
+  {
+   "step": "add-form-defaults",
+   "detail": {
+    "inputs": [
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "you@163.com",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "随便填，比如你的名字",
+      "id": ""
+     },
+     {
+      "type": "password",
+      "value": "",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "993",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "465",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "留空即用邮箱地址",
+      "id": ""
+     },
+     {
+      "type": "text",
+      "value": "",
+      "placeholder": "留空即用邮箱地址",
+      "id": ""
+     },
+     {
+      "type": "password",
+      "value": "",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "password",
+      "value": "",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "checkbox",
+      "value": "on",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "checkbox",
+      "value": "on",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "number",
+      "value": "30",
+      "placeholder": "",
+      "id": ""
+     },
+     {
+      "type": "number",
+      "value": "32768",
+      "placeholder": "",
+      "id": ""
+     }
+    ],
+    "text": "邮件设置\n\n账户和授权由你管理。助手只能按已授予的权限访问缓存与草稿。\n\n刷新\n收起添加表单\n添加邮箱账户\n\n添加时不会连接服务器。真实连接只在点击「测试真实连接」后发生。密码只保存在本次表单的内存中，提交结束后立即清空。\n\n快速填入服务器：\n163 Mail\n126 Mail\nQQ Mail\nGmail\niCloud\n邮箱地址\n显示名称\n密码或授权码\n多数邮箱要的是客户端授权码，不是登录密码。\n\n先点上面的服务商，服务器会自动填好。\n\n高级设置（一般不用改）\n保存账户\n取消\n\n还没有邮箱账户。添加账户后，你可以创建草稿并审核寄出。\n\n本地缓存设置\n远程图片显示\n始终阻止\n允许通过本机代理显示\n可在插件管理 → 邮件设置区或邮件页设置弹窗调整；邮件正文内不提供解除阻止的按钮。始终阻止：不显示也不请求；允许显示：仅通过本机内存代理读取，图片只留在内存、不写本地缓存。\nAI 辅助\n启用邮件 AI 辅助\n仅在点击 AI 按钮时调用 DSH 默认模型；关闭后邮件页 AI 请求会被拒绝。不会自动分析、不保存 AI 结果，也不会把附件字节发给模型。\n保留邮件缓存的天数\n0 表示不保留历史缓存；不会删除账户或已保存草稿。清理在插件激活、同步邮件与保存设置时执行。\n单封附件上限（KB）\n仅调整宿主本地缓存和附件上限。单次请求还受宿主配置 maxRequestBytes 限制。\n\n宿主当前最多保留正文 2000000 字符。\n\n当前请求大小上限：50331648 字节（在插件配置 maxRequestBytes 调整）。\n\n保存本地设置\n重新读取设置\n操作记录\n展开\n\n记录宿主本地执行过的账户、草稿与发送操作。默认收起，点击「展开」查看最近记录；这里不会触发任何邮件操作。"
+   }
+  },
+  {
+   "step": "add-form-password-fields-before-advanced",
+   "detail": {
+    "count": 3
+   }
+  },
+  {
+   "step": "advanced-default-open",
+   "detail": {
+    "open": false
+   }
+  },
+  {
+   "step": "advanced-inputs",
+   "detail": [
+    {
+     "type": "text",
+     "value": "owner@example.test",
+     "placeholder": "you@163.com",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "Owner Tester",
+     "placeholder": "随便填，比如你的名字",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "password",
+     "value": "fake-mock-pass",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "993",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "465",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "",
+     "placeholder": "留空即用邮箱地址",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "text",
+     "value": "",
+     "placeholder": "留空即用邮箱地址",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "password",
+     "value": "fake-mock-pass",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "password",
+     "value": "fake-mock-pass",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "checkbox",
+     "value": "on",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "checkbox",
+     "value": "on",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "number",
+     "value": "30",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    },
+    {
+     "type": "number",
+     "value": "32768",
+     "placeholder": "",
+     "aria": null,
+     "id": ""
+    }
+   ]
+  },
+  {
+   "step": "dialog-labels",
+   "detail": [
+    {
+     "text": "邮箱地址",
+     "n": 1
+    },
+    {
+     "text": "显示名称",
+     "n": 1
+    },
+    {
+     "text": "密码或授权码",
+     "n": 1
+    },
+    {
+     "text": "IMAP 服务器",
+     "n": 1
+    },
+    {
+     "text": "IMAP 端口",
+     "n": 1
+    },
+    {
+     "text": "SMTP 服务器",
+     "n": 1
+    },
+    {
+     "text": "SMTP 端口",
+     "n": 1
+    },
+    {
+     "text": "IMAP 用户名",
+     "n": 1
+    },
+    {
+     "text": "SMTP 用户名",
+     "n": 1
+    },
+    {
+     "text": "IMAP 密码",
+     "n": 1
+    },
+    {
+     "text": "SMTP 密码",
+     "n": 1
+    },
+    {
+     "text": "IMAP 加密连接",
+     "n": 1
+    },
+    {
+     "text": "SMTP 加密连接",
+     "n": 1
+    },
+    {
+     "text": "远程图片显示",
+     "n": 0
+    },
+    {
+     "text": "启用邮件 AI 辅助",
+     "n": 0
+    },
+    {
+     "text": "保留邮件缓存的天数",
+     "n": 1
+    },
+    {
+     "text": "单封附件上限（KB）",
+     "n": 1
+    }
+   ]
+  },
+  {
+   "step": "test-confirm-dialog",
+   "detail": {
+    "dialogs": 2,
+    "snippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n邮件\n更多\n工作区\n暂无会话\n更多\n邮件\n写邮件\n邮箱\nowner@example.test\n收件箱\n1\n草稿\n已发送\n垃圾邮件\n已删除\n归档\nProjects\n收件箱\n2 封邮件\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\n未读\n阅读\nAI\n从列表选择一封邮件。\n邮件设置\n已添加 owner@example.test。登录凭据保存在宿主凭据提供方；添加不会连接"
+   }
+  },
+  {
+   "step": "grants-defaults",
+   "detail": [
+    {
+     "label": "读取缓存邮件与附件",
+     "checked": "false"
+    },
+    {
+     "label": "创建和编辑草稿",
+     "checked": "false"
+    },
+    {
+     "label": "整理：标记、移动",
+     "checked": "false"
+    },
+    {
+     "label": "移入垃圾箱",
+     "checked": "false"
+    }
+   ]
+  },
+  {
+   "step": "settings-controls",
+   "detail": {
+    "selects": [
+     {
+      "value": "block",
+      "options": [
+       "始终阻止",
+       "允许通过本机代理显示"
+      ]
+     }
+    ],
+    "switches": [
+     {
+      "label": "读取缓存邮件与附件",
+      "checked": "true"
+     },
+     {
+      "label": "创建和编辑草稿",
+      "checked": "false"
+     },
+     {
+      "label": "整理：标记、移动",
+      "checked": "true"
+     },
+     {
+      "label": "移入垃圾箱",
+      "checked": "false"
+     },
+     {
+      "label": "启用邮件 AI 辅助",
+      "checked": "true"
+     }
+    ],
+    "text": "邮件设置\n助手权限已保存。\n\n账户和授权由你管理。助手只能按已授予的权限访问缓存与草稿。\n\n刷新\n添加邮箱账户\nOwner Tester\n账户 b3376516\nOwner Tester <owner@example.test>\n从宿主重新读取\n接收\n127.0.0.1:59277 · 加密\n发送\n127.0.0.1:59278 · 加密\n助手权限\n\n关闭的权限会阻止助手执行对应操作；需要你在这里显式开放。\n\n读取缓存邮件与附件\n创建和编辑草稿\n整理：标记、移动\n移入垃圾箱\n保存权限\n修改设置\n测试真实连接\n清理本地缓存\n移除账户\n本地缓存设置\n远程图片显示\n始终阻止\n允许通过本机代理显示\n可在插件管理 → 邮件设置区或邮件页设置弹窗调整；邮件正文内不提供解除阻止的按钮。始终阻止：不显示也不请求；允许显示：仅通过本机内存代理读取，图片只留在内存、不写本地缓存。\nAI 辅助\n启用邮件 AI 辅助\n仅在点击 AI 按钮时调用 DSH 默认模型；关闭后邮件页 AI 请求会被拒绝。不会自动分析、不保存 AI 结果，也不会把附件字节发给模型。\n保留邮件缓存的天数\n0 表示不保留历史缓存；不会删除账户或已保存草稿。清理在插件激活、同步邮件与保存设置时执行。\n单封附件上限（KB）\n仅调整宿主本地缓存和附件上限。单次请求还受宿主配置 maxRequestBytes 限制。\n\n宿主当前最多保留正文 2000000 字符。\n\n当前请求大小上限：50331648 字节（在插件配置 maxRequestBytes 调整）。\n\n保存本地设置\n重新读取设置\n操作记录\n展开\n\n记录宿主本地执行过的账户、草稿与发送操作。默认收起，点击「展开」查看最近记录；这里不会触发任何邮件操作。"
+   }
+  },
+  {
+   "step": "after-settings-close",
+   "detail": {
+    "snippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n邮件\n更多\n工作区\n暂无会话\n更多\n邮件\n写邮件\n设置\n邮箱\nowner@example.test\n收件箱\n1\n草稿\n已发送\n垃圾邮件\n已删除\n归档\nProjects\n收件箱\n2 封邮件\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\n未读\n阅读\nAI\n从列表选择一封邮件。"
+   }
+  },
+  {
+   "step": "three-pane-geometry",
+   "detail": [
+    {
+     "pane": "folders",
+     "rect": {
+      "x": 280,
+      "w": 232,
+      "h": 844
+     }
+    },
+    {
+     "pane": "list",
+     "rect": {
+      "x": 512,
+      "w": 360,
+      "h": 844
+     }
+    },
+    {
+     "pane": "reading",
+     "rect": {
+      "x": 872,
+      "w": 568,
+      "h": 844
+     }
+    }
+   ]
+  },
+  {
+   "step": "list-rows",
+   "detail": [
+    {
+     "text": "Alice <alice@example.net>\n12-17\nWelcome to the mock mailbox",
+     "ariaCurrent": null,
+     "cls": "CachedMail_rowItem"
+    },
+    {
+     "text": "Bob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\n未读",
+     "ariaCurrent": null,
+     "cls": "CachedMail_rowItem CachedMail_unread"
+    }
+   ]
+  },
+  {
+   "step": "reading-pane",
+   "detail": {
+    "snippet": "阅读\nBob <bob@example.net>\nAI\nRe: Quarterly report and invoice\nB\nBob <bob@example.net>\n收件人：Owner Tester <owner@example.test>　抄送：\n2026-12-16 00:00:00\n已阻止 1 个远程图片，不会自动加载外部资源。\n设置\n\n\n\nHello Dylan,\n\nPlease review the quarterly report.\n\nThanks,\nBob\n\n附件（3）\nnotes.txttext/plain · 1 KB\n预览\n下载\npixel.pngimage/png · 1 KB\n图片\n下载\nreport.pdfapplication/pdf · 1 KB\n下载\n批注\n\n这里添加的是本地批注，不会写回邮件内容。\n\n这封邮件还没有批注。\n批注类型\n摘要\n待办\n问题\n笔记\n批注内容\n添加批注"
+   }
+  },
+  {
+   "step": "reading-html",
+   "detail": {
+    "hasInline": true,
+    "blockedRemote": 1,
+    "notice": "已阻止 1 个远程图片，不会自动加载外部资源。\n设置",
+    "attachments": [
+     "notes.txttext/plain · 1 KB\n预览\n下载",
+     "pixel.pngimage/png · 1 KB\n图片\n下载",
+     "report.pdfapplication/pdf · 1 KB\n下载"
+    ]
+   }
+  },
+  {
+   "step": "attachment-buttons",
+   "detail": [
+    "AI",
+    "设置",
+    "预览",
+    "下载",
+    "图片",
+    "下载",
+    "下载",
+    "添加批注"
+   ]
+  },
+  {
+   "step": "download",
+   "detail": {
+    "name": "notes.txt",
+    "bytes": 29
+   }
+  },
+  {
+   "step": "remote-notice-settings-button",
+   "detail": {
+    "count": 1
+   }
+  },
+  {
+   "step": "remote-policy-options",
+   "detail": [
+    {
+     "v": "block",
+     "t": "始终阻止"
+    },
+    {
+     "v": "allow",
+     "t": "允许通过本机代理显示"
+    }
+   ]
+  },
+  {
+   "step": "after-allow-reading",
+   "detail": {
+    "snippet": "阅读\nBob <bob@example.net>\nAI\nRe: Quarterly report and invoice\nB\nBob <bob@example.net>\n收件人：Owner Tester <owner@example.test>　抄送：\n2026-12-16 00:00:00\n还有 1 个远程图片未能加载。\n可在设置中改为始终阻止\n\n\n\nHello Dylan,\n\nPlease review the quarterly report.\n\nThanks,\nBob\n\n附件（3）\nnotes.txttext/plain · 1 KB\n预览\n下载\npixel.pngimage/png · 1 KB\n图片\n下载\nreport.pdfapplication/pdf · 1 KB\n下载\n图片预览：pixel.png\n关闭\n批注\n\n这里添加的是本地批注，不会写回邮件内容。\n\n笔记\n开放\n季度报告已核对（UI 测试批注）\n标记为已解决\n批注类型\n摘要\n待办\n问题\n笔记\n批注内容\n添加批注"
+   }
+  },
+  {
+   "step": "ai-panel",
+   "detail": {
+    "lines": [
+     "当前模型：deepseek-official · deepseek-flash"
+    ]
+   }
+  },
+  {
+   "step": "compose-initial",
+   "detail": {
+    "snippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n邮件\n更多\n工作区\n暂无会话\n更多\n邮件\n写邮件\n有 1 张远程图片未能加载。\n邮箱\nowner@example.test\n收件箱\n1\n草稿\n已发送\n垃圾邮件\n已删除\n归档\nProjects\n收件箱\n2 封邮件\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\n未读\n阅读\nBob <bob@example.net>\nAI\n回复\nRe: Quarterly report and invoice\nB\nBob <bob@example.net>\n收件人：Owner Tester <owner@example.test>　抄送：\n2026-12-16 00:00:00\n已阻止 1 个远程图片，不会自动加载外部资源。\n设置\n\n\n\nHello Dylan,\n\nPlease review the quarterly report.\n\nThanks,\nBob\n\n附件（3）\nnotes.txttext/plain · 1 KB\n预览\n下载\npixel.pngimage/png · 1 KB\n图片\n下载\nreport.pdfapplication/pdf · 1 KB\n下载\n图片预览：pixel.png\n关闭\n批注\n\n这里添加的是本地批注，不会写回邮件内容。\n\n笔记\n开放\n季度报告已核对（UI 测试批注）\n标记为已解决\n批注类型\n摘要\n待办\n问题\n笔记\n批注内容\n添加批注\n回复\n收件人\n抄送/密送\n主题\n\n行内格式：**粗体**、*斜体*、__下划线__、~~删除线~~、`代码`、[文字](https://链接)。换行会保留。\n\n加段落\n加标题\n加列表\n加引用\n加代码\n加图片\n提交审核\nAI 检查"
+   }
+  },
+  {
+   "step": "compose-prefill",
+   "detail": {
+    "toValue": "Bob <bob@example.net>",
+    "subjectValue": "回复：Re: Quarterly report and invoice"
+   }
+  },
+  {
+   "step": "compose-initial-editor",
+   "detail": {
+    "textareas": 0,
+    "blockRows": 0,
+    "addButtons": [
+     "加段落",
+     "加标题",
+     "加列表",
+     "加引用",
+     "加代码",
+     "加图片"
+    ],
+    "hint": "行内格式：**粗体**、*斜体*、__下划线__、~~删除线~~、`代码`、[文字](https://链接)。换行会保留。",
+    "bodyHasQuote": false
+   }
+  },
+  {
+   "step": "compose-block-types",
+   "detail": []
+  },
+  {
+   "step": "compose-status-saving",
+   "detail": {
+    "saveStatus": [
+     "已保存草稿"
+    ]
+   }
+  },
+  {
+   "step": "autosave-status",
+   "detail": {
+    "saveStatus": [
+     "提交审核\nAI 检查\n已保存草稿",
+     "已保存草稿"
+    ]
+   }
+  },
+  {
+   "step": "compose-after-autosave-rows",
+   "detail": {
+    "blockRowsAfter": [
+     {
+      "type": "paragraph",
+      "text": "On 2026-12-16, Bob <bob@example.net> wrote:\n> Hello Dylan,\n> \n> Please review th"
+     }
+    ],
+    "hasQuote": false
+   }
+  },
+  {
+   "step": "compose-ai-check",
+   "detail": {
+    "snippet": [
+     "AI",
+     "关闭",
+     "AI 检查",
+     "AI 检查"
+    ]
+   }
+  },
+  {
+   "step": "review-dialog",
+   "detail": {
+    "snippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n邮件\n更多\n工作区\n暂无会话\n更多\n邮件\n写邮件\n有 1 张远程图片未能加载。\n邮箱\nowner@example.test\n收件箱\n1\n草稿\n1\n已发送\n垃圾邮件\n已删除\n归档\nProjects\n收件箱\n2 封邮件\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\n未读\n阅读\nBob <bob@example.net>\nAI\nRe: Quarterly report and invoice\nB\nBob <bob@example.net>\n收件人：Owner Tester <owner@example.test>　抄送：\n2026-12-16 00:00:00\n已阻止 1 个远程图片，不会自动加载外部资源。\n设置\n\n\n\nHello Dylan,\n\nPlease review the quarterly report.\n\nThanks,\nBob\n\n附件（3）\nnotes.txttext/plain · 1 KB\n预览\n下载\npixel.pngimage/png · 1 KB\n图片\n下载\nreport.pdfapplication/pdf · 1 KB\n下载\n图片预览：pixel.png\n关闭\n批注\n\n这里添加的是本地批注，不会写回邮件内容。\n\n笔记\n开放\n季度报告已核对（UI 测试批注）\n标记为已解决\n批注类型\n摘要\n待办\n问题\n笔记\n批注内容\n添加批注\n发送审核\n\n审核只针对宿主返回的冻结快照。确认不等于发送；真实投递必须由你另行启动。\n\n刷新状态\n排队投递\n\n真实网络 · 可能连接真实 SMTP 服务器\n\n只把已明确确认的请求送入队列。这里不会自动运行；队列可能处理既有重试任务。\n\n本次最多处理几封\n立即投递排队邮件\n发送请求\n回复：Re: Quarterly report and invoice\nBob <bob@example.net>\n待审核\n你的请求 · v2 · 2026-12-27 21:18:38\n回复：Re: Quarterly report and invoice\n\n请求 9d60f0b2e09a49773a42f967b30085b4 · 修订 2 · 草稿 ffc1d2da8248f3c37f47f1c0a4c14ab4\n\n待审核\n\n宿主摘要标识：acb0eba5394c9d586975e426344a6c3120b9e78aa633b75162b79b2813201327 · 请求时间 2026-12-27 21:18:38\n\n请逐项核对以下冻结内容。助手不能确认发送；你确认后只会建立投递任务。\n发件人\nOwner Tester <owner@example.test>\n收件人\nBob <bob@example.net>\n抄送\n（无）\n密送\n（无）\n主题\n\n回复：Re: Quarterly report and invoice\n\n正文（HTML 预览）\n附件（0）\n\n没有附件。\n\n核对无误，确认入队（尚未发送）\n拒绝此请求\n查看当前草稿"
+   }
+  },
+  {
+   "step": "delivery-evidence",
+   "detail": {
+    "snippet": [
+     "自动化任务",
+     "本次投递尝试已结束。请逐封核对下面的投递证据；「结果不明」需由你人工确认，界面不会自动重试。",
+     "审核只针对宿主返回的冻结快照。确认不等于发送；真实投递必须由你另行启动。",
+     "排队投递",
+     "真实网络 · 可能连接真实 SMTP 服务器",
+     "只把已明确确认的请求送入队列。这里不会自动运行；队列可能处理既有重试任务。",
+     "立即投递排队邮件",
+     "本次返回的投递任务"
+    ],
+    "smtpMessages": 1
+   }
+  },
+  {
+   "step": "delivered-message",
+   "detail": {
+    "from": "owner@example.test",
+    "rcpt": [
+     "bob@example.net"
+    ],
+    "hasMultipartAlt": true,
+    "bytes": 2326
+   }
+  },
+  {
+   "step": "drafts-list",
+   "detail": {
+    "snippet": "草稿\n0 封草稿\n\n还没有草稿。在「写邮件」里新建一封。"
+   }
+  },
+  {
+   "step": "mock-after-ops",
+   "detail": {
+    "stores": [
+     {
+      "folder": "INBOX",
+      "op": "+FLAGS",
+      "flags": [
+       "\\Flagged"
+      ],
+      "uids": [
+       1
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "from": "INBOX",
+      "to": "Trash",
+      "moved": [
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "step": "remove-dialog",
+   "detail": {
+    "text": "移除账户\n\n移除账户 owner@example.test？其已保存的登录凭据也会由宿主删除。此操作不可撤回。\n\n取消\n移除账户"
+   }
+  },
+  {
+   "step": "account-card-actions",
+   "detail": [
+    "从宿主重新读取",
+    "修改设置",
+    "测试真实连接",
+    "清理本地缓存",
+    "移除账户"
+   ]
+  },
+  {
+   "step": "narrow-390",
+   "detail": {
+    "scrollW": 390,
+    "innerW": 390,
+    "visiblePanes": [
+     {
+      "pane": "folders",
+      "display": "none",
+      "w": 0
+     },
+     {
+      "pane": "list",
+      "display": "flex",
+      "w": 390
+     },
+     {
+      "pane": "reading",
+      "display": "none",
+      "w": 0
+     }
+    ]
+   }
+  },
+  {
+   "step": "plugins-page",
+   "detail": {
+    "snippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n邮件\n更多\n工作区\n暂无会话\n更多\n插件\n刷新\n添加插件\n已安装\n邮件\n内置\n子智能体\n网页搜索与获取\nAgent 循环\n终端\n自动电脑操作\n会话标题\n实验性\n语音输入\n语音朗读\n自定义插件索引\n自动授权审查\n变更请求与工作树\n连接器\n展开其余 9 项\n管理和配置你的插件\n\n在这里配置官方插件，安装和管理其他插件"
+   }
+  },
+  {
+   "step": "plugins-after-click",
+   "detail": {
+    "snippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n邮件\n更多\n工作区\n暂无会话\n更多\n邮件\n写邮件\n邮箱\nowner@example.test\n收件箱\n1\n草稿\n已发送\n垃圾邮件\n已删除\n归档\nProjects\n收件箱\n1 封邮件\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\n未读\n阅读\nAI\n从列表选择一封邮件。"
+   }
+  },
+  {
+   "step": "plugin-mail-detail",
+   "detail": {
+    "snippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n邮件\n更多\n工作区\n暂无会话\n更多\n邮件\n写邮件\n邮箱\nowner@example.test\n收件箱\n1\n草稿\n已发送\n垃圾邮件\n已删除\n归档\nProjects\n收件箱\n1 封邮件\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\n未读\n阅读\nAI\n从列表选择一封邮件。"
+   }
+  }
+ ],
+ "checks": {
+  "shell.mailEntry": {
+   "ok": true,
+   "detail": {
+    "mailEntryVisible": 1
+   }
+  },
+  "mail.emptyStateText": {
+   "ok": true,
+   "detail": {
+    "snippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n邮件\n更多\n工作区\n暂无会话\n更多\n邮件\n写邮件\n还没有邮箱账户，到「插件管理 → 邮件」设置区添加。"
+   }
+  },
+  "mail.composeDisabledWithoutAccount": {
+   "ok": true,
+   "detail": {
+    "composeDisabled": true
+   }
+  },
+  "mail.emptyStateHasActionableLink": {
+   "ok": false,
+   "detail": {
+    "emptyLinkClickable": 0
+   }
+  },
+  "settings.dialogOpenedFromMailToolbar": {
+   "ok": true
+  },
+  "addForm.visible": {
+   "ok": true
+  },
+  "addForm.emptySubmitShowsError": {
+   "ok": true,
+   "detail": {
+    "hasFillAll": true
+   }
+  },
+  "addForm.badPortMessage": {
+   "ok": true,
+   "detail": {
+    "hasPortError": true
+   }
+  },
+  "add.formDoesNotConnect": {
+   "ok": false,
+   "detail": {
+    "before": {
+     "imap": 0,
+     "smtp": 0
+    },
+    "after": {
+     "imap": 2,
+     "smtp": 0
+    },
+    "note": "imap increase comes from the mail page background sync triggered by accounts/list refresh"
+   }
+  },
+  "add.accountAddedNotice": {
+   "ok": true,
+   "detail": {
+    "snippet": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n邮件\n更多\n工作区\n暂无会话\n更多\n邮件\n写邮件\n邮箱\nowner@example.test\n收件箱\n1\n草稿\n已发送\n垃圾邮件\n已删除\n归档\nProjects\n收件箱\n2 封邮件\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\n未读\n阅读\nAI\n从列表选择一封邮件。\n邮件设置\n已添加 owner@example.test。登录凭据保存在宿主凭据提供方；添加不会连接"
+   }
+  },
+  "test.failureMessageReadable": {
+   "ok": true,
+   "detail": {
+    "snippet": [
+     "邮件服务暂时不可用，请稍后重试。"
+    ]
+   }
+  },
+  "test.successMessage": {
+   "ok": true,
+   "detail": {
+    "snippet": [
+     "真实连接检查：IMAP 成功；SMTP 成功。",
+     "测试真实连接"
+    ]
+   }
+  },
+  "test.realLoopbackConnections": {
+   "ok": true,
+   "detail": {
+    "before": {
+     "imap": 2,
+     "smtp": 0
+    },
+    "after": {
+     "imap": 4,
+     "smtp": 2
+    }
+   }
+  },
+  "grants.defaultAllOff": {
+   "ok": true,
+   "detail": [
+    {
+     "label": "读取缓存邮件与附件",
+     "checked": "false"
+    },
+    {
+     "label": "创建和编辑草稿",
+     "checked": "false"
+    },
+    {
+     "label": "整理：标记、移动",
+     "checked": "false"
+    },
+    {
+     "label": "移入垃圾箱",
+     "checked": "false"
+    }
+   ]
+  },
+  "grants.savedNotice": {
+   "ok": true,
+   "detail": {
+    "snippet": [
+     "助手权限已保存。",
+     "账户和授权由你管理。助手只能按已授予的权限访问缓存与草稿。",
+     "助手权限"
+    ]
+   }
+  },
+  "settings.remoteAiRetentionPresent": {
+   "ok": true,
+   "detail": {
+    "selects": 1,
+    "switches": 5
+   }
+  },
+  "settings.operationsExpanded": {
+   "ok": true,
+   "detail": {
+    "snippet": [
+     "account.add",
+     "user · dsh-owner · b33765164f08d78edc42a4b397a72edf · account · b33765164f08d78edc42a4b397a72edf · 2026-12-27 21:17:55",
+     "Added mail account"
+    ]
+   }
+  },
+  "settings.escapeClosesDialog": {
+   "ok": true,
+   "detail": {
+    "dialogAfterEsc": 0
+   }
+  },
+  "sync.autoSelectedInbox": {
+   "ok": true,
+   "detail": {
+    "listHead": "收件箱\n2 封邮件\nAlice <alice@example.net>\n12-17\nWelcome to the mock mailbox\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\n未读"
+   }
+  },
+  "list.rowsRendered": {
+   "ok": true,
+   "detail": {
+    "count": 2
+   }
+  },
+  "list.unreadVisual": {
+   "ok": true,
+   "detail": {
+    "unreadRow": "CachedMail_rowItem CachedMail_unread"
+   }
+  },
+  "reading.inlineCidResolved": {
+   "ok": true,
+   "detail": {
+    "hasInline": true,
+    "blockedRemote": 1,
+    "notice": "已阻止 1 个远程图片，不会自动加载外部资源。\n设置",
+    "attachments": [
+     "notes.txttext/plain · 1 KB\n预览\n下载",
+     "pixel.pngimage/png · 1 KB\n图片\n下载",
+     "report.pdfapplication/pdf · 1 KB\n下载"
+    ]
+   }
+  },
+  "reading.remoteImageBlockedWithNotice": {
+   "ok": true,
+   "detail": {
+    "hasInline": true,
+    "blockedRemote": 1,
+    "notice": "已阻止 1 个远程图片，不会自动加载外部资源。\n设置",
+    "attachments": [
+     "notes.txttext/plain · 1 KB\n预览\n下载",
+     "pixel.pngimage/png · 1 KB\n图片\n下载",
+     "report.pdfapplication/pdf · 1 KB\n下载"
+    ]
+   }
+  },
+  "attachment.textPreview": {
+   "ok": true,
+   "detail": {
+    "hasBudget": true
+   }
+  },
+  "attachment.downloadWorks": {
+   "ok": true,
+   "detail": {
+    "name": "notes.txt",
+    "bytes": 29
+   }
+  },
+  "annotation.added": {
+   "ok": true,
+   "detail": {
+    "snippet": "批注\n\n这里添加的是本地批注，不会写回邮件内容。\n\n笔记\n开放\n季度报告已核对（UI 测试批注）\n标记为已解决\n批注类型\n摘要\n待办\n问题\n笔记\n批注内容\n添加批注"
+   }
+  },
+  "annotation.resolveVisible": {
+   "ok": true,
+   "detail": {
+    "hasResolved": true
+   }
+  },
+  "annotation.reopenVisible": {
+   "ok": true,
+   "detail": {
+    "snippet": " and invoice\nB\nBob <bob@example.net>\n收件人：Owner Tester <owner@example.test>　抄送：\n2026-12-16 00:00:00\n已阻止 1 个远程图片，不会自动加载外部资源。\n设置\n\n\n\nHello Dylan,\n\nPlease review the quarterly report.\n\nThanks,\nBob\n\n附件（3）\nnotes.txttext/plain · 1 KB\n预览\n下载\npixel.pngimage/png · 1 KB\n图片\n下载\nreport.pdfapplication/pdf · 1 KB\n下载\n图片预览：pixel.png\n关闭\n批注\n\n这里添加的是本地批注，不会写回邮件内容。\n\n笔记\n开放\n季度报告已核对（UI 测试批注）\n标记为已解决\n批注类型\n摘要\n待办\n问题\n笔记\n批注内容\n添加批注"
+   }
+  },
+  "remote.noticeOpensSettings": {
+   "ok": true,
+   "detail": {
+    "dialogs": 1
+   }
+  },
+  "ai.panelStatusShown": {
+   "ok": true,
+   "detail": {
+    "lines": [
+     "当前模型：deepseek-official · deepseek-flash"
+    ]
+   }
+  },
+  "compose.openedWithBlockEditor": {
+   "ok": true,
+   "detail": {
+    "composeVisible": true
+   }
+  },
+  "compose.hasEditableBodyOnOpen": {
+   "ok": false,
+   "detail": {
+    "textareas": 0,
+    "blockRows": 0,
+    "addButtons": [
+     "加段落",
+     "加标题",
+     "加列表",
+     "加引用",
+     "加代码",
+     "加图片"
+    ],
+    "hint": "行内格式：**粗体**、*斜体*、__下划线__、~~删除线~~、`代码`、[文字](https://链接)。换行会保留。",
+    "bodyHasQuote": false,
+    "note": "reply compose opens with zero editable blocks for an empty seed (quote arrives after first save)"
+   }
+  },
+  "compose.blockTypesNine": {
+   "ok": false,
+   "detail": {
+    "types": [],
+    "note": "add-paragraph produced no row on an empty editor; block type select appears only after adding a non-paragraph block"
+   }
+  },
+  "compose.autosaveShowsSaved": {
+   "ok": true,
+   "detail": {
+    "saveStatus": [
+     "提交审核\nAI 检查\n已保存草稿",
+     "已保存草稿"
+    ]
+   }
+  },
+  "compose.replyQuoteMergedAfterSave": {
+   "ok": true,
+   "detail": {
+    "blockRowsAfter": [
+     {
+      "type": "paragraph",
+      "text": "On 2026-12-16, Bob <bob@example.net> wrote:\n> Hello Dylan,\n> \n> Please review th"
+     }
+    ]
+   }
+  },
+  "compose.attachmentEntry": {
+   "ok": false,
+   "detail": {
+    "composeAttach": 0,
+    "composeAttachBtn": 0
+   }
+  },
+  "review.autoOpenedAfterSubmit": {
+   "ok": true,
+   "detail": {
+    "reviewDialog": 1
+   }
+  },
+  "review.snapshotFieldsVisible": {
+   "ok": true,
+   "detail": {
+    "dialogHead": "发送审核\n\n审核只针对宿主返回的冻结快照。确认不等于发送；真实投递必须由你另行启动。\n\n刷新状态\n排队投递\n\n真实网络 · 可能连接真实 SMTP 服务器\n\n只把已明确确认的请求送入队列。这里不会自动运行；队列可能处理既有重试任务。\n\n本次最多处理几封\n立即投递排队邮件\n发送请求\n回复：Re: Quarterly report and invoice\nBob <bob@example.net>\n待审核\n你的请求 · v2 · 2026-12-27 21:18:38\n回复：Re: Quarterly report and invoice\n\n请求 9d60f0b2e09a49773a42f967b30085b4 · 修订 2 · 草稿 ffc1d2da8248f3c37f47f1c0a4c14ab4\n\n待审核\n\n宿主摘要标识：acb0eba5394c9d586975e426344a6c3120"
+   }
+  },
+  "review.confirmButtonEnabled": {
+   "ok": true
+  },
+  "review.confirmNotice": {
+   "ok": true,
+   "detail": {
+    "snippet": [
+     "已确认并建立投递任务；此时尚未发送。只有明确点击「立即投递排队邮件」才会连接 SMTP。",
+     "排队投递",
+     "立即投递排队邮件",
+     "已确认，待投递"
+    ]
+   }
+  },
+  "review.confirmDoesNotConnectSmtp": {
+   "ok": true,
+   "detail": {
+    "before": 2,
+    "after": 2
+   }
+  },
+  "review.queueHasSecondConfirm": {
+   "ok": true,
+   "detail": {
+    "qDialog": "真实连接并投递\n\n这会立即连接真实 SMTP 服务器，投递已确认的排队邮件；宿主也可能按既有规则重试部分失败任务。未确认的草稿不会发送。继续吗？\n\n取消\n立即投递排队邮件"
+   }
+  },
+  "delivery.smtpReceivedMessage": {
+   "ok": true,
+   "detail": {
+    "count": 1
+   }
+  },
+  "review.userRequestSourceLabel": {
+   "ok": true,
+   "detail": {
+    "snippet": [
+     "你的请求 · v2 · 2026-12-27 21:18:38"
+    ]
+   }
+  },
+  "message.flagToggle": {
+   "ok": true,
+   "detail": {
+    "flagNow": 1
+   }
+  },
+  "message.trashRemovesFromList": {
+   "ok": true,
+   "detail": {
+    "listSnippet": "收件箱\n1 封邮件\nBob <bob@example.net>\n12-16\nRe: Quarterly report and invoice\n未读"
+   }
+  },
+  "account.removeHasConfirmDialog": {
+   "ok": true,
+   "detail": {
+    "removeDialog": "移除账户\n\n移除账户 owner@example.test？其已保存的登录凭据也会由宿主删除。此操作不可撤回。\n\n取消\n移除账户"
+   }
+  },
+  "narrow.noHorizontalOverflow": {
+   "ok": true,
+   "detail": {
+    "scrollW": 390,
+    "innerW": 390,
+    "visiblePanes": [
+     {
+      "pane": "folders",
+      "display": "none",
+      "w": 0
+     },
+     {
+      "pane": "list",
+      "display": "flex",
+      "w": 390
+     },
+     {
+      "pane": "reading",
+      "display": "none",
+      "w": 0
+     }
+    ]
+   }
+  },
+  "pluginManager.mailConfigSlotRendered": {
+   "ok": false,
+   "detail": {
+    "hasSettings": false
+   }
+  }
+ },
+ "screenshots": [
+  "00-shell-landing.png",
+  "01-mail-empty.png",
+  "02-settings-dialog.png",
+  "03-add-account-empty.png",
+  "04-add-account-filled-bad-port.png",
+  "05-add-account-port-error.png",
+  "06-add-account-filled-good.png",
+  "07-account-added.png",
+  "08-test-connection-failure.png",
+  "09-test-connection-success.png",
+  "10-account-grants-expanded.png",
+  "11-grants-saved.png",
+  "12-settings-local.png",
+  "13-operations-expanded.png",
+  "14-three-pane-inbox.png",
+  "15-reading-message.png",
+  "16-reading-inline-and-remote.png",
+  "17-attachment-text-preview.png",
+  "18-attachment-image-preview.png",
+  "19-annotations.png",
+  "19b-annotations-reopened.png",
+  "20-remote-settings-from-notice.png",
+  "21-remote-policy-allow-saved.png",
+  "22-remote-allow-result.png",
+  "23-ai-panel.png",
+  "24-compose-reply.png",
+  "25-compose-typed-autosaved.png",
+  "26-compose-ai-check.png",
+  "27-review-dialog-auto-opened.png",
+  "28-review-confirmed-queued.png",
+  "29-review-delivered.png",
+  "30-review-list.png",
+  "31-drafts-list.png",
+  "33-after-flag-trash.png",
+  "34-remove-account-confirm.png",
+  "35-mobile-390-list.png",
+  "36-mobile-390-folders.png",
+  "37-plugins-page.png",
+  "38-plugin-mail-detail.png",
+  "38-plugin-mail-detail.png"
+ ],
+ "dshVersion": "0.4.0-rc.1",
+ "console": [
+  "error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+  "error: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+  "error: Failed to load resource: the server responded with a status of 501 (Not Implemented)"
+ ],
+ "netFailures": [
+  "http 503 /api/mail/accounts/test",
+  "http 400 /api/mail/messages/remote-image",
+  "http 501 /api/mail/ai/action"
+ ],
+ "finishedAt": "2026-12-27T21:19:05.968Z"
+}

@@ -10,6 +10,8 @@
 
 import { parseBlockArray } from "@matter/blocks"
 import {
+  appendBotTimeline,
+  IssueError,
   archiveLabel,
   createIssue,
   createIssueProperty,
@@ -41,6 +43,8 @@ import {
   toIssueLinkDto,
   toIssuePropertyDto,
   toLabelDto,
+  type AppendBotTimelineRequest,
+  type AppendBotTimelineResultDto,
   type IssueExternalLinkDto,
   type CreateIssuePropertyRequest,
   type CreateLabelRequest,
@@ -158,6 +162,40 @@ export class IssueService {
       handoffId: record.handoffId,
       createdAt: record.createdAt,
     }))
+  }
+
+  /**
+   * Append one bot timeline projection entry (DSH todo step or worker report)
+   * to an issue's activity log. The issue must exist and be visible to the
+   * caller; the payload obeys the shared event shape rules (no forbidden keys,
+   * at most 16 KiB JSON). `requestId` and the derived uid are idempotent.
+   * @param caller - acting principal.
+   * @param request - issue, source identity, event name and bounded payload.
+   * @returns the stored normalized item and whether it was a duplicate replay.
+   */
+  appendBotTimeline(caller: IssueCaller, request: AppendBotTimelineRequest): AppendBotTimelineResultDto {
+    if (caller.role === "viewer") {
+      throw new IssueError("issue/forbidden", "role viewer may not write bot timeline entries", { role: "viewer" })
+    }
+    if (request === null || typeof request !== "object" || Array.isArray(request)) {
+      throw new IssueError("issue/invalid", "invalid request: must-be-object", { field: "request", reason: "must-be-object" })
+    }
+    const view = getIssue(this.db, caller.actor.workspaceId, request.issueId)
+    this.visibleIssue(caller, view.issue)
+    const result = appendBotTimeline(this.db, caller.actor, {
+      requestId: request.requestId,
+      issueId: request.issueId,
+      sourceKind: request.sourceKind as never,
+      sourceId: request.sourceId,
+      event: request.event as never,
+      ...(request.actorId === undefined ? {} : { actorId: request.actorId }),
+      ...(request.at === undefined ? {} : { at: request.at }),
+      payload: request.payload as unknown as Readonly<Record<string, unknown>>,
+    }, this.options())
+    return {
+      item: toIssueActivityDto(result.row),
+      duplicate: result.duplicate,
+    }
   }
 
   /**

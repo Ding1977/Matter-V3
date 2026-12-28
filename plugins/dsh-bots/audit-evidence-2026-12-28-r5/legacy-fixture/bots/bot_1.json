@@ -1,0 +1,1 @@
+{"version": 1, "record": {"id": "bot_1", "hostId": "local", "name": "Planner", "folder": "planner", "homeDir": "/tmp/bots/planner", "agentPreset": "matter", "homeSessionId": "legacy-home-1", "homeSessionState": "ready", "whoCanAsk": [], "paused": false, "createdAt": 1, "updatedAt": 1, "rev": 2}}

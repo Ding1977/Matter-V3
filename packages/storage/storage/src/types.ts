@@ -126,6 +126,12 @@ export interface ActivityStore {
    */
   append(input: ActivityInput): ActivityRow
   /**
+   * Find one row by its deduplication token inside the active workspace.
+   * @param uid - deduplication token stored on append.
+   * @returns the stored row, or undefined when no row carries the token.
+   */
+  findByUid(uid: string): ActivityRow | undefined
+  /**
    * Read one entity's history in ascending sequence order.
    * @param entityKind - entity family.
    * @param entityId - entity id inside that family.

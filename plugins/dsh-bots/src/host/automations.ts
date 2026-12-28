@@ -1,18 +1,34 @@
 /**
- * Automations (§16.3 / §16.6 / §16.14): durable `automations` records,
- * owner-only CRUD via `dshBots` Remote methods, Host schedule registration
- * through `ctx.schedule`, an inbound webhook/event entry with
- * `<subscriptionId>:<eventSeq>` idempotency, bounded run history (no prompts,
- * bodies, or secrets in history/outbox/events), optimistic `rev` locking,
- * `requestId` idempotency, and retention cleanup.
+ * R5 Automations: thin owner-managed automation rules and associations.
  *
- * No agent tools are registered for Automations: creating, editing or deleting
- * a user's automation is an owner authorization/confirmation action (§16.14).
+ * Task timing and delivery history authority is the DSH Host `ctx.schedule`
+ * service (`create/list/view/run/history/catalog`); the `automations` row only
+ * stores the rule (`name`, `enabled`, `trigger`, `issueId`, `channelId`,
+ * `targetSessionId`) and the `scheduleId` reference. No task mirror, no run
+ * history copy, no `webhookSecretHash`. When `ctx.schedule` is absent the
+ * schedule rules stay readable but cannot be created or changed.
+ *
+ * External events have two thin sources:
+ * - the experimental `ctx.webhookRuntime` rule (`AUTOMATION_WEBHOOK_KIND`)
+ *   when that service is mounted: verified deliveries are validated, bounded
+ *   and deduplicated here (the runtime owns provider authentication);
+ * - the Matter Agent Channel event stream (`channel/*` frames from the shared
+ *   Matter SSE consumer), matching rules by `channelId`, subscribed event
+ *   types, or `webhookSubscriptionId` against `channel/webhook-delivery`
+ *   frames, with a durable per-channel cursor in `event_cursors`.
+ *
+ * The legacy `POST /api/dsh-bots/automations/events` route with its
+ * Bots-owned bearer credential is removed (W1); no anonymous route and no
+ * self-made bearer auth exists here. Repeated events never trigger twice: the
+ * wake outbox deduplicates on its stable idempotency key.
+ *
+ * No model tools are registered for Automations: creating, editing, or
+ * deleting an automation is an owner authorization/confirmation action.
  */
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { AUTOMATION_CHANNEL_CURSOR_PREFIX, AUTOMATION_WEBHOOK_KIND } from '../shared/constants.ts'
 import { BOT_ERROR_CODES } from '../shared/error-codes.ts'
 import type {
   AutomationDto,
@@ -22,15 +38,13 @@ import type {
   CreateAutomationRequestDto,
   DeleteAutomationRequestDto,
   DeleteAutomationResultDto,
-  ListAutomationRunsOptionsDto,
   ListAutomationsOptionsDto,
   RunAutomationRequestDto,
   UpdateAutomationPatchDto,
   UpdateAutomationRequestDto,
 } from '../shared/remote-types.ts'
-import type { BotActivity } from './activity.ts'
+import type { BotsStore } from './store.ts'
 import type { Config } from './config.ts'
-import { resolveCredentialRef } from './credentials.ts'
 import type { DshBotsDomain } from './domain.ts'
 import type { BotScheduler } from './scheduler.ts'
 import { getHostService } from './home-session.ts'
@@ -47,7 +61,7 @@ export interface AutomationBotView {
   readonly agentPreset?: string
 }
 
-/** Structural `ctx.schedule` service surface used by Automations. */
+/** Structural `ctx.schedule` service surface used by Automations (DSH 0.4 `ScheduleService`). */
 export interface ScheduleServiceLike {
   create(request: {
     readonly title: string
@@ -73,76 +87,71 @@ export interface ScheduleServiceLike {
   list?(request?: unknown): Promise<unknown> | unknown
 }
 
-/** Structural `ctx.webServer` route registration seam. */
-export interface AutomationWebServerLike {
-  register(route: {
-    readonly kind: 'exact' | 'prefix'
-    readonly path: string
-    readonly handler: (req: IncomingMessage, res: ServerResponse, peer?: unknown) => void | Promise<void>
-    readonly auth?: 'anonymous' | 'required' | 'deny'
-  }): () => void
+/** Structural experimental `ctx.webhookRuntime` surface (`@deepseek-ai/dsh-webhook`). */
+export interface WebhookRuntimeLike {
+  register(rule: {
+    readonly id: string
+    readonly kind: string
+    run(delivery: Readonly<{
+      readonly kind: string
+      readonly source: string
+      readonly deliveryId: string
+      readonly event: unknown
+      readonly receivedAt: number
+    }>, signal: AbortSignal): null | Promise<null>
+  }): () => Promise<void> | void
 }
 
-/** Stored AutomationRecord trigger (schedule timing or resolved WHK subscription). */
+/** Stored AutomationRecord trigger (schedule timing or Agent Channel webhook reference). */
 export type AutomationTriggerRecord =
   | { readonly kind: 'schedule'; readonly timing: AutomationTimingDto }
-  | { readonly kind: 'webhook'; readonly subscriptionId: string; readonly events: readonly string[] }
+  | { readonly kind: 'webhook'; readonly subscriptionId?: string; readonly events: readonly string[] }
 
-/** Normalized input trigger before resolving a WHK subscription id. */
+/** Normalized input trigger before normalization to the stored trigger. */
 type AutomationTriggerInput =
   | { readonly kind: 'schedule'; readonly timing: AutomationTimingDto }
   | { readonly kind: 'webhook'; readonly subscriptionId?: string; readonly events: readonly string[] }
 
-/** Stored automation run history entry; never carries prompts/bodies/secrets. */
-export interface AutomationRunRecord {
-  readonly runId: string
-  readonly automationId: string
-  readonly trigger: 'schedule' | 'webhook' | 'manual'
-  readonly status: 'scheduled' | 'triggered' | 'delivered' | 'failed' | 'dead' | 'skipped'
-  readonly at: number
-  readonly eventSeq?: string
-  readonly subscriptionId?: string
-  readonly scheduleMessageId?: string
-  readonly errorCode?: string
-  readonly summary?: string
-}
-
-/** Persisted `automations` row projection. */
+/** Persisted `automations` row: rule and associations only (no mirrors, no secrets). */
 export interface AutomationRecord {
   readonly automationId: string
   readonly botId: string
-  readonly title: string
-  readonly prompt: string
-  readonly trigger: AutomationTriggerRecord
+  readonly name: string
   readonly enabled: boolean
+  readonly trigger: AutomationTriggerRecord
   readonly scheduleId?: string
-  readonly scheduleUpdatedAt?: string
   readonly targetSessionId?: string
+  readonly issueId?: string
+  readonly channelId?: string
   readonly webhookSubscriptionId?: string
-  readonly activityId?: string
-  readonly recentRuns: readonly AutomationRunRecord[]
+  readonly rev: number
   readonly createdAt: number
   readonly updatedAt: number
-  readonly rev: number
 }
 
-/** Input accepted by the inbound webhook event entry. */
-export interface AutomationWebhookEventInput {
-  readonly subscriptionId: string
-  readonly eventSeq: string
-  readonly eventType?: string
+/** One bounded inbound event delivered through a thin entry. */
+export interface AutomationInboundEvent {
+  /** Stable source identity for deduplication (provider delivery id or channel event key). */
+  readonly sourceEventId: string
+  readonly eventType: string
+  readonly channelId?: string
+  readonly subscriptionId?: string
   readonly summary?: string
+}
+
+/** Outcome of one thin-entry ingestion (used for diagnostics and tests). */
+export interface AutomationIngressResult {
+  readonly matched: number
+  readonly triggered: number
+  readonly skipped: number
 }
 
 /** Cleanup summary returned by `BotAutomations.runCleanup`. */
 export interface AutomationCleanupResult {
-  readonly automationRowsUpdated: number
-  readonly runsPruned: number
   readonly idempotencyKeysDeleted: number
   readonly outboxDeleted: number
   readonly workerRunsDeleted: number
-  readonly activityEventsDeleted: number
-  readonly groupMessagesDeleted: number
+  readonly botEventsDeleted: number
 }
 
 /** Dependencies of `BotAutomations`. */
@@ -152,12 +161,11 @@ export interface BotAutomationsDeps {
   readonly now: () => number
   readonly config: Config
   readonly queue: SerialQueue
-  readonly activity: BotActivity
+  readonly store: BotsStore
   readonly wake?: BotWake
   readonly scheduler?: Pick<BotScheduler, 'registerHandler'>
   readonly metrics?: BotsMetrics
   readonly logger?: BotsLogger
-  readonly resolveCredential?: (ref: string) => Promise<string | undefined> | string | undefined
   /** Test/deployment Bot lookup override; defaults to reading the Bot row from the domain. */
   readonly getBot?: (botId: string) => Promise<AutomationBotView | undefined>
   /** Test/deployment Home-session repair override (BotRegistry.ensureHomeSession). */
@@ -167,8 +175,7 @@ export interface BotAutomationsDeps {
 }
 
 const DEFAULT_WEBHOOK_EVENTS = ['*'] as const
-const MAX_RUNS_RETAINED = 100
-const RETRYABLE_SCHEDULE_CODES = new Set(['schedule/target-archived'])
+const MAX_INBOUND_EVENTS_PER_FRAME = 20
 const CURATED_CRON_KINDS = ['after', 'at', 'every', 'daily', 'weekly', 'cron', 'rrule'] as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -269,7 +276,7 @@ function normalizeScheduleTiming(value: unknown): AutomationTimingDto {
 
 function normalizeWebhookEvents(value: unknown): string[] {
   if (value === undefined) return [...DEFAULT_WEBHOOK_EVENTS]
-  if (!Array.isArray(value) || value.length === 0 || value.length > 20) invalid('trigger.events', 'invalid')
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_INBOUND_EVENTS_PER_FRAME) invalid('trigger.events', 'invalid')
   const out: string[] = []
   for (const item of value) {
     const event = requiredString(item, 'trigger.events', 80)
@@ -300,42 +307,23 @@ function normalizeTriggerInput(value: unknown): AutomationTriggerInput {
 function normalizeTriggerDto(trigger: AutomationTriggerRecord): AutomationTriggerDto {
   return trigger.kind === 'schedule'
     ? { kind: 'schedule', timing: trigger.timing }
-    : { kind: 'webhook', subscriptionId: trigger.subscriptionId, events: [...trigger.events] }
-}
-
-function normalizeRuns(value: unknown): AutomationRunRecord[] {
-  if (!Array.isArray(value)) return []
-  const out: AutomationRunRecord[] = []
-  for (const item of value) {
-    if (!isRecord(item)) continue
-    if (typeof item.runId !== 'string' || typeof item.automationId !== 'string') continue
-    const trigger = item.trigger === 'schedule' || item.trigger === 'webhook' || item.trigger === 'manual' ? item.trigger : 'manual'
-    const statuses = ['scheduled', 'triggered', 'delivered', 'failed', 'dead', 'skipped']
-    const status = typeof item.status === 'string' && statuses.includes(item.status) ? item.status as AutomationRunRecord['status'] : 'failed'
-    const at = typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : 0
-    out.push({
-      runId: item.runId,
-      automationId: item.automationId,
-      trigger,
-      status,
-      at,
-      ...(typeof item.eventSeq === 'string' ? { eventSeq: item.eventSeq } : {}),
-      ...(typeof item.subscriptionId === 'string' ? { subscriptionId: item.subscriptionId } : {}),
-      ...(typeof item.scheduleMessageId === 'string' ? { scheduleMessageId: item.scheduleMessageId } : {}),
-      ...(typeof item.errorCode === 'string' ? { errorCode: item.errorCode } : {}),
-      ...(typeof item.summary === 'string' ? { summary: truncate(item.summary, 512) } : {}),
-    })
-  }
-  return out
+    : {
+        kind: 'webhook',
+        ...(trigger.subscriptionId === undefined ? {} : { subscriptionId: trigger.subscriptionId }),
+        events: [...trigger.events],
+      }
 }
 
 function recordFromRow(row: Record<string, unknown>): AutomationRecord | undefined {
   const automationId = typeof row.automationId === 'string' ? row.automationId : undefined
   const botId = typeof row.botId === 'string' ? row.botId : undefined
-  const title = typeof row.title === 'string' ? row.title : typeof row.name === 'string' ? row.name : undefined
-  const prompt = typeof row.prompt === 'string' ? row.prompt : undefined
+  const name = typeof row.name === 'string' && row.name.length > 0
+    ? row.name
+    : typeof row.title === 'string' && row.title.length > 0
+      ? row.title
+      : undefined
   const rawTrigger = isRecord(row.trigger) ? row.trigger : undefined
-  if (automationId === undefined || botId === undefined || title === undefined || prompt === undefined || rawTrigger === undefined) {
+  if (automationId === undefined || botId === undefined || name === undefined || rawTrigger === undefined) {
     return undefined
   }
   let trigger: AutomationTriggerRecord
@@ -345,12 +333,17 @@ function recordFromRow(row: Record<string, unknown>): AutomationRecord | undefin
     } else if (rawTrigger.kind === 'webhook') {
       const subscriptionId = typeof rawTrigger.subscriptionId === 'string' && rawTrigger.subscriptionId.length > 0
         ? rawTrigger.subscriptionId
-        : typeof row.webhookSubscriptionId === 'string' ? row.webhookSubscriptionId : ''
-      if (subscriptionId.length === 0) return undefined
+        : typeof row.webhookSubscriptionId === 'string' && row.webhookSubscriptionId.length > 0
+          ? row.webhookSubscriptionId
+          : undefined
       const events = Array.isArray(rawTrigger.events)
         ? rawTrigger.events.filter((item): item is string => typeof item === 'string' && item.length > 0)
         : [...DEFAULT_WEBHOOK_EVENTS]
-      trigger = { kind: 'webhook', subscriptionId, events: events.length === 0 ? ['*'] : events }
+      trigger = {
+        kind: 'webhook',
+        ...(subscriptionId === undefined ? {} : { subscriptionId }),
+        events: events.length === 0 ? ['*'] : events,
+      }
     } else {
       return undefined
     }
@@ -361,26 +354,24 @@ function recordFromRow(row: Record<string, unknown>): AutomationRecord | undefin
   const updatedAt = typeof row.updatedAt === 'number' ? row.updatedAt : createdAt
   const rev = typeof row.rev === 'number' && Number.isInteger(row.rev) && row.rev >= 0 ? row.rev : 1
   const scheduleId = typeof row.scheduleId === 'string' && row.scheduleId.length > 0 ? row.scheduleId : undefined
-  const scheduleUpdatedAt = typeof row.scheduleUpdatedAt === 'string' && row.scheduleUpdatedAt.length > 0 ? row.scheduleUpdatedAt : undefined
   const targetSessionId = typeof row.targetSessionId === 'string' && row.targetSessionId.length > 0 ? row.targetSessionId : undefined
+  const issueId = typeof row.issueId === 'string' && row.issueId.length > 0 ? row.issueId : undefined
+  const channelId = typeof row.channelId === 'string' && row.channelId.length > 0 ? row.channelId : undefined
   const webhookSubscriptionId = trigger.kind === 'webhook' ? trigger.subscriptionId : undefined
-  const activityId = typeof row.activityId === 'string' && row.activityId.length > 0 ? row.activityId : undefined
   return {
     automationId,
     botId,
-    title,
-    prompt,
-    trigger,
+    name,
     enabled: row.enabled === true,
+    trigger,
     ...(scheduleId === undefined ? {} : { scheduleId }),
     ...(targetSessionId === undefined ? {} : { targetSessionId }),
+    ...(issueId === undefined ? {} : { issueId }),
+    ...(channelId === undefined ? {} : { channelId }),
     ...(webhookSubscriptionId === undefined ? {} : { webhookSubscriptionId }),
-    ...(activityId === undefined ? {} : { activityId }),
-    ...(scheduleUpdatedAt === undefined ? {} : { scheduleUpdatedAt }),
-    recentRuns: normalizeRuns(row.recentRuns),
+    rev,
     createdAt,
     updatedAt,
-    rev,
   }
 }
 
@@ -388,45 +379,24 @@ function rowFromRecord(record: AutomationRecord): Record<string, unknown> {
   return {
     automationId: record.automationId,
     botId: record.botId,
-    name: truncate(record.title, 120),
-    title: truncate(record.title, 120),
-    prompt: record.prompt,
+    name: truncate(record.name, 120),
+    enabled: record.enabled,
     trigger: record.trigger.kind === 'schedule'
       ? { kind: 'schedule', timing: record.trigger.timing }
-      : { kind: 'webhook', subscriptionId: record.trigger.subscriptionId, events: [...record.trigger.events] },
-    enabled: record.enabled,
+      : {
+          kind: 'webhook',
+          ...(record.trigger.subscriptionId === undefined ? {} : { subscriptionId: record.trigger.subscriptionId }),
+          events: [...record.trigger.events],
+        },
     ...(record.scheduleId === undefined ? {} : { scheduleId: record.scheduleId }),
-    ...(record.scheduleUpdatedAt === undefined ? {} : { scheduleUpdatedAt: record.scheduleUpdatedAt }),
     ...(record.targetSessionId === undefined ? {} : { targetSessionId: record.targetSessionId }),
+    ...(record.issueId === undefined ? {} : { issueId: record.issueId }),
+    ...(record.channelId === undefined ? {} : { channelId: record.channelId }),
     ...(record.webhookSubscriptionId === undefined ? {} : { webhookSubscriptionId: record.webhookSubscriptionId }),
-    ...(record.activityId === undefined ? {} : { activityId: record.activityId }),
-    ...(record.scheduleUpdatedAt === undefined ? {} : { scheduleUpdatedAt: record.scheduleUpdatedAt }),
-    recentRuns: record.recentRuns,
     rev: record.rev,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   }
-}
-
-function runDto(run: AutomationRunRecord, automationId: string): AutomationRunDto {
-  return {
-    runId: run.runId,
-    automationId,
-    trigger: run.trigger,
-    status: run.status,
-    at: run.at,
-    ...(run.eventSeq === undefined ? {} : { eventSeq: run.eventSeq }),
-    ...(run.subscriptionId === undefined ? {} : { subscriptionId: run.subscriptionId }),
-    ...(run.scheduleMessageId === undefined ? {} : { scheduleMessageId: run.scheduleMessageId }),
-    ...(run.errorCode === undefined ? {} : { errorCode: run.errorCode }),
-    ...(run.summary === undefined ? {} : { summary: truncate(run.summary, 512) }),
-  }
-}
-
-function parsePositiveLimit(value: unknown, fallback: number): number {
-  if (value === undefined) return fallback
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 200) invalid('limit', 'invalid')
-  return value
 }
 
 function parseScheduleReturnedId(raw: unknown): string | undefined {
@@ -445,59 +415,25 @@ function parseScheduleUpdatedAt(raw: unknown): string | undefined {
   return undefined
 }
 
-/** Send a bounded JSON response for the automation webhook route. */
-function sendJson(res: ServerResponse, status: number, payload: unknown): void {
-  const body = JSON.stringify(payload)
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': String(Buffer.byteLength(body, 'utf8')),
-  })
-  res.end(body)
+function parseSchedulePrompt(raw: unknown): string | undefined {
+  if (!isRecord(raw)) return undefined
+  if (typeof raw.prompt === 'string') return raw.prompt
+  if (isRecord(raw.task) && typeof raw.task.prompt === 'string') return raw.task.prompt
+  if (isRecord(raw.record) && typeof raw.record.prompt === 'string') return raw.record.prompt
+  return undefined
 }
 
-async function readRequestBody(req: IncomingMessage, maxBytes = 65_536): Promise<string> {
-  return await new Promise<string>((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let total = 0
-    let settled = false
-    const fail = (error: Error): void => {
-      if (settled) return
-      settled = true
-      reject(error)
-    }
-    req.on('data', (chunk: unknown) => {
-      if (settled) return
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8')
-      total += buffer.byteLength
-      if (total > maxBytes) {
-        fail(new RemoteError(BOT_ERROR_CODES.invalid, 'invalid webhook body: too-large', { field: 'body', reason: 'too-large' }))
-        return
-      }
-      chunks.push(buffer)
-    })
-    req.on('end', () => {
-      if (settled) return
-      settled = true
-      resolve(Buffer.concat(chunks).toString('utf8'))
-    })
-    req.on('error', () => {
-      fail(new RemoteError(BOT_ERROR_CODES.invalid, 'webhook body could not be read', { field: 'body', reason: 'read-failed' }))
-    })
-  })
-}
-
-/** Durable Automations service and webhook event entry. */
+/** Durable thin Automations rule service with ctx.schedule and Agent Channel thin entries. */
 export class BotAutomations {
   private readonly logger?: BotsLogger
   private readonly metrics?: BotsMetrics
   private cleanupTimer: ReturnType<typeof setInterval> | undefined
   private cleanupHandlerOff: (() => void) | undefined
-  private scheduleListenerOff: (() => void) | undefined
+  private webhookRuleOff: (() => Promise<void> | void) | undefined
+  private webhookRuntimeRequested = false
 
   /**
-   * @param ctx - owning Cordis context for optional services and cleanup.
-   * @param deps - storage readiness, clock, config, queue, activity, wake, registry seams.
+   * @param deps - storage readiness, clock, config, queue, Bots store, wake, registry seams.
    */
   constructor(private readonly deps: BotAutomationsDeps) {
     this.logger = deps.logger ?? (deps.ctx as unknown as { readonly logger?: BotsLogger }).logger
@@ -508,18 +444,6 @@ export class BotAutomations {
     return this.deps.ctx
   }
 
-  /** Configured inbound webhook path. */
-  get webhookPath(): string {
-    const path = this.deps.config.automations.webhookPath.trim()
-    return path.length === 0 ? '/api/dsh-bots/automations/events' : path
-  }
-
-  /** Whether the Host webServer service is available to mount the webhook route. */
-  isWebhookRouteAvailable(): boolean {
-    const server = getHostService<AutomationWebServerLike>(this.ctx, 'webServer')
-    return server !== undefined && typeof server.register === 'function'
-  }
-
   private scheduleService(): ScheduleServiceLike | undefined {
     const schedule = getHostService<ScheduleServiceLike>(this.ctx, 'schedule')
     if (schedule === undefined || typeof schedule.create !== 'function' || typeof schedule.edit !== 'function' || typeof schedule.run !== 'function') {
@@ -528,9 +452,19 @@ export class BotAutomations {
     return schedule
   }
 
+  private webhookRuntime(): WebhookRuntimeLike | undefined {
+    const runtime = getHostService<WebhookRuntimeLike>(this.ctx, 'webhookRuntime')
+    return runtime !== undefined && typeof runtime.register === 'function' ? runtime : undefined
+  }
+
+  /** Whether the experimental `ctx.webhookRuntime` is mounted right now. */
+  isWebhookRuntimeAvailable(): boolean {
+    return this.webhookRuntime() !== undefined
+  }
+
   private log(level: 'info' | 'warn' | 'debug', event: string, fields: Record<string, unknown> = {}): void {
     const parts = [`dsh-bots automation ${event}`]
-    for (const key of ['automationId', 'botId', 'runId', 'subscriptionId', 'eventSeq', 'scheduleId', 'code']) {
+    for (const key of ['automationId', 'botId', 'scheduleId', 'channelId', 'code']) {
       const value = fields[key]
       if (value !== undefined) parts.push(`${key}=${String(value)}`)
     }
@@ -545,51 +479,46 @@ export class BotAutomations {
   }
 
   private mapScheduleError(error: unknown, context: { readonly automationId?: string } = {}): RemoteError {
-    if (error instanceof RemoteError) {
-      if (error.code === 'schedule/input-invalid') {
+    const code = errorCodeOf(error)
+    if (isRecord(error) && typeof error.code === 'string') {
+      if (code === 'schedule/input-invalid') {
         const detailCode = isRecord(error.details) && typeof error.details.code === 'string' ? error.details.code : 'schedule-input-invalid'
         return new RemoteError(BOT_ERROR_CODES.invalid, 'invalid trigger.timing: schedule input rejected', { field: 'trigger.timing', reason: detailCode })
       }
-      if (error.code === 'schedule/target-archived') {
+      if (code === 'schedule/target-archived') {
         return new RemoteError(BOT_ERROR_CODES.notReady, 'schedule target session is archived', { service: 'schedule', reason: 'target-archived' })
       }
-      if (RETRYABLE_SCHEDULE_CODES.has(error.code)) {
-        return new RemoteError(BOT_ERROR_CODES.notReady, error.message, { service: 'schedule', reason: safeReason(error.code) })
-      }
-      if (error.code === 'schedule/conflict' || error.code === 'schedule_conflict') {
+      if (code === 'schedule/conflict' || code === 'schedule_conflict') {
         return new RemoteError(BOT_ERROR_CODES.conflict, 'schedule task changed concurrently', {
           entity: 'schedule',
           ...(context.automationId === undefined ? {} : { automationId: context.automationId }),
         })
       }
-      return new RemoteError(BOT_ERROR_CODES.notReady, error.message, { service: 'schedule', reason: safeReason(error.code) })
-    }
-    const code = errorCodeOf(error)
-    if (code === 'schedule/input-invalid') {
-      const detail = isRecord(error) && isRecord(error.details) && typeof error.details.code === 'string' ? error.details.code : 'schedule-input-invalid'
-      return new RemoteError(BOT_ERROR_CODES.invalid, 'invalid trigger.timing: schedule input rejected', { field: 'trigger.timing', reason: detail })
-    }
-    if (code === 'schedule/target-archived') {
-      return new RemoteError(BOT_ERROR_CODES.notReady, 'schedule target session is archived', { service: 'schedule', reason: 'target-archived' })
-    }
-    if (code === 'schedule/conflict' || code === 'schedule_conflict') {
-      return new RemoteError(BOT_ERROR_CODES.conflict, 'schedule task changed concurrently', {
-        entity: 'schedule',
-        ...(context.automationId === undefined ? {} : { automationId: context.automationId }),
+      if (errorRetryable(error)) {
+        return new RemoteError(BOT_ERROR_CODES.upstreamUnavailable, 'Host schedule service is temporarily unavailable', { causeCode: sanitizeCode(code) })
+      }
+      return new RemoteError(BOT_ERROR_CODES.notReady, `Host schedule operation failed: ${truncate(error instanceof Error ? error.message : 'schedule failed', 240)}`, {
+        service: 'schedule',
+        reason: sanitizeCode(code),
       })
-    }
-    if (errorRetryable(error)) {
-      return new RemoteError(BOT_ERROR_CODES.upstreamUnavailable, 'Host schedule service is temporarily unavailable', { causeCode: code })
     }
     return new RemoteError(BOT_ERROR_CODES.notReady, `Host schedule operation failed: ${truncate(error instanceof Error ? error.message : 'schedule failed', 240)}`, {
       service: 'schedule',
-      reason: safeReason(code),
+      reason: sanitizeCode(code),
     })
+  }
+
+  private scheduleUnavailable(automationId?: string): RemoteError {
+    return new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule service is unavailable; schedule rules are read-only until it is mounted', {
+      service: 'schedule',
+      reason: 'schedule-unavailable',
+      ...(automationId === undefined ? {} : { automationId }),
+    } as never)
   }
 
   private async getBotView(botId: string): Promise<AutomationBotView | undefined> {
     if (this.deps.getBot !== undefined) return await this.deps.getBot(botId)
-    const domain = await this.deps.activity.openDomainForWrite()
+    const domain = await this.deps.store.openDomainForWrite()
     const row = domain.table('bots').get(botId) as unknown as Record<string, unknown> | undefined
     if (row === undefined) return undefined
     return {
@@ -624,200 +553,105 @@ export class BotAutomations {
     return undefined
   }
 
-  private async allocateWebhookSubscriptionId(domain: DshBotsDomain, now: number): Promise<string> {
-    const key = 'automation-webhook'
-    for (let attempt = 0; attempt < 1000; attempt += 1) {
-      const counter = domain.table('counters').get(key) as unknown as { value?: number } | undefined
-      const next = (typeof counter?.value === 'number' ? counter.value : 0) + 1
-      await domain.table('counters').put(key, { name: key, value: next, updatedAt: now } as never)
-      const candidate = `WHK-${String(next)}`
-      if (!this.subscriptionExists(domain, candidate)) return candidate
+  private async schedulePromptFor(record: AutomationRecord): Promise<string | undefined> {
+    if (record.trigger.kind !== 'schedule' || record.scheduleId === undefined) return undefined
+    const schedule = this.scheduleService()
+    if (schedule === undefined || typeof schedule.view !== 'function') return undefined
+    try {
+      return parseSchedulePrompt(await schedule.view({ id: record.scheduleId }))
+    } catch {
+      return undefined
     }
-    throw new RemoteError(BOT_ERROR_CODES.limitExceeded, 'webhook subscription id space exhausted', { reason: 'webhook-subscriptions-exhausted' })
   }
 
-  private subscriptionExists(domain: DshBotsDomain, subscriptionId: string, exceptAutomationId?: string): boolean {
-    for (const [, row] of domain.table('automations').entries()) {
-      const record = recordFromRow(row as unknown as Record<string, unknown>)
-      if (record === undefined || record.automationId === exceptAutomationId) continue
-      if (record.trigger.kind === 'webhook' && record.trigger.subscriptionId === subscriptionId) return true
-    }
-    return false
-  }
-
-  private automationDto(record: AutomationRecord): AutomationDto {
-    const scheduleServiceAvailable = this.scheduleService() !== undefined
-    const scheduleAvailable = record.trigger.kind === 'schedule' ? scheduleServiceAvailable && record.scheduleId !== undefined : undefined
-    const webhookRouteAvailable = record.trigger.kind === 'webhook' ? this.isWebhookRouteAvailable() : undefined
+  private async automationDto(record: AutomationRecord): Promise<AutomationDto> {
+    const scheduleAvailable = this.scheduleService() !== undefined
+    const webhookRuntimeAvailable = this.isWebhookRuntimeAvailable()
     let degradedReason: string | undefined
     if (record.trigger.kind === 'schedule') {
-      if (!scheduleServiceAvailable) degradedReason = 'schedule-unavailable'
+      if (!scheduleAvailable) degradedReason = 'schedule-unavailable'
       else if (record.scheduleId === undefined) degradedReason = 'schedule-not-registered'
+    } else if (!webhookRuntimeAvailable) {
+      degradedReason = 'webhook-runtime-unavailable'
     }
-    if (record.trigger.kind === 'webhook' && webhookRouteAvailable === false) degradedReason = 'webhook-route-unavailable'
-    const recent = [...record.recentRuns].reverse()
-    const latest = recent[0]
+    const prompt = await this.schedulePromptFor(record)
     return {
       automationId: record.automationId,
       botId: record.botId,
-      title: record.title,
-      prompt: record.prompt,
+      title: record.name,
+      ...(prompt === undefined ? {} : { prompt }),
       trigger: normalizeTriggerDto(record.trigger),
       enabled: record.enabled,
       ...(record.scheduleId === undefined ? {} : { scheduleId: record.scheduleId }),
       ...(record.targetSessionId === undefined ? {} : { targetSessionId: record.targetSessionId }),
       ...(record.webhookSubscriptionId === undefined ? {} : { webhookSubscriptionId: record.webhookSubscriptionId }),
-      ...(record.trigger.kind === 'webhook' && webhookRouteAvailable === true ? { webhookEndpoint: this.webhookPath } : {}),
-      ...(record.activityId === undefined ? {} : { activityId: record.activityId }),
-      ...(scheduleAvailable === undefined ? {} : { scheduleAvailable }),
+      ...(record.channelId === undefined ? {} : { channelId: record.channelId }),
+      ...(record.issueId === undefined ? {} : { issueId: record.issueId }),
+      scheduleAvailable,
+      webhookRuntimeAvailable,
       ...(degradedReason === undefined ? {} : { degradedReason }),
       rev: record.rev,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
-      ...(latest === undefined ? {} : { lastRunAt: latest.at, lastRunStatus: latest.status }),
-      ...(recent.length === 0 ? {} : { recentRuns: recent.slice(0, 50).map(run => runDto(run, record.automationId)) }),
-    }
-  }
-
-  private appendRun(record: AutomationRecord, run: Omit<AutomationRunRecord, 'runId' | 'automationId'>, now: number): AutomationRecord {
-    const entry: AutomationRunRecord = {
-      runId: `run_${randomUUID()}`,
-      automationId: record.automationId,
-      ...run,
-    }
-    return {
-      ...record,
-      recentRuns: [...record.recentRuns, entry].slice(-MAX_RUNS_RETAINED),
-      updatedAt: now,
     }
   }
 
   private async writeRecordInDomain(domain: DshBotsDomain, record: AutomationRecord): Promise<void> {
     await domain.table('automations').put(record.automationId, rowFromRecord(record) as never)
-    await this.deps.activity.touchRevision(domain, { scope: 'bot', botId: record.botId })
+    await this.deps.store.touchRevision(domain, { scope: 'bot', botId: record.botId })
   }
 
   private async loadRecord(automationId: string): Promise<AutomationRecord | undefined> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     const domain = await this.deps.ready
     const row = domain.table('automations').get(automationId) as unknown as Record<string, unknown> | undefined
     return row === undefined ? undefined : recordFromRow(row)
   }
 
-  private async nextRevInDomain(domain: DshBotsDomain, automationId: string): Promise<AutomationRecord | undefined> {
+  private async currentRowInDomain(domain: DshBotsDomain, automationId: string): Promise<AutomationRecord | undefined> {
     const row = domain.table('automations').get(automationId) as unknown as Record<string, unknown> | undefined
     return row === undefined ? undefined : recordFromRow(row)
   }
 
-  private async syncScheduleRuns(record: AutomationRecord): Promise<AutomationRecord> {
-    if (record.trigger.kind !== 'schedule' || record.scheduleId === undefined) return record
-    const schedule = this.scheduleService()
-    if (schedule === undefined || typeof schedule.history !== 'function') return record
-    let rawHistory: unknown
-    try {
-      rawHistory = await schedule.history({ id: record.scheduleId, limit: 20 })
-    } catch {
-      return record
-    }
-    if (!isRecord(rawHistory) || !Array.isArray(rawHistory.records)) return record
-    const existingKeys = new Set(record.recentRuns.map(run => run.scheduleMessageId).filter((value): value is string => value !== undefined))
-    const additions: Omit<AutomationRunRecord, 'runId' | 'automationId'>[] = []
-    for (const item of rawHistory.records) {
-      if (!isRecord(item)) continue
-      const messageId = typeof item.messageId === 'string' && item.messageId.length > 0 ? item.messageId : undefined
-      if (messageId === undefined || existingKeys.has(messageId)) continue
-      existingKeys.add(messageId)
-      const at = typeof item.deliveredAt === 'string' ? Date.parse(item.deliveredAt) : NaN
-      additions.push({
-        trigger: 'schedule',
-        status: 'delivered',
-        at: Number.isFinite(at) ? at : this.deps.now(),
-        scheduleMessageId: messageId,
-        summary: 'scheduled delivery acknowledged',
-      })
-    }
-    if (additions.length === 0) return record
-    await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
-      const current = await this.nextRevInDomain(domain, record.automationId)
-      if (current === undefined) return
-      if (current.trigger.kind !== 'schedule' || current.scheduleId !== record.scheduleId) return
-      const seen = new Set(current.recentRuns.map(run => run.scheduleMessageId).filter((value): value is string => value !== undefined))
-      let next = current
-      for (const addition of additions) {
-        if (addition.scheduleMessageId !== undefined && seen.has(addition.scheduleMessageId)) continue
-        if (addition.scheduleMessageId !== undefined) seen.add(addition.scheduleMessageId)
-        next = this.appendRun(next, addition, this.deps.now())
-      }
-      if (next !== current) await domain.table('automations').put(next.automationId, rowFromRecord(next) as never)
-    })
-    return (await this.loadRecord(record.automationId)) ?? record
-  }
-
-  private mapScheduleCallError(error: unknown, op: string): RemoteError {
-    if (error instanceof RemoteError) return this.mapScheduleError(error)
-    const code = errorCodeOf(error)
-    if (code === 'schedule/input-invalid') return this.mapScheduleError(error)
-    if (errorRetryable(error)) {
-      return new RemoteError(BOT_ERROR_CODES.upstreamUnavailable, `Host schedule ${op} failed transiently`, { causeCode: sanitizeCode(code) })
-    }
-    return new RemoteError(BOT_ERROR_CODES.notReady, `Host schedule ${op} failed`, { service: 'schedule', reason: sanitizeCode(code) })
-  }
-
-  private async linkAutomationActivity(record: AutomationRecord, activityId: string | undefined): Promise<void> {
-    if (activityId === undefined) return
-    try {
-      await this.deps.activity.requireOwnedSidecar(activityId, record.botId)
-    } catch (error) {
-      if (error instanceof RemoteError) throw error
-      throw new RemoteError(BOT_ERROR_CODES.notReady, 'activity lookup failed', { service: 'activity' })
-    }
-    await this.deps.activity.link({
-      activityId,
-      kind: 'automation',
-      value: `automation:${record.automationId}`,
-      label: record.title,
-      createdBy: record.botId,
-    })
-  }
-
-  private async unlinkAutomationActivity(record: AutomationRecord, activityId: string | undefined): Promise<void> {
-    if (activityId === undefined) return
-    try {
-      await this.deps.activity.unlink({ activityId, kind: 'automation', value: `automation:${record.automationId}`, createdBy: record.botId })
-    } catch (error) {
-      this.log('warn', 'activity-unlink-failed', { automationId: record.automationId, activityId, code: errorCodeOf(error) })
-    }
-  }
-
-  async hasActiveForActivity(activityId: string): Promise<boolean> {
-    await this.deps.activity.ensureInitialized()
+  /** Whether an enabled automation is linked to one Matter issue (transition gate input). */
+  async hasActiveForIssue(issueId: string): Promise<boolean> {
+    await this.deps.store.ensureInitialized()
     const domain = await this.deps.ready
     for (const [, row] of domain.table('automations').entries()) {
       const record = recordFromRow(row as unknown as Record<string, unknown>)
       if (record === undefined) continue
-      if (record.activityId !== activityId || !record.enabled) continue
+      if (record.issueId !== issueId || !record.enabled) continue
       if (record.trigger.kind === 'webhook') return true
       if (record.trigger.kind === 'schedule' && record.scheduleId !== undefined) return true
     }
     return false
   }
 
-  /** Create one automation; owner-only and `requestId` idempotent. */
+  /** Create one automation rule; owner-only and `requestId` idempotent. */
   async createAutomation(request: CreateAutomationRequestDto): Promise<AutomationDto> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     if (!isRecord(request)) invalid('request', 'must-be-object')
-    const requestId = this.deps.activity.validateRequestId(request.requestId)
+    const requestId = this.deps.store.validateRequestId(request.requestId)
     const botId = requiredString(request.botId, 'botId', 200)
     const title = requiredString(request.title, 'title', 120)
-    const prompt = requiredString(request.prompt, 'prompt', 64_000)
-    if (Buffer.byteLength(prompt, 'utf8') > 4096) invalid('prompt', 'too-large')
     const trigger = normalizeTriggerInput(request.trigger)
     const enabled = request.enabled === undefined ? true : boolValue(request.enabled, 'enabled')
     const targetSessionId = optionalString(request.targetSessionId, 'targetSessionId', 200)
-    const activityId = optionalString(request.activityId, 'activityId', 200)
-    const fingerprint = { botId, title, prompt, trigger, enabled, targetSessionId, activityId }
-    return await this.deps.activity.runIdempotent('remote:automation.create', requestId, fingerprint, async () => {
+    const issueId = optionalString(request.issueId, 'issueId', 200)
+    const channelId = optionalString(request.channelId, 'channelId', 80)
+    if (channelId !== undefined && !/^CHN-\d+$/.test(channelId)) invalid('channelId', 'invalid')
+    const schedulePrompt = trigger.kind === 'schedule'
+      ? requiredString(request.prompt, 'prompt', 4096)
+      : undefined
+    const prompt = trigger.kind === 'schedule'
+      ? schedulePrompt
+      : optionalString(request.prompt, 'prompt', 4096)
+    if (prompt !== undefined && Buffer.byteLength(prompt, 'utf8') > 4096) invalid('prompt', 'too-large')
+    if (trigger.kind === 'webhook' && channelId === undefined && trigger.subscriptionId === undefined) {
+      invalid('channelId', 'channel-or-subscription-required')
+    }
+    const fingerprint = { botId, title, prompt, trigger, enabled, targetSessionId, issueId, channelId }
+    return await this.deps.store.runIdempotent('remote:automation.create', requestId, fingerprint, async () => {
       const bot = await this.getBotView(botId)
       if (bot === undefined || bot.archivedAt !== undefined) {
         throw new RemoteError(BOT_ERROR_CODES.notFound, `bot "${botId}" does not exist`, { botId })
@@ -825,93 +659,69 @@ export class BotAutomations {
       const now = this.deps.now()
       const automationId = `aut_${randomUUID()}`
       let scheduleId: string | undefined
-      let scheduleUpdatedAt: string | undefined
+      let resolvedTargetSessionId: string | undefined
       let storedTrigger: AutomationTriggerRecord
       if (trigger.kind === 'schedule') {
         storedTrigger = { kind: 'schedule', timing: trigger.timing }
         const schedule = this.scheduleService()
-        if (schedule !== undefined) {
-          const sessionId = await this.resolveTargetSession(botId, targetSessionId, true)
-          if (sessionId === undefined) {
-            throw new RemoteError(BOT_ERROR_CODES.notReady, 'Bot Home session is not ready for scheduled automation', {
-              service: 'home-session',
-              reason: 'home-session-missing',
-            })
-          }
-          let result: unknown
+        if (schedule === undefined) throw this.scheduleUnavailable()
+        const sessionId = await this.resolveTargetSession(botId, targetSessionId, true)
+        if (sessionId === undefined) {
+          throw new RemoteError(BOT_ERROR_CODES.notReady, 'Bot Home session is not ready for scheduled automation', {
+            service: 'home-session',
+            reason: 'home-session-missing',
+          })
+        }
+        resolvedTargetSessionId = sessionId
+        let result: unknown
+        try {
+          result = await schedule.create({
+            title,
+            prompt: schedulePrompt as string,
+            timing: trigger.timing,
+            target: { kind: 'session', sessionId },
+          })
+        } catch (error) {
+          throw this.mapScheduleError(error, { automationId })
+        }
+        scheduleId = parseScheduleReturnedId(result)
+        if (scheduleId === undefined) {
+          throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule create returned no task id', { service: 'schedule', reason: 'schedule-invalid-response' })
+        }
+        if (!enabled) {
           try {
-            result = await schedule.create({
-              title,
-              prompt,
-              timing: trigger.timing,
-              target: { kind: 'session', sessionId },
-            })
+            await schedule.edit({ id: scheduleId, action: 'update', patch: { active: false } })
           } catch (error) {
+            try { await schedule.edit({ id: scheduleId, action: 'delete' }) } catch { /* rollback best effort */ }
             throw this.mapScheduleError(error, { automationId })
-          }
-          scheduleId = parseScheduleReturnedId(result)
-          if (scheduleId === undefined) {
-            throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule create returned no task id', { service: 'schedule', reason: 'schedule-invalid-response' })
-          }
-          scheduleUpdatedAt = parseScheduleUpdatedAt(result)
-          if (!enabled) {
-            try {
-              const paused = await schedule.edit({ id: scheduleId, action: 'update', patch: { active: false } })
-              scheduleUpdatedAt = parseScheduleUpdatedAt(paused) ?? scheduleUpdatedAt
-            } catch (error) {
-              try { await schedule.edit({ id: scheduleId, action: 'delete' }) } catch { /* rollback best effort */ }
-              throw this.mapScheduleError(error, { automationId })
-            }
           }
         }
       } else {
-        storedTrigger = { kind: 'webhook', subscriptionId: trigger.subscriptionId ?? '', events: trigger.events }
-      }
-      if (activityId !== undefined) {
-        try {
-          await this.deps.activity.requireOwnedSidecar(activityId, botId)
-        } catch (error) {
-          if (scheduleId !== undefined) {
-            const schedule = this.scheduleService()
-            try { await schedule?.edit?.({ id: scheduleId, action: 'delete' }) } catch { /* rollback best effort */ }
-          }
-          if (error instanceof RemoteError) throw error
-          throw new RemoteError(BOT_ERROR_CODES.notReady, 'activity lookup failed', { service: 'activity' })
+        storedTrigger = {
+          kind: 'webhook',
+          ...(trigger.subscriptionId === undefined ? {} : { subscriptionId: trigger.subscriptionId }),
+          events: trigger.events,
         }
+        resolvedTargetSessionId = await this.resolveTargetSession(botId, targetSessionId, false)
       }
-      const targetSession = await this.resolveTargetSession(botId, targetSessionId, false)
-      let record: AutomationRecord | undefined
+      const record: AutomationRecord = {
+        automationId,
+        botId,
+        name: title,
+        trigger: storedTrigger,
+        enabled,
+        ...(scheduleId === undefined ? {} : { scheduleId }),
+        ...(resolvedTargetSessionId === undefined ? {} : { targetSessionId: resolvedTargetSessionId }),
+        ...(issueId === undefined ? {} : { issueId }),
+        ...(channelId === undefined ? {} : { channelId }),
+        ...(storedTrigger.kind === 'webhook' && storedTrigger.subscriptionId !== undefined ? { webhookSubscriptionId: storedTrigger.subscriptionId } : {}),
+        rev: 1,
+        createdAt: now,
+        updatedAt: now,
+      }
       try {
         await this.deps.queue.run(async () => {
-          const domain = await this.deps.activity.openDomainForWrite()
-          let resolvedTrigger: AutomationTriggerRecord = storedTrigger
-          if (storedTrigger.kind === 'webhook' && storedTrigger.subscriptionId.length === 0) {
-            const subscriptionId = await this.allocateWebhookSubscriptionId(domain, now)
-            resolvedTrigger = { kind: 'webhook', subscriptionId, events: storedTrigger.events }
-          } else if (storedTrigger.kind === 'webhook' && this.subscriptionExists(domain, storedTrigger.subscriptionId)) {
-            throw new RemoteError(BOT_ERROR_CODES.conflict, 'webhook subscription id already exists', {
-              entity: 'automation-webhook',
-              subscriptionId: storedTrigger.subscriptionId,
-              requestId,
-            })
-          }
-          record = {
-            automationId,
-            botId,
-            title,
-            prompt,
-            trigger: resolvedTrigger,
-            enabled,
-            ...(scheduleId === undefined ? {} : { scheduleId }),
-            ...(scheduleUpdatedAt === undefined ? {} : { scheduleUpdatedAt }),
-            ...(targetSession === undefined ? {} : { targetSessionId: targetSession }),
-            ...(resolvedTrigger.kind === 'webhook' ? { webhookSubscriptionId: resolvedTrigger.subscriptionId } : {}),
-            ...(activityId === undefined ? {} : { activityId }),
-            recentRuns: [],
-            createdAt: now,
-            updatedAt: now,
-            rev: 1,
-          }
+          const domain = await this.deps.store.openDomainForWrite()
           await this.writeRecordInDomain(domain, record)
         })
       } catch (error) {
@@ -921,33 +731,17 @@ export class BotAutomations {
         }
         throw error
       }
-      if (record === undefined) throw new RemoteError(BOT_ERROR_CODES.notReady, 'automation create did not persist', { service: 'storageDomain' })
-      if (activityId !== undefined) {
-        try {
-          await this.linkAutomationActivity(record, activityId)
-        } catch (error) {
-          await this.deps.queue.run(async () => {
-            const domain = await this.deps.activity.openDomainForWrite()
-            await domain.table('automations').delete(automationId)
-          })
-          if (scheduleId !== undefined) {
-            const schedule = this.scheduleService()
-            try { await schedule?.edit?.({ id: scheduleId, action: 'delete' }) } catch { /* rollback best effort */ }
-          }
-          throw error
-        }
-      }
       this.metrics?.increment('automation_create_total', 1, { trigger: record.trigger.kind })
       this.log('info', 'created', { automationId, botId, scheduleId: record.scheduleId })
-      return this.automationDto(record)
+      return await this.automationDto(record)
     })
   }
 
-  /** Update one automation with `expectedRev` optimistic locking and `requestId` idempotency. */
+  /** Update one automation rule with `expectedRev` optimistic locking and `requestId` idempotency. */
   async updateAutomation(request: UpdateAutomationRequestDto): Promise<AutomationDto> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     if (!isRecord(request)) invalid('request', 'must-be-object')
-    const requestId = this.deps.activity.validateRequestId(request.requestId)
+    const requestId = this.deps.store.validateRequestId(request.requestId)
     const automationId = requiredString(request.automationId, 'automationId', 200)
     const expectedRev = request.expectedRev === undefined ? undefined : request.expectedRev
     if (expectedRev !== undefined && (typeof expectedRev !== 'number' || !Number.isInteger(expectedRev) || expectedRev < 0)) {
@@ -955,23 +749,25 @@ export class BotAutomations {
     }
     if (!isRecord(request.patch)) invalid('patch', 'must-be-object')
     const patchRaw = request.patch as Record<string, unknown>
-    const allowedKeys = ['title', 'prompt', 'trigger', 'enabled', 'targetSessionId', 'activityId']
+    const allowedKeys = ['title', 'prompt', 'trigger', 'enabled', 'targetSessionId', 'issueId', 'channelId']
     for (const key of Object.keys(patchRaw)) {
       if (!allowedKeys.includes(key)) invalid(`patch.${key}`, 'unknown')
     }
     const patch: UpdateAutomationPatchDto = {
       ...(patchRaw.title === undefined ? {} : { title: requiredString(patchRaw.title, 'patch.title', 120) }),
       ...(patchRaw.prompt === undefined ? {} : { prompt: requiredString(patchRaw.prompt, 'patch.prompt', 4096) }),
-      ...(patchRaw.trigger === undefined ? {} : { trigger: normalizeTriggerDto(normalizeTriggerInputToStoredForDto(patchRaw.trigger)) }),
+      ...(patchRaw.trigger === undefined ? {} : { trigger: normalizeTriggerDto(normalizeTriggerInput(patchRaw.trigger) as AutomationTriggerRecord) }),
       ...(patchRaw.enabled === undefined ? {} : { enabled: boolValue(patchRaw.enabled, 'patch.enabled') }),
       ...(patchRaw.targetSessionId === undefined ? {} : { targetSessionId: optionalString(patchRaw.targetSessionId, 'patch.targetSessionId', 200) }),
-      ...(patchRaw.activityId === undefined ? {} : { activityId: optionalString(patchRaw.activityId, 'patch.activityId', 200) }),
+      ...(patchRaw.issueId === undefined ? {} : { issueId: optionalString(patchRaw.issueId, 'patch.issueId', 200) }),
+      ...(patchRaw.channelId === undefined ? {} : { channelId: optionalString(patchRaw.channelId, 'patch.channelId', 80) }),
     }
+    if (patch.channelId !== undefined && !/^CHN-\d+$/.test(patch.channelId)) invalid('patch.channelId', 'invalid')
     if (Object.keys(patch).length === 0) invalid('patch', 'empty')
     if (typeof patch.prompt === 'string' && Buffer.byteLength(patch.prompt, 'utf8') > 4096) invalid('patch.prompt', 'too-large')
     const triggerPatch = patchRaw.trigger === undefined ? undefined : normalizeTriggerInput(patchRaw.trigger)
     const fingerprint = { automationId, expectedRev, patch: { ...patch, ...(triggerPatch === undefined ? {} : { trigger: triggerPatch }) } }
-    return await this.deps.activity.runIdempotent('remote:automation.update', requestId, fingerprint, async () => {
+    return await this.deps.store.runIdempotent('remote:automation.update', requestId, fingerprint, async () => {
       const current = await this.loadRecord(automationId)
       if (current === undefined) throw new RemoteError(BOT_ERROR_CODES.notFound, `automation "${automationId}" does not exist`, { automationId })
       if (expectedRev !== undefined && expectedRev !== current.rev) {
@@ -986,29 +782,17 @@ export class BotAutomations {
       if (bot === undefined || bot.archivedAt !== undefined) {
         throw new RemoteError(BOT_ERROR_CODES.notFound, `bot "${current.botId}" does not exist`, { botId: current.botId })
       }
-      const nextTitle = patch.title ?? current.title
-      const nextPrompt = patch.prompt ?? current.prompt
+      const nextTitle = patch.title ?? current.name
       const nextEnabled = patch.enabled ?? current.enabled
-      const nextActivityId = patch.activityId === undefined ? current.activityId : patch.activityId
-      if (nextActivityId !== undefined && nextActivityId !== current.activityId) {
-        try {
-          await this.deps.activity.requireOwnedSidecar(nextActivityId, current.botId)
-        } catch (error) {
-          if (error instanceof RemoteError) throw error
-          throw new RemoteError(BOT_ERROR_CODES.notReady, 'activity lookup failed', { service: 'activity' })
-        }
-      }
+      const nextIssueId = patch.issueId === undefined ? current.issueId : patch.issueId
+      const nextChannelId = patch.channelId === undefined ? current.channelId : patch.channelId
       const schedule = this.scheduleService()
       let nextTrigger: AutomationTriggerRecord
       let nextScheduleId = current.scheduleId
-      let nextScheduleUpdatedAt = current.scheduleUpdatedAt
       let nextTargetSessionId = patch.targetSessionId ?? current.targetSessionId
       const targetChanged = patch.targetSessionId !== undefined
-      const triggerChanged = triggerPatch !== undefined
       if (triggerPatch !== undefined && triggerPatch.kind === 'schedule') {
-        if (schedule === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule service is unavailable', { service: 'schedule', reason: 'schedule-unavailable' })
-        }
+        if (schedule === undefined) throw this.scheduleUnavailable(automationId)
         const sessionId = await this.resolveTargetSession(current.botId, nextTargetSessionId, true)
         if (sessionId === undefined) {
           throw new RemoteError(BOT_ERROR_CODES.notReady, 'Bot Home session is not ready for scheduled automation', {
@@ -1018,215 +802,174 @@ export class BotAutomations {
         }
         nextTargetSessionId = sessionId
         nextTrigger = { kind: 'schedule', timing: triggerPatch.timing }
+        // Prompt is read through from `ctx.schedule` when omitted; schedule.edit keeps the stored prompt.
         if (current.trigger.kind === 'schedule' && current.scheduleId !== undefined) {
-          const schedulePatch = {
+          await this.editSchedule(schedule, current, automationId, {
             title: nextTitle,
-            prompt: nextPrompt,
+            ...(patch.prompt === undefined ? {} : { prompt: patch.prompt }),
             timing: triggerPatch.timing,
-            target: { kind: 'session' as const, sessionId },
+            target: { kind: 'session', sessionId },
             ...(nextEnabled !== current.enabled ? { active: nextEnabled } : {}),
-          }
-          let edited: unknown
-          try {
-            edited = await schedule.edit({
-              id: current.scheduleId,
-              action: 'update',
-              patch: schedulePatch,
-              ...(current.scheduleUpdatedAt === undefined ? {} : { expectedUpdatedAt: current.scheduleUpdatedAt }),
-            })
-          } catch (error) {
-            throw this.mapScheduleError(error, { automationId })
-          }
-          if (isRecord(edited) && edited.code === 'schedule_conflict') {
-            throw new RemoteError(BOT_ERROR_CODES.conflict, 'schedule task changed concurrently', { entity: 'schedule', automationId })
-          }
-          if (isRecord(edited) && edited.code === 'schedule_not_found') {
-            const created = await schedule.create({ title: nextTitle, prompt: nextPrompt, timing: triggerPatch.timing, target: { kind: 'session', sessionId } })
-            const createdId = parseScheduleReturnedId(created)
-            if (createdId === undefined) throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule create returned no task id', { service: 'schedule', reason: 'schedule-invalid-response' })
-            nextScheduleId = createdId
-            nextScheduleUpdatedAt = parseScheduleUpdatedAt(created)
-            if (!nextEnabled) {
-              try { await schedule.edit({ id: createdId, action: 'update', patch: { active: false } }) } catch (error) { throw this.mapScheduleError(error, { automationId }) }
-            }
-          } else if (parseScheduleUpdatedAt(edited) !== undefined) {
-            nextScheduleUpdatedAt = parseScheduleUpdatedAt(edited)
-          }
+          }).then((result) => {
+            nextScheduleId = result.scheduleId ?? nextScheduleId
+          })
         } else {
           if (current.scheduleId !== undefined) {
-            if (schedule.edit === undefined) throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule service is unavailable', { service: 'schedule', reason: 'schedule-unavailable' })
-            try { await schedule.edit({ id: current.scheduleId, action: 'delete' }) } catch (error) {
-              throw this.mapScheduleError(error, { automationId })
-            }
+            try { await schedule.edit({ id: current.scheduleId, action: 'delete' }) } catch (error) { throw this.mapScheduleError(error, { automationId }) }
           }
-          const created = await schedule.create({ title: nextTitle, prompt: nextPrompt, timing: triggerPatch.timing, target: { kind: 'session', sessionId } })
+          const prompt = patch.prompt ?? await this.schedulePromptFor(current)
+          if (prompt === undefined) invalid('patch.prompt', 'required')
+          const created = await schedule.create({ title: nextTitle, prompt, timing: triggerPatch.timing, target: { kind: 'session', sessionId } })
           const createdId = parseScheduleReturnedId(created)
           if (createdId === undefined) throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule create returned no task id', { service: 'schedule', reason: 'schedule-invalid-response' })
           nextScheduleId = createdId
-          nextScheduleUpdatedAt = parseScheduleUpdatedAt(created)
           if (!nextEnabled) {
             try { await schedule.edit({ id: createdId, action: 'update', patch: { active: false } }) } catch (error) { throw this.mapScheduleError(error, { automationId }) }
           }
         }
       } else if (triggerPatch !== undefined && triggerPatch.kind === 'webhook') {
-        let subscriptionId = triggerPatch.subscriptionId
-          ?? (current.trigger.kind === 'webhook' ? current.trigger.subscriptionId : undefined)
-        if (subscriptionId === undefined) {
-          subscriptionId = await this.allocateSubscription(requestId, automationId)
-        }
         if (current.scheduleId !== undefined) {
-          if (schedule === undefined) {
-            throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule service is unavailable', { service: 'schedule', reason: 'schedule-unavailable' })
-          }
-          try { await schedule.edit({ id: current.scheduleId, action: 'delete' }) } catch (error) {
-            throw this.mapScheduleError(error, { automationId })
-          }
+          if (schedule === undefined) throw this.scheduleUnavailable(automationId)
+          try { await schedule.edit({ id: current.scheduleId, action: 'delete' }) } catch (error) { throw this.mapScheduleError(error, { automationId }) }
           nextScheduleId = undefined
-          nextScheduleUpdatedAt = undefined
         }
-        nextTrigger = { kind: 'webhook', subscriptionId, events: triggerPatch.events }
+        nextTrigger = {
+          kind: 'webhook',
+          ...(triggerPatch.subscriptionId === undefined ? {} : { subscriptionId: triggerPatch.subscriptionId }),
+          events: triggerPatch.events,
+        }
       } else {
         nextTrigger = current.trigger
         if (nextTrigger.kind === 'schedule') {
           if (schedule === undefined) {
-            throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule service is unavailable', { service: 'schedule', reason: 'schedule-unavailable' })
-          }
-          const sessionId = await this.resolveTargetSession(current.botId, targetChanged ? nextTargetSessionId : current.targetSessionId, true)
-          if (sessionId === undefined) {
-            throw new RemoteError(BOT_ERROR_CODES.notReady, 'Bot Home session is not ready for scheduled automation', {
-              service: 'home-session',
-              reason: 'home-session-missing',
-            })
-          }
-          nextTargetSessionId = sessionId
-          if (current.scheduleId === undefined || triggerChanged || patch.title !== undefined || patch.prompt !== undefined || targetChanged || nextEnabled !== current.enabled) {
+            if (patch.title !== undefined || patch.prompt !== undefined || targetChanged || nextEnabled !== current.enabled) {
+              throw this.scheduleUnavailable(automationId)
+            }
+          } else {
+            const sessionId = await this.resolveTargetSession(current.botId, targetChanged ? nextTargetSessionId : current.targetSessionId, true)
+            if (sessionId === undefined) {
+              throw new RemoteError(BOT_ERROR_CODES.notReady, 'Bot Home session is not ready for scheduled automation', {
+                service: 'home-session',
+                reason: 'home-session-missing',
+              })
+            }
+            nextTargetSessionId = sessionId
             if (current.scheduleId === undefined) {
-              const created = await schedule.create({ title: nextTitle, prompt: nextPrompt, timing: nextTrigger.timing, target: { kind: 'session', sessionId } })
+              const prompt = patch.prompt ?? await this.schedulePromptFor(current)
+              if (prompt === undefined) invalid('patch.prompt', 'required')
+              const created = await schedule.create({ title: nextTitle, prompt, timing: nextTrigger.timing, target: { kind: 'session', sessionId } })
               const createdId = parseScheduleReturnedId(created)
               if (createdId === undefined) throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule create returned no task id', { service: 'schedule', reason: 'schedule-invalid-response' })
               nextScheduleId = createdId
-              nextScheduleUpdatedAt = parseScheduleUpdatedAt(created)
-              if (!nextEnabled) {
-                try { await schedule.edit({ id: createdId, action: 'update', patch: { active: false } }) } catch (error) { throw this.mapScheduleError(error, { automationId }) }
-              }
-            } else {
-              let edited: unknown
-              try {
-                edited = await schedule.edit({
-                  id: current.scheduleId,
-                  action: 'update',
-                  patch: {
-                    title: nextTitle,
-                    prompt: nextPrompt,
-                    timing: nextTrigger.timing,
-                    target: { kind: 'session', sessionId },
-                    active: nextEnabled,
-                  },
-                  ...(current.scheduleUpdatedAt === undefined ? {} : { expectedUpdatedAt: current.scheduleUpdatedAt }),
-                })
-              } catch (error) {
-                throw this.mapScheduleError(error, { automationId })
-              }
-              if (isRecord(edited) && edited.code === 'schedule_conflict') {
-                throw new RemoteError(BOT_ERROR_CODES.conflict, 'schedule task changed concurrently', { entity: 'schedule', automationId })
-              }
-              if (isRecord(edited) && edited.code === 'schedule_not_found') {
-                const created = await schedule.create({ title: nextTitle, prompt: nextPrompt, timing: nextTrigger.timing, target: { kind: 'session', sessionId } })
-                const createdId = parseScheduleReturnedId(created)
-                if (createdId === undefined) throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule create returned no task id', { service: 'schedule', reason: 'schedule-invalid-response' })
-                nextScheduleId = createdId
-                nextScheduleUpdatedAt = parseScheduleUpdatedAt(created)
-              } else if (parseScheduleUpdatedAt(edited) !== undefined) {
-                nextScheduleUpdatedAt = parseScheduleUpdatedAt(edited)
-              }
+            } else if (patch.title !== undefined || patch.prompt !== undefined || targetChanged || nextEnabled !== current.enabled) {
+              await this.editSchedule(schedule, current, automationId, {
+                title: nextTitle,
+                ...(patch.prompt === undefined ? {} : { prompt: patch.prompt }),
+                target: { kind: 'session', sessionId },
+                active: nextEnabled,
+              })
             }
           }
-        } else if (patch.enabled !== undefined && nextTrigger.kind === 'webhook') {
-          // Webhook triggers only persist the enabled flag; no schedule call.
         }
+      }
+      if (nextTrigger.kind === 'webhook' && nextChannelId === undefined && nextTrigger.subscriptionId === undefined) {
+        invalid('channelId', 'channel-or-subscription-required')
       }
       const now = this.deps.now()
       const next: AutomationRecord = {
         automationId: current.automationId,
         botId: current.botId,
-        title: nextTitle,
-        prompt: nextPrompt,
+        name: nextTitle,
         trigger: nextTrigger,
         enabled: nextEnabled,
         ...(nextScheduleId === undefined ? {} : { scheduleId: nextScheduleId }),
-        ...(nextScheduleUpdatedAt === undefined ? {} : { scheduleUpdatedAt: nextScheduleUpdatedAt }),
         ...(nextTargetSessionId === undefined ? {} : { targetSessionId: nextTargetSessionId }),
-        ...(nextTrigger.kind === 'webhook' ? { webhookSubscriptionId: nextTrigger.subscriptionId } : {}),
-        ...(nextActivityId === undefined ? {} : { activityId: nextActivityId }),
-        recentRuns: current.recentRuns,
+        ...(nextIssueId === undefined ? {} : { issueId: nextIssueId }),
+        ...(nextChannelId === undefined ? {} : { channelId: nextChannelId }),
+        ...(nextTrigger.kind === 'webhook' && nextTrigger.subscriptionId !== undefined ? { webhookSubscriptionId: nextTrigger.subscriptionId } : {}),
+        rev: current.rev + 1,
         createdAt: current.createdAt,
         updatedAt: now,
-        rev: current.rev + 1,
       }
       await this.deps.queue.run(async () => {
-        const domain = await this.deps.activity.openDomainForWrite()
-        const latest = await this.nextRevInDomain(domain, automationId)
+        const domain = await this.deps.store.openDomainForWrite()
+        const latest = await this.currentRowInDomain(domain, automationId)
         if (latest === undefined) throw new RemoteError(BOT_ERROR_CODES.notFound, `automation "${automationId}" does not exist`, { automationId })
         if (latest.rev !== current.rev) {
           throw new RemoteError(BOT_ERROR_CODES.conflict, 'automation revision conflict', { rev: latest.rev, entity: 'automation', automationId, requestId })
         }
-        if (nextTrigger.kind === 'webhook' && this.subscriptionExists(domain, nextTrigger.subscriptionId, automationId)) {
-          throw new RemoteError(BOT_ERROR_CODES.conflict, 'webhook subscription id already exists', {
-            entity: 'automation-webhook',
-            subscriptionId: nextTrigger.subscriptionId,
-            requestId,
-          })
-        }
         await this.writeRecordInDomain(domain, next)
       })
-      // Activity links: unlink the previous target, link the new one.
-      if (current.activityId !== nextActivityId) {
-        await this.unlinkAutomationActivity(current, current.activityId)
-        try {
-          await this.linkAutomationActivity(next, nextActivityId)
-        } catch (error) {
-          // Roll back the row if the new automation link could not be attached.
-          await this.deps.queue.run(async () => {
-            const domain = await this.deps.activity.openDomainForWrite()
-            await domain.table('automations').put(current.automationId, rowFromRecord(current) as never)
-            await this.deps.activity.touchRevision(domain, { scope: 'bot', botId: current.botId })
-          })
-          if (current.activityId !== undefined) {
-            try { await this.linkAutomationActivity(current, current.activityId) } catch { /* best-effort restore */ }
-          }
-          throw error
-        }
-      }
       this.log('info', 'updated', { automationId, botId: current.botId })
-      return this.automationDto(next)
+      return await this.automationDto(next)
     })
   }
 
-  private async allocateSubscription(requestId: string, exceptAutomationId?: string): Promise<string> {
-    return await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
-      for (let attempt = 0; attempt < 1000; attempt += 1) {
-        const candidate = await this.allocateWebhookSubscriptionId(domain, this.deps.now())
-        if (!this.subscriptionExists(domain, candidate, exceptAutomationId)) return candidate
-      }
-      throw new RemoteError(BOT_ERROR_CODES.conflict, 'could not allocate a webhook subscription id', {
-        entity: 'automation-webhook',
-        requestId,
+  private async editSchedule(
+    schedule: ScheduleServiceLike,
+    current: AutomationRecord,
+    automationId: string,
+    patch: NonNullable<Parameters<ScheduleServiceLike['edit']>[0]['patch']>,
+  ): Promise<{ readonly scheduleId?: string }> {
+    let edited: unknown
+    const updatedAt = await this.scheduleUpdatedAtFor(current)
+    try {
+      edited = await schedule.edit({
+        id: current.scheduleId as string,
+        action: 'update',
+        patch,
+        ...(updatedAt === undefined ? {} : { expectedUpdatedAt: updatedAt }),
       })
-    })
+    } catch (error) {
+      throw this.mapScheduleError(error, { automationId })
+    }
+    if (isRecord(edited) && edited.code === 'schedule_conflict') {
+      throw new RemoteError(BOT_ERROR_CODES.conflict, 'schedule task changed concurrently', { entity: 'schedule', automationId })
+    }
+    if (isRecord(edited) && edited.code === 'schedule_not_found') {
+      // The referenced task was removed outside Bots: recreate it from the rule.
+      const prompt = patch.prompt ?? await this.schedulePromptFor(current)
+      if (prompt === undefined || patch.timing === undefined) {
+        throw this.scheduleUnavailable(automationId)
+      }
+      const created = await schedule.create({
+        title: patch.title ?? current.name,
+        prompt,
+        timing: patch.timing,
+        ...(patch.target === undefined ? {} : { target: patch.target }),
+      })
+      const createdId = parseScheduleReturnedId(created)
+      if (createdId === undefined) throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule create returned no task id', { service: 'schedule', reason: 'schedule-invalid-response' })
+      if (patch.active === false) {
+        try { await schedule.edit({ id: createdId, action: 'update', patch: { active: false } }) } catch (error) { throw this.mapScheduleError(error, { automationId }) }
+      }
+      return { scheduleId: createdId }
+    }
+    return {}
   }
 
-  /** Delete one automation and its Host schedule task when present. */
+  private async scheduleUpdatedAtFor(record: AutomationRecord): Promise<string | undefined> {
+    if (record.scheduleId === undefined) return undefined
+    const schedule = this.scheduleService()
+    if (schedule === undefined || typeof schedule.view !== 'function') return undefined
+    try {
+      return parseScheduleUpdatedAt(await schedule.view({ id: record.scheduleId }))
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Delete one automation and its referenced Host schedule task when present. */
   async deleteAutomation(request: DeleteAutomationRequestDto): Promise<DeleteAutomationResultDto> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     if (!isRecord(request)) invalid('request', 'must-be-object')
-    const requestId = this.deps.activity.validateRequestId(request.requestId)
+    const requestId = this.deps.store.validateRequestId(request.requestId)
     const automationId = requiredString(request.automationId, 'automationId', 200)
     const expectedRev = request.expectedRev
     if (expectedRev !== undefined && (typeof expectedRev !== 'number' || !Number.isInteger(expectedRev) || expectedRev < 0)) {
       invalid('expectedRev', 'invalid')
     }
-    return await this.deps.activity.runIdempotent('remote:automation.delete', requestId, { automationId, expectedRev }, async () => {
+    return await this.deps.store.runIdempotent('remote:automation.delete', requestId, { automationId, expectedRev }, async () => {
       const current = await this.loadRecord(automationId)
       if (current === undefined) throw new RemoteError(BOT_ERROR_CODES.notFound, `automation "${automationId}" does not exist`, { automationId })
       if (expectedRev !== undefined && expectedRev !== current.rev) {
@@ -1239,28 +982,20 @@ export class BotAutomations {
       }
       if (current.scheduleId !== undefined) {
         const schedule = this.scheduleService()
-        if (schedule === undefined || typeof schedule.edit !== 'function') {
-          throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule service is unavailable; automation schedule task cannot be removed', {
-            service: 'schedule',
-            reason: 'schedule-unavailable',
-          })
-        }
+        if (schedule === undefined || typeof schedule.edit !== 'function') throw this.scheduleUnavailable(automationId)
         try {
           const removed = await schedule.edit({ id: current.scheduleId, action: 'delete' })
-          if (isRecord(removed) && removed.code === 'schedule_not_found') {
-            // Already removed on the Host schedule side; continue local deletion.
-          } else if (isRecord(removed) && removed.code === 'schedule_conflict') {
+          if (isRecord(removed) && removed.code === 'schedule_conflict') {
             throw new RemoteError(BOT_ERROR_CODES.conflict, 'schedule task changed concurrently', { entity: 'schedule', automationId })
           }
         } catch (error) {
           if (error instanceof RemoteError) throw error
-          const code = errorCodeOf(error)
-          if (code !== 'schedule_not_found') throw this.mapScheduleError(error, { automationId })
+          if (errorCodeOf(error) !== 'schedule_not_found') throw this.mapScheduleError(error, { automationId })
         }
       }
       await this.deps.queue.run(async () => {
-        const domain = await this.deps.activity.openDomainForWrite()
-        const latest = await this.nextRevInDomain(domain, automationId)
+        const domain = await this.deps.store.openDomainForWrite()
+        const latest = await this.currentRowInDomain(domain, automationId)
         if (latest === undefined) return
         if (latest.rev !== current.rev) {
           throw new RemoteError(BOT_ERROR_CODES.conflict, 'automation revision conflict', {
@@ -1271,17 +1006,16 @@ export class BotAutomations {
           })
         }
         await domain.table('automations').delete(automationId)
-        await this.deps.activity.touchRevision(domain, { scope: 'bot', botId: current.botId })
+        await this.deps.store.touchRevision(domain, { scope: 'bot', botId: current.botId })
       })
-      await this.unlinkAutomationActivity(current, current.activityId)
       this.log('info', 'deleted', { automationId, botId: current.botId })
       return { automationId, deleted: true }
     })
   }
 
-  /** List automations, newest first, optionally filtered by Bot. */
+  /** List automation rules, newest updated first, optionally filtered by Bot. */
   async listAutomations(options?: ListAutomationsOptionsDto): Promise<AutomationDto[]> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     const botId = options?.botId === undefined ? undefined : requiredString(options.botId, 'botId', 200)
     const domain = await this.deps.ready
     const records: AutomationRecord[] = []
@@ -1293,159 +1027,117 @@ export class BotAutomations {
     }
     records.sort((left, right) => right.updatedAt - left.updatedAt || right.createdAt - left.createdAt || left.automationId.localeCompare(right.automationId))
     const out: AutomationDto[] = []
-    for (const record of records) {
-      const synced = await this.syncScheduleRuns(record)
-      out.push(this.automationDto(synced))
-    }
+    for (const record of records) out.push(await this.automationDto(record))
     return out
   }
 
-  /** Read one automation detail including bounded recent run history. */
+  /** Read one automation rule. */
   async getAutomation(automationId: string): Promise<AutomationDto> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     const id = requiredString(automationId, 'automationId', 200)
     const record = await this.loadRecord(id)
     if (record === undefined) throw new RemoteError(BOT_ERROR_CODES.notFound, `automation "${id}" does not exist`, { automationId: id })
-    const synced = await this.syncScheduleRuns(record)
-    return this.automationDto(synced)
-  }
-
-  /** Read bounded automation run history newest first. */
-  async listAutomationRuns(options?: ListAutomationRunsOptionsDto): Promise<AutomationRunDto[]> {
-    await this.deps.activity.ensureInitialized()
-    const limit = parsePositiveLimit(options?.limit, 20)
-    const automationId = options?.automationId === undefined ? undefined : requiredString(options.automationId, 'automationId', 200)
-    const botId = options?.botId === undefined ? undefined : requiredString(options.botId, 'botId', 200)
-    if (automationId !== undefined) {
-      const record = await this.loadRecord(automationId)
-      if (record === undefined) throw new RemoteError(BOT_ERROR_CODES.notFound, `automation "${automationId}" does not exist`, { automationId })
-      if (botId !== undefined && record.botId !== botId) {
-        throw new RemoteError(BOT_ERROR_CODES.forbidden, 'automation belongs to another Bot', { reason: 'automation-owned-by-other-bot' })
-      }
-      const synced = await this.syncScheduleRuns(record)
-      return [...synced.recentRuns].reverse().slice(0, limit).map(run => runDto(run, synced.automationId))
-    }
-    const domain = await this.deps.ready
-    const all: AutomationRunRecord[] = []
-    for (const [, row] of domain.table('automations').entries()) {
-      const record = recordFromRow(row as unknown as Record<string, unknown>)
-      if (record === undefined) continue
-      if (botId !== undefined && record.botId !== botId) continue
-      const synced = await this.syncScheduleRuns(record)
-      all.push(...synced.recentRuns)
-    }
-    all.sort((left, right) => right.at - left.at || right.runId.localeCompare(left.runId))
-    return all.slice(0, limit).map(run => runDto(run, run.automationId))
+    return await this.automationDto(record)
   }
 
   /**
-   * Manually run one automation now: schedule automations call
-   * `ctx.schedule.run({id})`; webhook automations enqueue one bounded wake.
+   * Manually run one automation now: schedule rules call `ctx.schedule.run({id})`
+   * and return the schedule receipt reference; webhook rules enqueue one bounded
+   * wake. No run history is written locally.
    */
   async runAutomation(request: RunAutomationRequestDto): Promise<AutomationRunDto> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     if (!isRecord(request)) invalid('request', 'must-be-object')
-    const requestId = this.deps.activity.validateRequestId(request.requestId)
+    const requestId = this.deps.store.validateRequestId(request.requestId)
     const automationId = requiredString(request.automationId, 'automationId', 200)
-    return await this.deps.activity.runIdempotent('remote:automation.run', requestId, { automationId }, async () => {
+    return await this.deps.store.runIdempotent('remote:automation.run', requestId, { automationId }, async () => {
       const record = await this.loadRecord(automationId)
       if (record === undefined) throw new RemoteError(BOT_ERROR_CODES.notFound, `automation "${automationId}" does not exist`, { automationId })
       const now = this.deps.now()
       if (record.trigger.kind === 'schedule') {
         const schedule = this.scheduleService()
-        if (schedule === undefined) {
-          throw new RemoteError(BOT_ERROR_CODES.notReady, 'Host schedule service is unavailable', { service: 'schedule', reason: 'schedule-unavailable' })
-        }
+        if (schedule === undefined) throw this.scheduleUnavailable(automationId)
         if (record.scheduleId === undefined) {
-          return await this.recordAndReturnRun(record, {
+          return {
+            runId: `run_${randomUUID()}`,
+            automationId,
             trigger: 'manual',
             status: 'failed',
             at: now,
             errorCode: 'schedule-missing',
             summary: 'manual run failed: automation has no Host schedule task',
-          }, now)
+          }
         }
         let raw: unknown
         try {
           raw = await schedule.run({ id: record.scheduleId })
         } catch (error) {
-          throw this.mapScheduleCallError(error, 'run')
+          throw this.mapScheduleError(error, { automationId })
         }
         if (isRecord(raw) && typeof raw.code === 'string') {
           if (raw.code === 'schedule_execution_pending') {
-            return await this.recordAndReturnRun(record, {
-              trigger: 'manual',
-              status: 'scheduled',
-              at: now,
-              errorCode: 'schedule-execution-pending',
-              summary: 'manual run already queued or running for this schedule task',
-            }, now)
+            return { runId: `run_${randomUUID()}`, automationId, trigger: 'manual', status: 'scheduled', at: now, errorCode: 'schedule-execution-pending', summary: 'manual run already queued or running for this schedule task' }
           }
           if (raw.code === 'schedule_not_found') {
-            return await this.recordAndReturnRun(record, {
-              trigger: 'manual',
-              status: 'failed',
-              at: now,
-              errorCode: 'schedule_not_found',
-              summary: 'manual run failed: Host schedule task is missing',
-            }, now)
+            return { runId: `run_${randomUUID()}`, automationId, trigger: 'manual', status: 'failed', at: now, errorCode: 'schedule_not_found', summary: 'manual run failed: Host schedule task is missing' }
           }
-          return await this.recordAndReturnRun(record, {
-            trigger: 'manual',
-            status: 'failed',
-            at: now,
-            errorCode: sanitizeCode(raw.code),
-            summary: 'manual run refused by Host schedule',
-          }, now)
+          return { runId: `run_${randomUUID()}`, automationId, trigger: 'manual', status: 'failed', at: now, errorCode: sanitizeCode(raw.code), summary: 'manual run refused by Host schedule' }
         }
         const lastDelivery = isRecord(raw) && isRecord(raw.lastDelivery) ? raw.lastDelivery : undefined
         const messageId = lastDelivery !== undefined && typeof lastDelivery.messageId === 'string' ? lastDelivery.messageId : undefined
-        return await this.recordAndReturnRun(record, {
+        return {
+          runId: `run_${randomUUID()}`,
+          automationId,
           trigger: 'manual',
           status: 'delivered',
           at: now,
           ...(messageId === undefined ? {} : { scheduleMessageId: messageId }),
           summary: 'manual schedule run delivered',
-        }, now)
+        }
       }
-      const run = await this.triggerAutomationWake(record, {
-        kind: 'manual-run',
-        idempotencyKey: `automation:${automationId}:run:${requestId}`,
-        eventSummary: undefined,
+      await this.enqueueAutomationWake(record, `automation:${automationId}:run:${requestId}`, 'automation-manual', {
+        eventSummary: 'manual run requested',
       })
-      return await this.recordAndReturnRun(record, run, now)
+      return { runId: `run_${randomUUID()}`, automationId, trigger: 'manual', status: 'triggered', at: now, summary: 'manual wake queued' }
     })
   }
 
-  private async triggerAutomationWake(record: AutomationRecord, input: {
-    readonly kind: 'webhook-event' | 'manual-run'
-    readonly idempotencyKey: string
-    readonly eventType?: string
-    readonly eventSeq?: string
-    readonly subscriptionId?: string
-    readonly eventSummary?: string
-  }): Promise<Omit<AutomationRunRecord, 'runId' | 'automationId'>> {
+  private async enqueueAutomationWake(
+    record: AutomationRecord,
+    idempotencyKey: string,
+    kind: 'automation-manual' | 'automation-webhook' | 'automation-channel-event',
+    context: {
+      readonly channelId?: string
+      readonly eventType?: string
+      readonly eventSeq?: string
+      readonly eventSummary?: string
+      readonly subscriptionId?: string
+    },
+  ): Promise<void> {
     if (this.deps.wake === undefined) {
       throw new RemoteError(BOT_ERROR_CODES.notReady, 'wake outbox service is unavailable', { service: 'wake', reason: 'wake-unavailable' })
     }
-    const eventPart = input.eventSummary === undefined ? '' : ` Event ${input.eventType ?? 'webhook'} #${input.eventSeq ?? '?'}: ${input.eventSummary}`
-    // The wake digest is intentionally bounded; the full prompt remains only in the autor record.
-    const fact = truncate(`Automation ${record.title}: ${record.prompt}${eventPart}`, 280)
-    const requiredAction = input.kind === 'webhook-event'
-      ? truncate(`Review the automation event ${input.eventType ?? 'webhook'}:${input.eventSeq ?? '?'} and act on the configured prompt.`, 200)
-      : 'Run the configured automation instruction and follow Activity write guards.'
+    const eventPart = context.eventSummary === undefined
+      ? (context.eventType === undefined ? '' : ` Event ${context.eventType}${context.eventSeq === undefined ? '' : ` #${context.eventSeq}`}`)
+      : ` Event ${context.eventType ?? 'webhook'} #${context.eventSeq ?? '?'}: ${context.eventSummary}`
+    const fact = truncate(`Automation ${record.name}${eventPart}`, 280)
+    const requiredAction = truncate(
+      `Review the automation event ${context.eventType ?? 'webhook'}:${context.eventSeq ?? '?'} in Matter Agent Channel and act when needed.`,
+      200,
+    )
     try {
       await this.deps.wake.enqueue({
         botId: record.botId,
-        ...(record.activityId === undefined ? {} : { activityId: record.activityId }),
+        ...(record.issueId === undefined ? {} : { issueId: record.issueId }),
+        ...(record.channelId === undefined ? {} : { channelId: record.channelId }),
         kind: 'wake',
-        idempotencyKey: input.idempotencyKey,
+        idempotencyKey,
         digestItem: {
-          ...(record.activityId === undefined ? {} : { activityId: record.activityId }),
-          kind: input.kind === 'webhook-event' ? 'automation-webhook' : 'automation-manual',
+          ...(record.issueId === undefined ? {} : { issueId: record.issueId }),
+          kind,
           fact,
           requiredAction,
-          idempotencyKey: input.idempotencyKey,
+          idempotencyKey,
         },
       })
     } catch (error) {
@@ -1456,147 +1148,184 @@ export class BotAutomations {
         reason: sanitizeCode(code),
       })
     }
-    return {
-      trigger: input.kind === 'webhook-event' ? 'webhook' : 'manual',
-      status: 'triggered',
-      at: this.deps.now(),
-      ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
-      ...(input.eventSeq === undefined ? {} : { eventSeq: input.eventSeq }),
-      ...(input.eventSummary === undefined ? {} : { summary: truncate(input.eventSummary, 512) }),
+  }
+
+  /** Whether one webhook rule matches an inbound event (channel, subscription and type filters). */
+  private webhookRuleMatches(record: AutomationRecord, event: AutomationInboundEvent): boolean {
+    if (record.trigger.kind !== 'webhook') return false
+    const trigger = record.trigger
+    if (trigger.subscriptionId !== undefined) {
+      if (event.subscriptionId !== trigger.subscriptionId) return false
+    } else if (record.channelId !== undefined) {
+      if (event.channelId !== record.channelId) return false
+    } else {
+      return false
     }
-  }
-
-  private async recordAndReturnRun(
-    record: AutomationRecord,
-    run: Omit<AutomationRunRecord, 'runId' | 'automationId'>,
-    now: number,
-  ): Promise<AutomationRunDto> {
-    let entry: AutomationRunRecord | undefined
-    await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
-      const current = await this.nextRevInDomain(domain, record.automationId)
-      if (current === undefined) throw new RemoteError(BOT_ERROR_CODES.notFound, `automation "${record.automationId}" does not exist`, { automationId: record.automationId })
-      const next = this.appendRun(current, run, now)
-      entry = next.recentRuns[next.recentRuns.length - 1]
-      await this.writeRecordInDomain(domain, next)
-    })
-    if (entry === undefined) throw new RemoteError(BOT_ERROR_CODES.notReady, 'automation run was not recorded', { service: 'storageDomain' })
-    this.log('info', 'run-recorded', { automationId: record.automationId, botId: record.botId, runId: entry.runId, code: entry.errorCode })
-    return runDto(entry, record.automationId)
+    if (trigger.events.includes('*')) return true
+    return trigger.events.includes(event.eventType)
   }
 
   /**
-   * Ingest one inbound webhook/event. Idempotent on
-   * `<subscriptionId>:<eventSeq>`; stores only a bounded summary, never the
-   * raw body or any secret, and never changes any Activity main status.
+   * Ingest one bounded event from a thin entry (experimental webhook runtime or
+   * Matter Channel SSE). Matched enabled webhook rules enqueue one wake each;
+   * the wake outbox idempotency key (`<automationId>:<sourceEventId>`) makes
+   * repeated deliveries of the same source event a no-op.
    */
-  async handleWebhookEvent(input: AutomationWebhookEventInput): Promise<AutomationRunDto> {
-    await this.deps.activity.ensureInitialized()
-    if (!isRecord(input)) invalid('event', 'must-be-object')
-    const subscriptionId = requiredString(input.subscriptionId, 'subscriptionId', 120)
-    const eventSeqRaw = input.eventSeq
-    if (typeof eventSeqRaw !== 'string' || eventSeqRaw.trim().length === 0 || eventSeqRaw.length > 120) invalid('eventSeq', 'invalid')
-    const eventSeq = eventSeqRaw.trim()
-    const eventType = input.eventType === undefined ? undefined : requiredString(input.eventType, 'eventType', 100)
-    const summary = input.summary === undefined ? undefined : truncate(input.summary, 1024)
-    const idempotencyKey = `${subscriptionId}:${eventSeq}`
-    if (idempotencyKey.length > 500) invalid('eventSeq', 'invalid')
-    await this.deps.activity.ensureInitialized()
-    return await this.deps.activity.runIdempotent('automation:webhook', idempotencyKey, {
-      subscriptionId,
-      eventSeq,
-      ...(eventType === undefined ? {} : { eventType }),
+  async ingressInboundEvent(event: AutomationInboundEvent): Promise<AutomationIngressResult> {
+    const sourceEventId = requiredString(event.sourceEventId, 'sourceEventId', 200)
+    const eventType = requiredString(event.eventType, 'eventType', 120)
+    const channelId = event.channelId === undefined ? undefined : requiredString(event.channelId, 'channelId', 80)
+    const subscriptionId = event.subscriptionId === undefined ? undefined : requiredString(event.subscriptionId, 'subscriptionId', 80)
+    const summary = event.summary === undefined ? undefined : truncate(event.summary, 1024)
+    await this.deps.store.ensureInitialized()
+    const domain = await this.deps.ready
+    const normalized: AutomationInboundEvent = {
+      sourceEventId,
+      eventType,
+      ...(channelId === undefined ? {} : { channelId }),
+      ...(subscriptionId === undefined ? {} : { subscriptionId }),
       ...(summary === undefined ? {} : { summary }),
-    }, async () => {
-      const domain = await this.deps.ready
-      let matched: AutomationRecord | undefined
-      for (const [, row] of domain.table('automations').entries()) {
-        const record = recordFromRow(row as unknown as Record<string, unknown>)
-        if (record === undefined) continue
-        if (record.trigger.kind === 'webhook' && record.trigger.subscriptionId === subscriptionId) {
-          matched = record
-          break
-        }
+    }
+    let matched = 0
+    let triggered = 0
+    let skipped = 0
+    for (const [, row] of domain.table('automations').entries()) {
+      const record = recordFromRow(row as unknown as Record<string, unknown>)
+      if (record === undefined || record.trigger.kind !== 'webhook') continue
+      if (!this.webhookRuleMatches(record, normalized)) continue
+      matched += 1
+      if (!record.enabled) {
+        skipped += 1
+        continue
       }
-      if (matched === undefined) {
-        throw new RemoteError(BOT_ERROR_CODES.notFound, `no automation subscribes to ${subscriptionId}`, { subscriptionId })
-      }
-      if (matched.trigger.kind !== 'webhook') {
-        throw new RemoteError(BOT_ERROR_CODES.notFound, `no automation subscribes to ${subscriptionId}`, { subscriptionId })
-      }
-      const now = this.deps.now()
-      if (!matched.enabled) {
-        const run = await this.recordAndReturnRun(matched, {
-          trigger: 'webhook',
-          status: 'skipped',
-          at: now,
-          subscriptionId,
-          eventSeq,
-          summary: 'automation is paused',
-        }, now)
-        this.metrics?.increment('automation_event_skipped', 1, { reason: 'paused' })
-        return run
-      }
-      const events = matched.trigger.kind === 'webhook' ? matched.trigger.events : ['*']
-      const typeMatches = eventType === undefined
-        ? events.includes('*')
-        : events.includes('*') || events.includes(eventType)
-      if (!typeMatches) {
-        const run = await this.recordAndReturnRun(matched, {
-          trigger: 'webhook',
-          status: 'skipped',
-          at: now,
-          subscriptionId,
-          eventSeq,
-          summary: 'event type not subscribed',
-        }, now)
-        this.metrics?.increment('automation_event_skipped', 1, { reason: 'filtered' })
-        return run
-      }
-      const run = await this.triggerAutomationWake(matched, {
-        kind: 'webhook-event',
-        idempotencyKey,
-        subscriptionId,
-        eventSeq,
-        ...(eventType === undefined ? {} : { eventType }),
-        ...(summary === undefined ? {} : { eventSummary: summary }),
+      const idempotencyKey = `automation:${record.automationId}:event:${sourceEventId}`
+      await this.enqueueAutomationWake(record, idempotencyKey, 'automation-webhook', {
+        ...(normalized.channelId === undefined ? {} : { channelId: normalized.channelId }),
+        ...(normalized.subscriptionId === undefined ? {} : { subscriptionId: normalized.subscriptionId }),
+        eventType: normalized.eventType,
+        eventSeq: sourceEventId,
+        ...(normalized.summary === undefined ? {} : { eventSummary: normalized.summary }),
       })
-      const dto = await this.recordAndReturnRun(matched, run, now)
-      this.metrics?.increment('automation_event_triggered', 1, { automationId: matched.automationId })
-      return dto
+      triggered += 1
+      this.metrics?.increment('automation_event_triggered', 1, { automationId: record.automationId })
+    }
+    if (matched > 0) this.log('info', 'event-ingested', { code: `${eventType}:matched=${matched} triggered=${triggered} skipped=${skipped}` })
+    return { matched, triggered, skipped }
+  }
+
+  /**
+   * Map one experimental `ctx.webhookRuntime` delivery into the thin entry.
+   * The runtime owns provider authentication; this validates only the bounded
+   * event summary and deduplicates on the provider `source` + `deliveryId`.
+   */
+  async handleWebhookDelivery(delivery: Readonly<{
+    readonly kind: string
+    readonly source: string
+    readonly deliveryId: string
+    readonly event: unknown
+    readonly receivedAt: number
+  }>): Promise<AutomationIngressResult | undefined> {
+    if (!isRecord(delivery)) return undefined
+    const source = typeof delivery.source === 'string' && delivery.source.length > 0 ? delivery.source : undefined
+    const deliveryId = typeof delivery.deliveryId === 'string' && delivery.deliveryId.length > 0 ? delivery.deliveryId : undefined
+    if (source === undefined || deliveryId === undefined) return undefined
+    const raw = isRecord(delivery.event) ? delivery.event : {}
+    const eventType = typeof raw['eventType'] === 'string' && raw['eventType'].length > 0
+      ? raw['eventType']
+      : typeof raw['type'] === 'string' && raw['type'].length > 0
+        ? raw['type']
+        : 'event/received'
+    const channelId = typeof raw['channelId'] === 'string' && raw['channelId'].length > 0 ? raw['channelId'] : undefined
+    const subscriptionId = typeof raw['subscriptionId'] === 'string' && raw['subscriptionId'].length > 0
+      ? raw['subscriptionId']
+      : typeof raw['webhookId'] === 'string' && raw['webhookId'].length > 0
+        ? raw['webhookId']
+        : undefined
+    const summarySource = typeof raw['summary'] === 'string' ? raw['summary'] : undefined
+    return await this.ingressInboundEvent({
+      sourceEventId: `${source}:${deliveryId}`,
+      eventType,
+      ...(channelId === undefined ? {} : { channelId }),
+      ...(subscriptionId === undefined ? {} : { subscriptionId }),
+      ...(summarySource === undefined ? {} : { summary: summarySource }),
     })
   }
 
   /**
-   * Retention cleanup: prune automation run history by `retention.eventsDays`
-   * (automation rows themselves are kept until owner deletion; there is no
-   * explicit retention limit in §16.15), expire idempotency keys, expire
-   * outbox sent/dead rows, old terminal worker runs, and old non-active
-   * Activity events. Updates `global.lastCleanupAt`.
+   * Route one Matter `channel/*` frame from the shared SSE consumer into the
+   * webhook rules (Matter Channel event source). The per-channel cursor in
+   * `event_cursors` records the last observed frame seq; repeated frames are
+   * deduplicated by the wake outbox idempotency key.
+   */
+  async handleChannelFrame(frame: {
+    readonly seq: number
+    readonly type: string
+    readonly entityKind?: string
+    readonly entityId?: string
+    readonly fields?: Readonly<Record<string, { readonly from?: unknown; readonly to?: unknown }>>
+  }): Promise<AutomationIngressResult | undefined> {
+    if (!frame.type.startsWith('channel/')) return undefined
+    if (frame.type === 'channel/webhook-alert') return undefined
+    const fields = frame.fields ?? {}
+    const valueOf = (key: string): string | undefined => {
+      const raw = fields[key]?.to
+      return typeof raw === 'string' && raw.length > 0 ? raw : undefined
+    }
+    const channelId = valueOf('channelId') ?? (frame.entityKind === 'channel' ? frame.entityId : undefined)
+    const subscriptionId = frame.type === 'channel/webhook-delivery' ? valueOf('webhookId') : undefined
+    if (channelId === undefined && subscriptionId === undefined) return undefined
+    const summary = truncate(
+      [
+        valueOf('status') ?? valueOf('kind') ?? '',
+        valueOf('eventType') ?? '',
+        valueOf('deliveryId') ?? valueOf('messageId') ?? frame.entityId ?? '',
+      ].filter(part => part.length > 0).join(' '),
+      256,
+    )
+    const result = await this.ingressInboundEvent({
+      sourceEventId: `channel:${frame.seq}`,
+      eventType: frame.type,
+      ...(channelId === undefined ? {} : { channelId }),
+      ...(subscriptionId === undefined ? {} : { subscriptionId }),
+      ...(summary.length === 0 ? {} : { summary }),
+    })
+    if (channelId !== undefined && frame.seq > 0) {
+      await this.deps.queue.run(async () => {
+        const domain = await this.deps.store.openDomainForWrite()
+        const key = `${AUTOMATION_CHANNEL_CURSOR_PREFIX}${channelId}`
+        const current = domain.table('event_cursors').get(key) as unknown as { readonly cursor?: number; readonly updatedAt?: number } | undefined
+        if (current !== undefined && typeof current.cursor === 'number' && current.cursor >= frame.seq) return
+        await domain.table('event_cursors').put(key, { cursorKey: key, cursor: frame.seq, updatedAt: this.deps.now() } as never)
+      })
+    }
+    return result
+  }
+
+  /** Read one thin-entry cursor for diagnostics/tests. */
+  async eventCursor(cursorKey: string): Promise<number | undefined> {
+    await this.deps.store.ensureInitialized()
+    const domain = await this.deps.ready
+    const row = domain.table('event_cursors').get(cursorKey) as unknown as { readonly cursor?: number } | undefined
+    return typeof row?.cursor === 'number' ? row.cursor : undefined
+  }
+
+  /**
+   * Retention cleanup: expire idempotency keys, sent/dead outbox rows, old
+   * terminal worker runs, and old `bot_events` audit rows (`eventsDays`).
+   * Rules and schedule history are never pruned here (`ctx.schedule` owns task
+   * retention; frozen legacy directories are untouched). Updates `global.lastCleanupAt`.
    */
   async runCleanup(nowArg?: number): Promise<AutomationCleanupResult> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     const now = nowArg ?? this.deps.now()
     const retention = this.deps.config.retention
     const day = 86_400_000
-    const eventsCutoff = now - Math.max(0, retention.eventsDays) * day
     const outboxSentCutoff = now - Math.max(0, retention.outboxSentDays) * day
     const outboxDeadCutoff = now - Math.max(0, retention.outboxDeadDays) * day
     const workerRunsCutoff = now - Math.max(0, retention.workerRunsDays) * day
-    const groupMessagesCutoff = now - 180 * day
+    const eventsCutoff = now - Math.max(0, retention.eventsDays) * day
     return await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
-      let automationRowsUpdated = 0
-      let runsPruned = 0
-      for (const [key, row] of [...domain.table('automations').entries()]) {
-        const record = recordFromRow(row as unknown as Record<string, unknown>)
-        if (record === undefined) continue
-        const kept = record.recentRuns.filter(run => run.at >= eventsCutoff).slice(-MAX_RUNS_RETAINED)
-        if (kept.length === record.recentRuns.length) continue
-        runsPruned += record.recentRuns.length - kept.length
-        automationRowsUpdated += 1
-        await domain.table('automations').put(key, rowFromRecord({ ...record, recentRuns: kept }) as never)
-      }
+      const domain = await this.deps.store.openDomainForWrite()
       let idempotencyKeysDeleted = 0
       for (const [key, row] of [...domain.table('idempotency_keys').entries()]) {
         if (typeof row.expiresAt === 'number' && row.expiresAt <= now) {
@@ -1624,71 +1353,79 @@ export class BotAutomations {
           workerRunsDeleted += 1
         }
       }
-      let activityEventsDeleted = 0
-      const activeActivities = new Set<string>()
-      for (const [, sidecar] of domain.table('activity_sidecar').entries()) {
-        if (typeof sidecar.activityId === 'string') {
-          const terminal = sidecar.status === 'done' || sidecar.status === 'canceled' || sidecar.status === 'duplicate'
-          if (!terminal) activeActivities.add(sidecar.activityId)
+      let botEventsDeleted = 0
+      for (const [key, row] of [...domain.table('bot_events').entries()]) {
+        if (typeof row.at === 'number' && row.at < eventsCutoff) {
+          await domain.table('bot_events').delete(key)
+          botEventsDeleted += 1
         }
-      }
-      for (const [key, row] of [...domain.table('activity_events').entries()]) {
-        if (typeof row.at !== 'number' || row.at >= eventsCutoff) continue
-        if (typeof row.activityId === 'string' && activeActivities.has(row.activityId)) continue
-        await domain.table('activity_events').delete(key)
-        activityEventsDeleted += 1
       }
       const global = domain.global.get()
-      let groupMessagesDeleted = 0
-      for (const [key, row] of [...domain.table('group_messages').entries()]) {
-        if (typeof row.createdAt === 'number' && row.createdAt < groupMessagesCutoff) {
-          await domain.table('group_messages').delete(key)
-          groupMessagesDeleted += 1
-        }
-      }
       await domain.global.set({ ...global, lastCleanupAt: now })
       this.log('info', 'cleanup', {
-        count: runsPruned + idempotencyKeysDeleted + outboxDeleted + workerRunsDeleted + activityEventsDeleted + groupMessagesDeleted,
-        code: `automationRows=${automationRowsUpdated}`,
+        code: `idempotency=${idempotencyKeysDeleted} outbox=${outboxDeleted} workerRuns=${workerRunsDeleted} botEvents=${botEventsDeleted}`,
       })
-      return {
-        automationRowsUpdated,
-        runsPruned,
-        idempotencyKeysDeleted,
-        outboxDeleted,
-        workerRunsDeleted,
-        activityEventsDeleted,
-        groupMessagesDeleted,
-      }
+      return { idempotencyKeysDeleted, outboxDeleted, workerRunsDeleted, botEventsDeleted }
     })
   }
 
-  private async syncAllScheduleRuns(): Promise<void> {
-    try {
-      await this.deps.activity.ensureInitialized()
-      const domain = await this.deps.ready
-      for (const [, row] of domain.table('automations').entries()) {
-        const record = recordFromRow(row as unknown as Record<string, unknown>)
-        if (record === undefined || record.trigger.kind !== 'schedule' || record.scheduleId === undefined) continue
-        await this.syncScheduleRuns(record)
+  /**
+   * Register the experimental `ctx.webhookRuntime` rule when that service is
+   * mounted; absent, the thin entry degrades to the Matter Channel event source
+   * and `automationDto.degradedReason` reports `webhook-runtime-unavailable`.
+   * Mounting is observed through `ctx.inject(['webhookRuntime'], ...)`.
+   */
+  private installWebhookRuntimeRule(): void {
+    if (this.webhookRuntimeRequested) return
+    this.webhookRuntimeRequested = true
+    const registerNow = (scope: Context): (() => void) => {
+      const runtime = getHostService<WebhookRuntimeLike>(scope, 'webhookRuntime')
+      if (runtime === undefined || typeof runtime.register !== 'function') return () => {}
+      try {
+        const dispose = runtime.register({
+          id: 'dsh-bots-automations',
+          kind: AUTOMATION_WEBHOOK_KIND,
+          run: async (delivery) => {
+            try {
+              await this.handleWebhookDelivery(delivery)
+            } catch (error) {
+              this.log('warn', 'webhook-delivery-failed', { code: errorCodeOf(error) })
+            }
+            return null
+          },
+        })
+        this.log('info', 'webhook-runtime-registered', {})
+        return () => {
+          try { void dispose?.() } catch { /* rule may already be gone */ }
+        }
+      } catch (error) {
+        this.log('warn', 'webhook-runtime-register-failed', { code: errorCodeOf(error) })
+        return () => {}
       }
-    } catch (error) {
-      this.log('warn', 'schedule-sync-failed', { code: errorCodeOf(error) })
     }
+    if (typeof this.ctx.inject === 'function') {
+      try {
+        this.ctx.inject(['webhookRuntime'], (scope) => {
+          const dispose = registerNow(scope)
+          const effect = (scope as unknown as { readonly effect?: (cb: () => () => void, label?: string) => unknown }).effect
+          if (typeof effect === 'function') {
+            try {
+              effect.call(scope, () => dispose, 'dsh-bots: automation webhook runtime rule')
+              return
+            } catch { /* fall through to immediate cleanup ownership */ }
+          }
+          dispose()
+        })
+        return
+      } catch {
+        // Fall through to the synchronous lookup below.
+      }
+    }
+    this.webhookRuleOff = registerNow(this.ctx)
   }
 
   /** Register the scheduler `cleanup` handler and daily cleanup timer (owned by ctx.effect). */
   start(): void {
-    if (this.scheduleListenerOff === undefined) {
-      const on = (this.ctx as unknown as { readonly on?: (name: string, listener: (...args: unknown[]) => void) => (() => void) | undefined }).on
-      if (typeof on === 'function') {
-        try {
-          this.scheduleListenerOff = on.call(this.ctx, 'schedule/changed', () => { void this.syncAllScheduleRuns() })
-        } catch {
-          this.scheduleListenerOff = undefined
-        }
-      }
-    }
     if (this.cleanupHandlerOff === undefined && this.deps.scheduler !== undefined && typeof this.deps.scheduler.registerHandler === 'function') {
       this.cleanupHandlerOff = this.deps.scheduler.registerHandler('cleanup', async () => {
         await this.runCleanup()
@@ -1701,6 +1438,7 @@ export class BotAutomations {
       timer.unref?.()
       this.cleanupTimer = timer
     }
+    this.installWebhookRuntimeRule()
     const effect = (this.ctx as unknown as { readonly effect?: (cb: () => () => void, label?: string) => unknown }).effect
     if (typeof effect === 'function') {
       effect.call(this.ctx, () => () => {
@@ -1721,164 +1459,19 @@ export class BotAutomations {
     }
   }
 
-  /** Stop the cleanup timer and scheduler handler registration. */
+  /** Stop the cleanup timer, scheduler handler registration, and webhook runtime rule. */
   dispose(): void {
     if (this.cleanupTimer !== undefined) {
       clearInterval(this.cleanupTimer)
       this.cleanupTimer = undefined
     }
-    if (this.scheduleListenerOff !== undefined) {
-      try { this.scheduleListenerOff() } catch { /* listener may already be gone */ }
-      this.scheduleListenerOff = undefined
+    if (this.webhookRuleOff !== undefined) {
+      try { void this.webhookRuleOff() } catch { /* rule may already be gone */ }
+      this.webhookRuleOff = undefined
     }
     if (this.cleanupHandlerOff !== undefined) {
       try { this.cleanupHandlerOff() } catch { /* handler may already be gone */ }
       this.cleanupHandlerOff = undefined
     }
   }
-
-  /**
-   * Mount the inbound automation webhook route on the optional DSH webServer.
-   * Returns a disposer; absent webServer keeps the durable host method
-   * `handleWebhookEvent` available as the documented host extension point.
-   */
-  installWebhookRoute(): (() => void) | undefined {
-    const server = getHostService<AutomationWebServerLike>(this.ctx, 'webServer')
-    if (server === undefined || typeof server.register !== 'function') return undefined
-    const tokenRef = this.deps.config.automations.webhookCredentialRef
-    const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-      await this.handleWebhookHttp(req, res, tokenRef)
-    }
-    try {
-      const dispose = server.register({
-        kind: 'exact',
-        path: this.webhookPath,
-        auth: 'anonymous',
-        handler: (req, res) => { void handler(req, res) },
-      })
-      return () => { try { dispose() } catch { /* route may already be removed */ } }
-    } catch (error) {
-      this.log('warn', 'webhook-route-failed', { code: errorCodeOf(error) })
-      return undefined
-    }
-  }
-
-  /**
-   * HTTP handler for the inbound automation webhook route. Accepts POST JSON
-   * `{ subscriptionId, eventSeq, eventType?, summary? }` authenticated by a
-   * Bearer token resolved from `config.automations.webhookCredentialRef`.
-   */
-  async handleWebhookHttp(req: IncomingMessage, res: ServerResponse, tokenRef = this.deps.config.automations.webhookCredentialRef): Promise<void> {
-    try {
-      if (req.method !== 'POST') {
-        res.setHeader('allow', 'POST')
-        sendJson(res, 405, { ok: false, error: { code: 'webhook-method-not-allowed', message: 'POST is required' } })
-        return
-      }
-      const token = await resolveCredentialRef(this.ctx, tokenRef, this.deps.resolveCredential)
-      if (token === undefined) {
-        sendJson(res, 503, { ok: false, error: { code: 'webhook-not-ready', message: 'webhook credential is not available' } })
-        return
-      }
-      const header = typeof req.headers.authorization === 'string' ? req.headers.authorization : ''
-      const provided = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
-      const expectedHash = createHash('sha256').update(token).digest()
-      const actualHash = createHash('sha256').update(provided).digest()
-      if (provided.length === 0 || !timingSafeEqual(expectedHash, actualHash)) {
-        sendJson(res, 401, { ok: false, error: { code: 'webhook-unauthorized', message: 'webhook bearer token is invalid' } })
-        return
-      }
-      let rawBody: string
-      try {
-        rawBody = await readRequestBody(req)
-      } catch (error) {
-        sendJson(res, 413, { ok: false, error: { code: 'webhook-body-too-large', message: 'webhook body is too large' } })
-        return
-      }
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(rawBody) as unknown
-      } catch {
-        sendJson(res, 400, { ok: false, error: { code: 'webhook-invalid-json', message: 'webhook body must be JSON' } })
-        return
-      }
-      if (!isRecord(parsed)) {
-        sendJson(res, 400, { ok: false, error: { code: 'webhook-invalid-body', message: 'webhook body must be an object' } })
-        return
-      }
-      const subscriptionId = typeof parsed.subscriptionId === 'string' ? parsed.subscriptionId.trim() : ''
-      const eventSeq = typeof parsed.eventSeq === 'string'
-        ? parsed.eventSeq.trim()
-        : typeof parsed.eventSeq === 'number' && Number.isFinite(parsed.eventSeq) ? String(parsed.eventSeq) : ''
-      if (subscriptionId.length === 0 || subscriptionId.length > 120 || eventSeq.length === 0 || eventSeq.length > 120) {
-        sendJson(res, 400, { ok: false, error: { code: 'webhook-invalid-body', message: 'subscriptionId and eventSeq are required' } })
-        return
-      }
-      const run = await this.handleWebhookEvent({
-        subscriptionId,
-        eventSeq,
-        ...(typeof parsed.eventType === 'string' ? { eventType: parsed.eventType } : {}),
-        ...(typeof parsed.summary === 'string' ? { summary: parsed.summary } : {}),
-      })
-      this.log('info', 'webhook-delivered', { runId: run.runId, subscriptionId, eventSeq })
-      sendJson(res, 200, { ok: true, run })
-    } catch (error) {
-      if (error instanceof RemoteError) {
-        const status = error.code === BOT_ERROR_CODES.notFound
-          ? 404
-          : error.code === BOT_ERROR_CODES.invalid
-            ? 400
-            : error.code === BOT_ERROR_CODES.forbidden
-              ? 403
-              : error.code === BOT_ERROR_CODES.conflict
-                ? 409
-                : error.code === BOT_ERROR_CODES.notReady || error.code === BOT_ERROR_CODES.upstreamUnavailable
-                  ? 503
-                  : 500
-        sendJson(res, status, { ok: false, error: { code: error.code, message: error.message } })
-        return
-      }
-      this.log('warn', 'webhook-handler-failed', { code: errorCodeOf(error) })
-      sendJson(res, 500, { ok: false, error: { code: 'webhook-internal-error', message: 'webhook handling failed' } })
-    }
-  }
-}
-
-/**
- * Install the inbound webhook route when the optional DSH `webServer` service
- * mounts. When no webServer exists in the profile, the route is not mounted and
- * the service method `handleWebhookEvent` remains the documented host
- * extension point.
- */
-export function installAutomationWebhookRoute(ctx: Context, automations: BotAutomations): void {
-  ctx.inject(['webServer'], (scope) => {
-    const server = getHostService<AutomationWebServerLike>(scope, 'webServer')
-    if (server === undefined || typeof server.register !== 'function') return
-    let dispose: (() => void) | undefined
-    const installed = automations.installWebhookRoute()
-    if (installed !== undefined) dispose = installed
-    if (dispose === undefined) return
-    const effect = (scope as unknown as { readonly effect?: (cb: () => () => void, label?: string) => unknown }).effect
-    if (typeof effect === 'function') {
-      try {
-        effect.call(scope, () => () => { try { dispose?.() } catch { /* route already gone */ } }, 'dsh-bots: automation webhook route')
-        return
-      } catch {
-        // Fall through to ctx-level cleanup.
-      }
-    }
-    ctx.effect(() => () => { try { dispose?.() } catch { /* route already gone */ } }, 'dsh-bots: automation webhook route')
-  })
-}
-
-/** Normalize one trigger input for patch DTO storage before final webhook id resolution. */
-function normalizeTriggerInputToStoredForDto(value: unknown): AutomationTriggerRecord {
-  const input = normalizeTriggerInput(value)
-  if (input.kind === 'schedule') return { kind: 'schedule', timing: input.timing }
-  return { kind: 'webhook', subscriptionId: input.subscriptionId ?? '', events: input.events }
-}
-
-/** Safe reason fragment for error details. */
-function safeReason(code: string): string {
-  return code.replace(/[^A-Za-z0-9_.:/-]/g, '_').slice(0, 100)
 }

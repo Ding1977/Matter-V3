@@ -1,0 +1,199 @@
+{"t":"2026-12-27T21:24:05.794Z","proto":"imap","event":"connect","n":1}
+{"t":"2026-12-27T21:24:05.796Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:05.798Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:05.799Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:05.800Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:05.800Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:05.801Z","proto":"imap","event":"command","line":"LIST \"\" \"*\""}
+{"t":"2026-12-27T21:24:05.803Z","proto":"imap","event":"command","line":"STATUS INBOX (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:05.803Z","proto":"imap","event":"command","line":"STATUS Sent (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:05.803Z","proto":"imap","event":"command","line":"STATUS Drafts (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:05.804Z","proto":"imap","event":"command","line":"STATUS Trash (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:05.804Z","proto":"imap","event":"command","line":"STATUS Junk (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:05.804Z","proto":"imap","event":"command","line":"STATUS Archive (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:05.805Z","proto":"imap","event":"command","line":"STATUS Projects (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:05.805Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:05.806Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:24:05.807Z","proto":"imap","event":"connect","n":2}
+{"t":"2026-12-27T21:24:05.808Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:05.808Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:05.809Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:05.809Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:05.809Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:05.810Z","proto":"imap","event":"command","line":"LIST \"\" \"INBOX\" RETURN (SPECIAL-USE CHILDREN SUBSCRIBED)"}
+{"t":"2026-12-27T21:24:05.810Z","proto":"imap","event":"command","line":"LSUB \"\" \"INBOX\""}
+{"t":"2026-12-27T21:24:05.811Z","proto":"imap","event":"command","line":"EXAMINE INBOX"}
+{"t":"2026-12-27T21:24:05.811Z","proto":"imap","event":"command","line":"FETCH 1:2 (UID FLAGS BODYSTRUCTURE ENVELOPE INTERNALDATE RFC822.SIZE)"}
+{"t":"2026-12-27T21:24:05.814Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:05.815Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:24:07.310Z","proto":"imap","event":"connect","n":3}
+{"t":"2026-12-27T21:24:07.311Z","proto":"smtp","event":"connect","n":1}
+{"t":"2026-12-27T21:24:07.312Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:07.313Z","proto":"smtp","event":"command","line":"EHLO localhost"}
+{"t":"2026-12-27T21:24:07.313Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:07.314Z","proto":"smtp","event":"command","line":"AUTH PLAIN <redacted>"}
+{"t":"2026-12-27T21:24:07.315Z","proto":"smtp","event":"auth","user":"owner@example.test","ok":false}
+{"t":"2026-12-27T21:24:07.315Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:07.316Z","proto":"smtp","event":"close"}
+{"t":"2026-12-27T21:24:07.316Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:07.318Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:07.319Z","proto":"imap","event":"command","line":"LIST \"\" \"*\""}
+{"t":"2026-12-27T21:24:07.320Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:07.321Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:24:09.663Z","proto":"imap","event":"connect","n":4}
+{"t":"2026-12-27T21:24:09.664Z","proto":"smtp","event":"connect","n":2}
+{"t":"2026-12-27T21:24:09.666Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:09.668Z","proto":"smtp","event":"command","line":"EHLO localhost"}
+{"t":"2026-12-27T21:24:09.668Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:09.670Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:09.670Z","proto":"smtp","event":"command","line":"AUTH PLAIN <redacted>"}
+{"t":"2026-12-27T21:24:09.671Z","proto":"smtp","event":"auth","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:09.671Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:09.672Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:09.672Z","proto":"smtp","event":"command","line":"QUIT"}
+{"t":"2026-12-27T21:24:09.673Z","proto":"imap","event":"command","line":"LIST \"\" \"*\""}
+{"t":"2026-12-27T21:24:09.674Z","proto":"smtp","event":"close"}
+{"t":"2026-12-27T21:24:09.674Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:09.675Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:24:26.621Z","proto":"imap","event":"connect","n":5}
+{"t":"2026-12-27T21:24:26.622Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:26.623Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:26.624Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:26.624Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:26.625Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:26.625Z","proto":"imap","event":"command","line":"LIST \"\" \"INBOX\" RETURN (SPECIAL-USE CHILDREN SUBSCRIBED)"}
+{"t":"2026-12-27T21:24:26.626Z","proto":"imap","event":"command","line":"LSUB \"\" \"INBOX\""}
+{"t":"2026-12-27T21:24:26.626Z","proto":"imap","event":"command","line":"EXAMINE INBOX"}
+{"t":"2026-12-27T21:24:26.627Z","proto":"imap","event":"command","line":"UID FETCH 2 (UID RFC822.SIZE BODY.PEEK[])"}
+{"t":"2026-12-27T21:24:26.628Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:26.629Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:24:48.170Z","proto":"imap","event":"connect","n":6}
+{"t":"2026-12-27T21:24:48.171Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:48.171Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:48.172Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:48.173Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:48.174Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:48.174Z","proto":"imap","event":"command","line":"LIST \"\" \"*\""}
+{"t":"2026-12-27T21:24:48.175Z","proto":"imap","event":"command","line":"STATUS INBOX (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:48.175Z","proto":"imap","event":"command","line":"STATUS Sent (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:48.176Z","proto":"imap","event":"command","line":"STATUS Drafts (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:48.176Z","proto":"imap","event":"command","line":"STATUS Trash (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:48.176Z","proto":"imap","event":"command","line":"STATUS Junk (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:48.177Z","proto":"imap","event":"command","line":"STATUS Archive (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:48.178Z","proto":"imap","event":"command","line":"STATUS Projects (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:48.178Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:48.180Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:24:48.184Z","proto":"imap","event":"connect","n":7}
+{"t":"2026-12-27T21:24:48.185Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:48.185Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:48.186Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:48.186Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:48.187Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:48.188Z","proto":"imap","event":"command","line":"LIST \"\" \"INBOX\" RETURN (SPECIAL-USE CHILDREN SUBSCRIBED)"}
+{"t":"2026-12-27T21:24:48.189Z","proto":"imap","event":"command","line":"LSUB \"\" \"INBOX\""}
+{"t":"2026-12-27T21:24:48.190Z","proto":"imap","event":"command","line":"EXAMINE INBOX"}
+{"t":"2026-12-27T21:24:48.191Z","proto":"imap","event":"command","line":"FETCH 1:2 (UID FLAGS BODYSTRUCTURE ENVELOPE INTERNALDATE RFC822.SIZE)"}
+{"t":"2026-12-27T21:24:48.192Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:48.193Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:24:52.828Z","proto":"smtp","event":"connect","n":3}
+{"t":"2026-12-27T21:24:52.830Z","proto":"smtp","event":"command","line":"EHLO localhost"}
+{"t":"2026-12-27T21:24:52.832Z","proto":"smtp","event":"command","line":"AUTH PLAIN <redacted>"}
+{"t":"2026-12-27T21:24:52.833Z","proto":"smtp","event":"auth","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:52.835Z","proto":"smtp","event":"command","line":"MAIL FROM:<owner@example.test>"}
+{"t":"2026-12-27T21:24:52.836Z","proto":"smtp","event":"command","line":"RCPT TO:<bob@example.net>"}
+{"t":"2026-12-27T21:24:52.837Z","proto":"smtp","event":"command","line":"DATA"}
+{"t":"2026-12-27T21:24:52.838Z","proto":"smtp","event":"data","from":"owner@example.test","rcpt":["bob@example.net"],"bytes":2326}
+{"t":"2026-12-27T21:24:52.838Z","proto":"smtp","event":"command","line":"QUIT"}
+{"t":"2026-12-27T21:24:52.839Z","proto":"smtp","event":"close"}
+{"t":"2026-12-27T21:24:55.909Z","proto":"imap","event":"connect","n":8}
+{"t":"2026-12-27T21:24:55.910Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:55.910Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:55.911Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:55.911Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:55.911Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:55.912Z","proto":"imap","event":"command","line":"LIST \"\" \"*\""}
+{"t":"2026-12-27T21:24:55.912Z","proto":"imap","event":"command","line":"STATUS INBOX (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:55.913Z","proto":"imap","event":"command","line":"STATUS Sent (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:55.913Z","proto":"imap","event":"command","line":"STATUS Drafts (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:55.913Z","proto":"imap","event":"command","line":"STATUS Trash (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:55.914Z","proto":"imap","event":"command","line":"STATUS Junk (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:55.914Z","proto":"imap","event":"command","line":"STATUS Archive (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:55.915Z","proto":"imap","event":"command","line":"STATUS Projects (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:55.915Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:55.915Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:24:55.917Z","proto":"imap","event":"connect","n":9}
+{"t":"2026-12-27T21:24:55.917Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:55.917Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:55.918Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:55.918Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:55.918Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:55.919Z","proto":"imap","event":"command","line":"LIST \"\" \"INBOX\" RETURN (SPECIAL-USE CHILDREN SUBSCRIBED)"}
+{"t":"2026-12-27T21:24:55.919Z","proto":"imap","event":"command","line":"LSUB \"\" \"INBOX\""}
+{"t":"2026-12-27T21:24:55.919Z","proto":"imap","event":"command","line":"EXAMINE INBOX"}
+{"t":"2026-12-27T21:24:55.920Z","proto":"imap","event":"command","line":"FETCH 1:2 (UID FLAGS BODYSTRUCTURE ENVELOPE INTERNALDATE RFC822.SIZE)"}
+{"t":"2026-12-27T21:24:55.921Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:55.921Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:24:57.668Z","proto":"imap","event":"connect","n":10}
+{"t":"2026-12-27T21:24:57.669Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:57.670Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:57.670Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:57.670Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:57.671Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:57.671Z","proto":"imap","event":"command","line":"LIST \"\" \"*\""}
+{"t":"2026-12-27T21:24:57.672Z","proto":"imap","event":"command","line":"STATUS INBOX (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:57.673Z","proto":"imap","event":"command","line":"STATUS Sent (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:57.673Z","proto":"imap","event":"command","line":"STATUS Drafts (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:57.673Z","proto":"imap","event":"command","line":"STATUS Trash (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:57.674Z","proto":"imap","event":"command","line":"STATUS Junk (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:57.674Z","proto":"imap","event":"command","line":"STATUS Archive (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:57.674Z","proto":"imap","event":"command","line":"STATUS Projects (MESSAGES UNSEEN UIDVALIDITY)"}
+{"t":"2026-12-27T21:24:57.675Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:57.675Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:24:57.676Z","proto":"imap","event":"connect","n":11}
+{"t":"2026-12-27T21:24:57.677Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:57.677Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:24:57.678Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:24:57.678Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:24:57.678Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:24:57.679Z","proto":"imap","event":"command","line":"LIST \"\" \"INBOX\" RETURN (SPECIAL-USE CHILDREN SUBSCRIBED)"}
+{"t":"2026-12-27T21:24:57.679Z","proto":"imap","event":"command","line":"LSUB \"\" \"INBOX\""}
+{"t":"2026-12-27T21:24:57.680Z","proto":"imap","event":"command","line":"EXAMINE INBOX"}
+{"t":"2026-12-27T21:24:57.681Z","proto":"imap","event":"command","line":"FETCH 1:2 (UID FLAGS BODYSTRUCTURE ENVELOPE INTERNALDATE RFC822.SIZE)"}
+{"t":"2026-12-27T21:24:57.681Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:24:57.682Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:25:00.876Z","proto":"imap","event":"connect","n":12}
+{"t":"2026-12-27T21:25:00.878Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:25:00.880Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:25:00.882Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:25:00.882Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:25:00.884Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:25:00.885Z","proto":"imap","event":"command","line":"LIST \"\" \"INBOX\" RETURN (SPECIAL-USE CHILDREN SUBSCRIBED)"}
+{"t":"2026-12-27T21:25:00.887Z","proto":"imap","event":"command","line":"LSUB \"\" \"INBOX\""}
+{"t":"2026-12-27T21:25:00.888Z","proto":"imap","event":"command","line":"EXAMINE INBOX"}
+{"t":"2026-12-27T21:25:00.889Z","proto":"imap","event":"command","line":"UID FETCH 1 (UID RFC822.SIZE BODY.PEEK[])"}
+{"t":"2026-12-27T21:25:00.890Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:25:00.890Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:25:02.400Z","proto":"imap","event":"connect","n":13}
+{"t":"2026-12-27T21:25:02.401Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:25:02.402Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:25:02.403Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:25:02.403Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:25:02.404Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:25:02.405Z","proto":"imap","event":"command","line":"LIST \"\" \"INBOX\" RETURN (SPECIAL-USE CHILDREN SUBSCRIBED)"}
+{"t":"2026-12-27T21:25:02.405Z","proto":"imap","event":"command","line":"LSUB \"\" \"INBOX\""}
+{"t":"2026-12-27T21:25:02.406Z","proto":"imap","event":"command","line":"SELECT INBOX"}
+{"t":"2026-12-27T21:25:02.407Z","proto":"imap","event":"command","line":"UID STORE 1 +FLAGS (\\Flagged)"}
+{"t":"2026-12-27T21:25:02.408Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:25:02.409Z","proto":"imap","event":"close"}
+{"t":"2026-12-27T21:25:04.223Z","proto":"imap","event":"connect","n":14}
+{"t":"2026-12-27T21:25:04.224Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:25:04.225Z","proto":"imap","event":"command","line":"AUTHENTICATE PLAIN"}
+{"t":"2026-12-27T21:25:04.226Z","proto":"imap","event":"auth-plain-attempt","user":"owner@example.test","ok":true}
+{"t":"2026-12-27T21:25:04.227Z","proto":"imap","event":"command","line":"CAPABILITY"}
+{"t":"2026-12-27T21:25:04.227Z","proto":"imap","event":"command","line":"NAMESPACE"}
+{"t":"2026-12-27T21:25:04.228Z","proto":"imap","event":"command","line":"LIST \"\" \"INBOX\" RETURN (SPECIAL-USE CHILDREN SUBSCRIBED)"}
+{"t":"2026-12-27T21:25:04.229Z","proto":"imap","event":"command","line":"LSUB \"\" \"INBOX\""}
+{"t":"2026-12-27T21:25:04.230Z","proto":"imap","event":"command","line":"SELECT INBOX"}
+{"t":"2026-12-27T21:25:04.231Z","proto":"imap","event":"command","line":"UID MOVE 1 Trash"}
+{"t":"2026-12-27T21:25:04.232Z","proto":"imap","event":"command","line":"LOGOUT"}
+{"t":"2026-12-27T21:25:04.233Z","proto":"imap","event":"close"}

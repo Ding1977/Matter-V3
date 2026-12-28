@@ -1,0 +1,124 @@
+{
+  "startedAt": "2026-12-28T09:04:54.487Z",
+  "checks": {
+    "projectAndIssueCreated": true,
+    "assignViaBridge": true,
+    "channelMappingListed": true,
+    "dispatchWorkerSingleEntry": true,
+    "dispatchToolWorks": true,
+    "workerSucceeded": true,
+    "timelineProjected": true,
+    "runningWorkerVisible": true,
+    "ok": true
+  },
+  "steps": {
+    "bot": {
+      "id": "bot_1f3f2c67-5789-4b62-aa8e-1358c9473778",
+      "name": "R6 Probe Bot ea6a1dd1",
+      "matterMemberId": "USR-2",
+      "homeSessionId": "session-a306a2f7-db65-4604-8aca-b1b312cce183",
+      "permissionMode": "workspace-write"
+    },
+    "assign": {
+      "issue": {
+        "issueId": "ISS-1",
+        "status": "todo",
+        "rev": 2,
+        "assignees": [
+          "USR-2"
+        ]
+      },
+      "intentState": "confirmed",
+      "duplicate": false
+    },
+    "channelLink": {
+      "roomId": "room_20054cbc-9228-440d-9391-4d116e1ce4c9",
+      "name": "R6 Ops Room",
+      "channelId": "CHN-1",
+      "memberBotIds": [
+        "bot_1f3f2c67-5789-4b62-aa8e-1358c9473778"
+      ],
+      "replyMode": "mentions",
+      "maxRequestDepth": 3
+    },
+    "dispatched": {
+      "workerRunId": "wr_cba272bf-8b83-42f5-a911-1c0b9671e378",
+      "status": "queued",
+      "issueId": "ISS-1"
+    },
+    "workerSettled": {
+      "workerRunId": "wr_cba272bf-8b83-42f5-a911-1c0b9671e378",
+      "state": "succeeded",
+      "status": "succeeded",
+      "attempt": 1,
+      "sessionId": "session-d5e6e512-7724-4fd7-85c1-05d144f5e579",
+      "worktree": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r6-7MmlPo/bots/r6-probe-bot-ea6a1dd1",
+      "summary": "R6 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+      "prUrl": "https://example.invalid/pr/42",
+      "rev": 5
+    },
+    "timeline": {
+      "totalItems": 7,
+      "steps": 2,
+      "reports": [
+        {
+          "summary": "R6 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+          "status": "succeeded"
+        }
+      ]
+    },
+    "runningWorker": {
+      "workerRunId": "wr_2e0ecb3d-610b-46bf-a9ea-7ed84dd2b57d"
+    },
+    "workerLog": [
+      {
+        "sessionId": "session-a306a2f7-db65-4604-8aca-b1b312cce183",
+        "call": 1,
+        "toolCount": 12,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      },
+      {
+        "sessionId": "session-a306a2f7-db65-4604-8aca-b1b312cce183",
+        "call": 2,
+        "toolCount": 12,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      },
+      {
+        "sessionId": "session-d5e6e512-7724-4fd7-85c1-05d144f5e579",
+        "call": 1,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      },
+      {
+        "sessionId": "session-d5e6e512-7724-4fd7-85c1-05d144f5e579",
+        "call": 2,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      },
+      {
+        "sessionId": "session-a306a2f7-db65-4604-8aca-b1b312cce183",
+        "call": 3,
+        "toolCount": 12,
+        "hasTodoWrite": true,
+        "scenario": "normal"
+      },
+      {
+        "sessionId": "session-d013f9d2-7e78-45eb-907a-f5248e7b7b46",
+        "call": 1,
+        "toolCount": 14,
+        "hasTodoWrite": true,
+        "scenario": "hold"
+      }
+    ]
+  },
+  "issueId": "ISS-1",
+  "issueTitle": "R6 两列导航验证工单 ea6a1dd1",
+  "projectId": "PRJ-1",
+  "emptyIssueId": "ISS-2",
+  "emptyIssueTitle": "R6 空态工单 ea6a1dd1",
+  "finishedAt": "2026-12-28T09:04:55.575Z"
+}

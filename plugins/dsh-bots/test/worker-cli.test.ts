@@ -22,7 +22,7 @@ import type { WorkerSpec } from '../src/host/worker-types.ts'
 import { provide } from './support.ts'
 
 const baseSpec: WorkerSpec = {
-  activityId: 'act_1',
+  issueId: 'ISS-1',
   goal: 'Fix the bug',
   instructions: 'Be careful',
   acceptance: 'Tests pass',

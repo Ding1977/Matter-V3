@@ -1,0 +1,3 @@
+
+> @matter/ui-llm@0.0.0 build /Users/dylan/orca/workspaces/matter-v3/eagleray/packages/client/ui-llm
+> tsc -b && node scripts/build-client.mjs

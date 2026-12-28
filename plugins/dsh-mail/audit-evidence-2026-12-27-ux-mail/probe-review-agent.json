@@ -1,0 +1,101 @@
+{
+ "mode": "rc1",
+ "tag": "probe-review-agent",
+ "locale": "zh-CN",
+ "theme": "light",
+ "root": "/private/tmp/mailux-pr",
+ "startedAt": "2026-12-27T21:40:09.641Z",
+ "steps": [
+  {
+   "step": "mock",
+   "detail": {
+    "imapPort": 61154,
+    "smtpPort": 61155,
+    "uidValidity": "42"
+   }
+  },
+  {
+   "step": "agent-seed",
+   "detail": {
+    "accountId": "edd8af79e580206d327c00a98ce26f9d",
+    "draftId": "aacd719a7d97fc5c11de838ea3215539",
+    "requestId": "69fe058bb1669d16b01eb4b6257224ef",
+    "requestedBy": "agent",
+    "status": "pending"
+   }
+  },
+  {
+   "step": "dsh-version",
+   "detail": {
+    "bin": "/tmp/dsh-bots-rc1-cli/node_modules/.bin/dsh",
+    "version": "0.4.0-rc.1",
+    "mode": "rc1"
+   }
+  },
+  {
+   "step": "web-started",
+   "detail": {
+    "base": "http://127.0.0.1:61159",
+    "pid": 77225
+   }
+  },
+  {
+   "step": "review-agent",
+   "detail": {
+    "hasAssistantLabel": true,
+    "snippet": "发送审核\n\n审核只针对宿主返回的冻结快照。确认不等于发送；真实投递必须由你另行启动。\n\n刷新状态\n排队投递\n\n真实网络 · 可能连接真实 SMTP 服务器\n\n只把已明确确认的请求送入队列。这里不会自动运行；队列可能处理既有重试任务。\n\n本次最多处理几封\n立即投递排队邮件\n发送请求\nAssistant draft for review\nbob@example.net\n待审核\n助手请求 · v1 · 2026-12-27 21:40:10\nAssistant draft for review\n\n请求 69fe058bb1669d16b01eb4b6257224ef · 修订 1 · 草稿 aacd719a7d97fc5c11de838ea3215539\n\n待审核\n\n宿主摘要标识：fd2ebba5c9331b2856025b952ac085e396b19bf1c141b88f598376d8b802bb00 · 请求时间 2026-12-27 21:40:10\n\n请逐项核对以下冻结内容。助手不能确认发送；你确认后只会建立投递任务。\n发件人\nOwner Tester <owner@example.test>\n收件人\nbob@example.net\n抄送\n（无）\n密送\n（无）\n主题\n\nAssistant draft for review\n\n正文（HTML 预览）\n附件（0）\n\n没有附件。\n\n核对无误，确认入队（尚未发送）\n拒绝此请求\n查看当前草稿"
+   }
+  },
+  {
+   "step": "review-agent-confirmed",
+   "detail": {
+    "snippet": [
+     "已确认并建立投递任务；此时尚未发送。只有明确点击「立即投递排队邮件」才会连接 SMTP。",
+     "排队投递",
+     "立即投递排队邮件",
+     "已确认，待投递"
+    ]
+   }
+  }
+ ],
+ "checks": {
+  "review.assistantRequestLabelShown": {
+   "ok": true,
+   "detail": {
+    "hasAssistantLabel": true
+   }
+  },
+  "review.assistantRequestConfirmEnabled": {
+   "ok": true,
+   "detail": {
+    "count": 1,
+    "enabled": true
+   }
+  },
+  "review.assistantRequestConfirmedByOwner": {
+   "ok": true,
+   "detail": {
+    "ok": true
+   }
+  }
+ },
+ "screenshots": [
+  "probe-r1-assistant-request-review.png",
+  "probe-r2-assistant-request-confirmed.png"
+ ],
+ "agentSeed": {
+  "accountId": "edd8af79e580206d327c00a98ce26f9d",
+  "draftId": "aacd719a7d97fc5c11de838ea3215539",
+  "requestId": "69fe058bb1669d16b01eb4b6257224ef",
+  "requestedBy": "agent",
+  "status": "pending"
+ },
+ "dshVersion": "0.4.0-rc.1",
+ "console": [
+  "error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+ ],
+ "netFailures": [
+  "http 503 /api/mail/accounts/sync"
+ ],
+ "finishedAt": "2026-12-27T21:40:22.592Z"
+}

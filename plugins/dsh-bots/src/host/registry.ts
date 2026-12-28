@@ -9,14 +9,33 @@ import type { Context } from '@deepseek-ai/cordis'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { BOT_ERROR_CODES } from '../shared/error-codes.ts'
 import {
+  LOCAL_HOST_ID,
+  botHostKey,
+  normalizeHostId,
+  parseHostId,
+} from '../shared/host-identity.ts'
+import {
   BOTS_CHANGED_EVENT,
   MATTER_BOT_PROJECTION_SERVICE,
 } from '../shared/constants.ts'
+import {
+  ExecHostFailure,
+  ExecHostOperations,
+  applyRemoteSessionPlacement,
+  createRemoteWorkspacePlaceholder,
+  execHostFailureToRemoteError,
+  mapExecHostFailure,
+  remoteHomeFor,
+  resolveBotHost,
+  type ResolvedHost,
+  type SshResolvedHost,
+} from './exec-host.ts'
 import type {
   ArchiveBotRequestDto,
   BotCountsDto,
   BotDetailDto,
   BotLaunchDto,
+  BotSkillDto,
   BotSummaryDto,
   BotsChangedEvent,
   BotsSnapshotDto,
@@ -25,13 +44,14 @@ import type {
   UpdateBotPatchDto,
   UpdateBotRequestDto,
 } from '../shared/remote-types.ts'
-import type { BotActivity } from './activity.ts'
 import type { Config } from './config.ts'
+import type { BotsStore } from './store.ts'
 import type { DshBotsDomain } from './domain.ts'
 import { SerialQueue } from './queue.ts'
 import {
   BotValidationError,
   allocateFolder,
+  renderBotPromptSync,
   assertInsideRoot,
   deriveFolderSlug,
   ensureBotsRoot,
@@ -46,6 +66,7 @@ import {
   validateBotFolder,
   validateBotId,
   validateBotName,
+  validateHostId,
   validatePermissionMode,
   validateRequestId,
   validateSidebarOrder,
@@ -57,14 +78,17 @@ import {
   findLiveAgent,
   getHostService,
   HomeServiceUnavailableError as HomeServiceUnavailableErrorValue,
-  inspectHomeSession,
+  injectBotContextMessage,
   installBotPromptSection,
+  installBotSkillProvider,
+  inspectHomeSession,
   isAgentLike,
   resolveAgentViaController,
   type AgentLike,
   type BotPromptInstallation,
   type SessionControllerLike,
 } from './home-session.ts'
+import { botMatterMemberId } from './access.ts'
 
 /** One indexed Matter identity allowed to ask a Bot questions. */
 export interface WhoCanAskEntry {
@@ -87,19 +111,18 @@ export interface BotRecord {
   readonly launch?: BotLaunchDto
   readonly permissionMode?: string
   readonly homeSessionId?: string
+  /** Pre-v2 Home session id (preset locked, read-only; never receives deliveries). */
+  readonly legacyHomeSessionId?: string
   readonly homeSessionState?: 'ready' | 'pending' | 'missing'
   readonly whoCanAsk: readonly WhoCanAskEntry[]
+  /** Matter member id bound as the Bot's Agent Channel participant identity. */
+  readonly matterMemberId?: string
   readonly sidebarOrder?: number
   readonly paused: boolean
   readonly archivedAt?: number
   readonly matters?: {
     readonly memberId?: string
     readonly channelIds?: readonly string[]
-  }
-  readonly importedFrom?: {
-    readonly kind: 'orca'
-    readonly path: string
-    readonly at: number
   }
   readonly createdAt: number
   readonly updatedAt: number
@@ -129,12 +152,17 @@ export interface BotRegistryDeps {
   readonly ready: Promise<DshBotsDomain>
   readonly now: () => number
   readonly config: Config
-  /** Shared Activity service supplying real Bot counts. */
-  readonly activity?: BotActivity
-  /** Shared mutation queue so Bot and Activity revision writes serialize together. */
+  /** Shared Bots store supplying domain helpers. */
+  readonly store?: BotsStore
+  /** Shared mutation queue so Bot and revision writes serialize together. */
   readonly mutationQueue?: SerialQueue
   /** Optional usage preview lookup for lastMessagePreview/lastMessageAt. */
   readonly usage?: { previewOf(sessionId: string): { readonly text: string; readonly at: number } | undefined }
+  /** Tool toolkit hooks: mark a Home session while its Bot row is still being created. */
+  readonly toolkit?: {
+    notePendingHome(sessionId: string, botId: string): void
+    forgetPendingHome(sessionId: string): void
+  }
   /** Archive hook that cancels pending outbox rows and queued scheduler jobs in the same write chain. */
   readonly onBotArchived?: (input: {
     readonly domain: DshBotsDomain
@@ -175,10 +203,6 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(String(value))
 }
 
-function emptyCounts(): BotCountsDto {
-  return { needsYou: 0, waiting: 0, inProgress: 0, total: 0, runningWorkers: 0 }
-}
-
 function isBotValidationError(error: unknown): error is BotValidationError {
   return error instanceof BotValidationError
 }
@@ -192,7 +216,11 @@ export class BotRegistry {
   private readonly pendingSessionToBot = new Map<string, string>()
   private readonly configuredSessions = new Set<string>()
   private readonly agentInjections = new Map<string, BotPromptInstallation>()
+  private readonly agentSkillProviders = new Map<string, BotPromptInstallation>()
   private readonly ownedAgentHandles = new Map<string, { dispose(): Promise<void> | void }>()
+  private readonly botsByHost = new Map<string, BotRecord>()
+  private readonly remotePrompts = new Map<string, string>()
+  private readonly execHosts: ExecHostOperations
   private rootPromise: Promise<string> | undefined
   private indexedDomain: DshBotsDomain | undefined
   private readonly presetNames = new Map<string, string>()
@@ -203,6 +231,7 @@ export class BotRegistry {
    */
   constructor(private readonly ctx: Context, private readonly deps: BotRegistryDeps) {
     this.mutationQueue = deps.mutationQueue ?? new SerialQueue()
+    this.execHosts = new ExecHostOperations(ctx)
     this.installAgentHooks()
     this.installCleanup()
   }
@@ -235,6 +264,16 @@ export class BotRegistry {
     return this.buildDetail(domain, bot)
   }
 
+  /** Read one Bot detail scoped by host-qualified identity; wrong host rejects as not found. */
+  async getBotByHost(hostId: string, botId: string): Promise<BotDetailDto> {
+    const host = this.validated(() => validateHostId(hostId))
+    const id = this.validated(() => validateBotId(botId))
+    const domain = await this.openDomain()
+    this.indexDomain(domain)
+    const bot = this.requireBotByHost(domain, host, id)
+    return this.buildDetail(domain, bot)
+  }
+
   /** Create one Bot, its home directory, and attempt its Home session. */
   async createBot(request: unknown): Promise<BotSummaryDto> {
     if (!isRecord(request)) this.invalid('request', 'must-be-object')
@@ -242,30 +281,52 @@ export class BotRegistry {
     try {
       return await this.runIdempotent('createBot', requestId, request, async () => {
         const input = this.validateCreateRequest(request)
+        const parsedHost = parseHostId(input.hostId)
+        const host: ResolvedHost = resolveBotHost(this.ctx, this.deps.config, input.hostId, {
+          requireSession: parsedHost.ok && parsedHost.parsed.kind === 'ssh',
+        })
         const prepared = await this.serialize(async () => {
           const domain = await this.openDomain()
           this.indexDomain(domain)
-          const root = await this.getRoot()
+          const hostId = normalizeHostId(host.hostId)
           const existingFolders = new Set<string>()
-          for (const [key, row] of domain.table('bots').entries()) {
-            void key
+          for (const [, row] of domain.table('bots').entries()) {
+            if (normalizeHostId(row.hostId) !== hostId) continue
             existingFolders.add(row.folder)
           }
           let folder: string
           let homeDir: string
-          if (input.folder !== undefined) {
-            folder = input.folder
-            if (existingFolders.has(folder)) this.invalid('folder', 'already-in-use')
-            try {
-              homeDir = await assertInsideRoot(root, path.join(root, folder))
-            } catch (error) {
-              if (isBotValidationError(error)) this.invalid(error.field, error.reason)
-              throw error
+          if (host.kind === 'local') {
+            const root = await this.getRoot()
+            if (input.folder !== undefined) {
+              folder = input.folder
+              if (existingFolders.has(folder)) this.invalid('folder', 'already-in-use')
+              try {
+                homeDir = await assertInsideRoot(root, path.join(root, folder))
+              } catch (error) {
+                if (isBotValidationError(error)) this.invalid(error.field, error.reason)
+                throw error
+              }
+            } else {
+              folder = await allocateFolder(root, deriveFolderSlug(input.name), existingFolders)
+              try {
+                homeDir = await assertInsideRoot(root, path.join(root, folder))
+              } catch (error) {
+                if (isBotValidationError(error)) this.invalid(error.field, error.reason)
+                throw error
+              }
             }
           } else {
-            folder = await allocateFolder(root, deriveFolderSlug(input.name), existingFolders)
+            const remoteHome = remoteHomeFor(this.execHosts, host)
             try {
-              homeDir = await assertInsideRoot(root, path.join(root, folder))
+              if (input.folder !== undefined) {
+                folder = input.folder
+                if (existingFolders.has(folder)) this.invalid('folder', 'already-in-use')
+                homeDir = await remoteHome.prepareBotHome(folder)
+              } else {
+                folder = await remoteHome.allocateFolder(deriveFolderSlug(input.name), existingFolders)
+                homeDir = await remoteHome.prepareBotHome(folder)
+              }
             } catch (error) {
               if (isBotValidationError(error)) this.invalid(error.field, error.reason)
               throw error
@@ -274,13 +335,13 @@ export class BotRegistry {
           const now = this.deps.now()
           const record: BotRecord = {
             id: `bot_${randomUUID()}`,
-            hostId: 'local',
+            hostId,
             name: input.name,
             folder,
             homeDir,
             ...(input.avatar === undefined ? {} : { avatar: input.avatar }),
             ...(input.avatarColor === undefined ? {} : { avatarColor: input.avatarColor }),
-            agentPreset: input.agentPreset ?? this.deps.config.agentPreset,
+            agentPreset: normalizePresetId(input.agentPreset ?? this.deps.config.agentPreset),
             ...(input.launch === undefined ? {} : { launch: input.launch }),
             ...(input.permissionMode === undefined ? {} : { permissionMode: input.permissionMode }),
             homeSessionState: 'pending',
@@ -307,7 +368,8 @@ export class BotRegistry {
         try {
           await this.ensureShared(prepared.id, requestId)
         } catch (error) {
-          const code = (error as { readonly code?: unknown }).code
+          const mapped = mapExecHostFailure(error)
+          const code = mapped !== undefined ? mapped.reason : (error as { readonly code?: unknown }).code
           this.ctx.logger?.warn?.(`dsh-bots: bot ${prepared.id} created without a ready Home session (${typeof code === 'string' ? code : 'home-session-failed'})`)
         }
         const domain = await this.openDomain()
@@ -317,6 +379,8 @@ export class BotRegistry {
       })
     } catch (error) {
       this.rethrowValidation(error)
+      const mapped = mapExecHostFailure(error)
+      if (mapped !== undefined) throw execHostFailureToRemoteError(mapped)
       throw error
     }
   }
@@ -489,6 +553,8 @@ export class BotRegistry {
   disposeHostResources(): void {
     for (const injection of this.agentInjections.values()) injection.dispose()
     this.agentInjections.clear()
+    for (const provider of this.agentSkillProviders.values()) provider.dispose()
+    this.agentSkillProviders.clear()
     this.configuredSessions.clear()
     for (const handle of this.ownedAgentHandles.values()) {
       try {
@@ -509,16 +575,45 @@ export class BotRegistry {
   private async ensureHomeSessionInternal(botId: string, requestId?: string): Promise<BotDetailDto> {
     const domain = await this.openDomain()
     this.indexDomain(domain)
-    const bot = this.requireBot(domain, botId)
-    const previousId = bot.homeSessionId
+    const recorded = this.requireBot(domain, botId)
+    // A pre-v2 Home session ran the legacy `matter` preset, which is locked
+    // after its first turn. Keep that session id as `legacyHomeSessionId`
+    // (read-only) and create a fresh `matter-bot` Home instead of mutating it.
+    const legacyFromPreset = recorded.homeSessionId !== undefined
+      && (recorded.agentPreset === 'matter' || recorded.legacyHomeSessionId === recorded.homeSessionId)
+    const legacyHomeSessionId = recorded.legacyHomeSessionId
+      ?? (legacyFromPreset ? recorded.homeSessionId : undefined)
+    const bot: BotRecord = {
+      ...recorded,
+      agentPreset: normalizePresetId(recorded.agentPreset),
+      ...(legacyHomeSessionId === undefined ? {} : { legacyHomeSessionId }),
+    }
+    const previousId = legacyFromPreset ? undefined : recorded.homeSessionId
     const controller = this.sessionController()
     try {
-      const root = await this.getRoot()
-      try {
-        await prepareBotHome(root, bot.folder)
-      } catch (error) {
-        if (isBotValidationError(error)) this.invalid(error.field, error.reason)
-        this.invalid('homeDir', 'prepare-failed')
+      const hostId = normalizeHostId(bot.hostId)
+      const host = resolveBotHost(this.ctx, this.deps.config, hostId, { requireSession: hostId !== LOCAL_HOST_ID })
+      let remotePlacement: { readonly host: SshResolvedHost; readonly placeholderDir: string; readonly remoteCwd: string } | undefined
+      if (host.kind === 'local') {
+        const root = await this.getRoot()
+        try {
+          await prepareBotHome(root, bot.folder)
+        } catch (error) {
+          if (isBotValidationError(error)) this.invalid(error.field, error.reason)
+          const mapped = mapExecHostFailure(error)
+          if (mapped !== undefined) throw mapped
+          this.invalid('homeDir', 'prepare-failed')
+        }
+      } else {
+        const remoteHome = remoteHomeFor(this.execHosts, host)
+        try {
+          await remoteHome.prepareBotHome(bot.folder)
+        } catch (error) {
+          if (isBotValidationError(error)) this.invalid(error.field, error.reason)
+          throw error
+        }
+        const prepared = await createRemoteWorkspacePlaceholder(this.ctx, host, bot.homeDir)
+        remotePlacement = { host, placeholderDir: prepared.placeholderDir, remoteCwd: prepared.remoteCwd }
       }
       let agent: AgentLike | undefined
       let needsCreate = previousId === undefined
@@ -547,14 +642,17 @@ export class BotRegistry {
       }
       const desiredSessionId = `session-${randomUUID()}`
       this.pendingSessionToBot.set(desiredSessionId, botId)
+      this.deps.toolkit?.notePendingHome(desiredSessionId, botId)
       let created
       try {
-        created = await createHomeSession(this.ctx, controller, bot, desiredSessionId)
+        created = await createHomeSession(this.ctx, controller, bot, desiredSessionId, remotePlacement?.placeholderDir)
       } catch (error) {
         this.pendingSessionToBot.delete(desiredSessionId)
+        this.deps.toolkit?.forgetPendingHome(desiredSessionId)
         throw error
       }
       this.pendingSessionToBot.delete(desiredSessionId)
+      this.deps.toolkit?.forgetPendingHome(desiredSessionId)
       this.sessionToBot.set(created.sessionId, botId)
       if (created.ownedHandle !== undefined) {
         this.ownedAgentHandles.set(created.sessionId, created.ownedHandle)
@@ -570,13 +668,18 @@ export class BotRegistry {
       if (agent === undefined) {
         throw new HomeServiceUnavailableErrorValue('sessionController', 'created-agent-not-found')
       }
+      if (remotePlacement !== undefined) {
+        await applyRemoteSessionPlacement(this.ctx, agent, remotePlacement.host.handle, remotePlacement.remoteCwd)
+      }
       if (!this.configuredSessions.has(agent.id)) {
         await this.configureAgent(domain, bot, agent, controller)
       }
       const eventKind = previousId === undefined ? 'home-session/created' : 'home-session/repaired'
       return await this.markHomeReady(domain, botId, created.sessionId, eventKind, requestId, agent)
     } catch (error) {
-      await this.markHomeMissing(botId, undefined).catch(() => undefined)
+      await this.markHomeMissing(botId, undefined, legacyHomeSessionId ?? bot.legacyHomeSessionId).catch(() => undefined)
+      const mapped = mapExecHostFailure(error)
+      if (mapped !== undefined) throw execHostFailureToRemoteError(mapped)
       if (error instanceof HomeServiceUnavailableErrorValue) {
         throw new RemoteError(BOT_ERROR_CODES.notReady, error.message, {
           service: error.service,
@@ -610,9 +713,15 @@ export class BotRegistry {
       void domain
       const current = this.requireBot(opened, botId)
       const now = this.deps.now()
+      const legacyHomeSessionId = current.legacyHomeSessionId
+        ?? (current.homeSessionId !== undefined && (current.agentPreset === 'matter' || current.homeSessionId === sessionId)
+          ? current.homeSessionId
+          : undefined)
       const next: BotRecord = {
         ...current,
+        agentPreset: normalizePresetId(current.agentPreset),
         homeSessionId: sessionId,
+        ...(legacyHomeSessionId === undefined ? {} : { legacyHomeSessionId }),
         homeSessionState: 'ready',
         updatedAt: now,
         rev: current.rev + 1,
@@ -632,15 +741,19 @@ export class BotRegistry {
     })
   }
 
-  private async markHomeMissing(botId: string, keepSessionId: string | undefined): Promise<void> {
+  private async markHomeMissing(botId: string, keepSessionId: string | undefined, legacySessionId?: string): Promise<void> {
     await this.serialize(async () => {
       const domain = await this.openDomain()
       const current = domain.table('bots').get(botId)
       if (current === undefined) return
-      if (current.homeSessionState === 'missing' && current.homeSessionId === keepSessionId) return
+      if (current.homeSessionState === 'missing' && current.homeSessionId === keepSessionId && current.legacyHomeSessionId === legacySessionId) return
       const now = this.deps.now()
+      const base = current as BotRecord
+      const legacyHomeSessionId = base.legacyHomeSessionId ?? legacySessionId
       const next: BotRecord = {
-        ...(current as BotRecord),
+        ...base,
+        agentPreset: normalizePresetId(base.agentPreset),
+        ...(legacyHomeSessionId === undefined ? {} : { legacyHomeSessionId }),
         ...(keepSessionId === undefined ? { homeSessionId: undefined } : { homeSessionId: keepSessionId }),
         homeSessionState: 'missing',
         updatedAt: now,
@@ -662,9 +775,31 @@ export class BotRegistry {
     this.configuredSessions.add(agent.id)
     try {
       await applyBotLaunchAndPermission(this.ctx, this.deps.config, bot, agent, controller)
-      const root = await this.getRoot()
-      const injection = installBotPromptSection(this.ctx, agent, root, bot.homeDir, bot.id)
-      if (injection !== undefined) this.agentInjections.set(agent.id, injection)
+      const hostId = normalizeHostId(bot.hostId)
+      if (hostId === LOCAL_HOST_ID) {
+        const root = await this.getRoot()
+        const injection = installBotPromptSection(this.ctx, agent, root, bot.homeDir, bot.id)
+        if (injection !== undefined) this.agentInjections.set(agent.id, injection)
+        const skills = installBotSkillProvider(this.ctx, agent, root, bot.homeDir, bot.id)
+        if (skills !== undefined) this.agentSkillProviders.set(agent.id, skills)
+        // Also push the bounded context as one non-waking message so a Home
+        // session that never assembles a fresh prompt still sees it, while the
+        // system-prompt prefix stays untouched.
+        injectBotContextMessage(agent, renderBotPromptSync(root, bot.homeDir))
+      } else {
+        const host = resolveBotHost(this.ctx, this.deps.config, hostId)
+        if (host.kind !== 'ssh') throw new ExecHostFailure('invalid', 'unsupported-host', `unsupported Bot host ${hostId}`)
+        const remoteHome = remoteHomeFor(this.execHosts, host)
+        let prompt = ''
+        try {
+          prompt = await remoteHome.renderPrompt(bot.homeDir)
+        } catch {
+          prompt = ''
+        }
+        this.remotePrompts.set(bot.id, prompt)
+        const injection = installBotPromptSection(this.ctx, agent, '', bot.homeDir, bot.id, () => this.remotePrompts.get(bot.id) ?? '')
+        if (injection !== undefined) this.agentInjections.set(agent.id, injection)
+      }
     } catch (error) {
       this.configuredSessions.delete(agent.id)
       throw error
@@ -742,6 +877,11 @@ export class BotRegistry {
       injection.dispose()
       this.agentInjections.delete(agent.id)
     }
+    const skills = this.agentSkillProviders.get(agent.id)
+    if (skills !== undefined) {
+      skills.dispose()
+      this.agentSkillProviders.delete(agent.id)
+    }
     this.configuredSessions.delete(agent.id)
   }
 
@@ -750,6 +890,8 @@ export class BotRegistry {
   }
 
   private validateCreateRequest(request: Record<string, unknown>): {
+    // Legacy Orca import fields are read-only exports; creating with them is rejected.
+    readonly hostId: string
     readonly name: string
     readonly folder?: string
     readonly avatar?: string
@@ -758,6 +900,11 @@ export class BotRegistry {
     readonly launch?: BotLaunchDto
     readonly permissionMode?: string
   } {
+    if ('importedFrom' in request) this.invalid('importedFrom', 'retired')
+    if ('legacyHomeSessionId' in request) this.invalid('legacyHomeSessionId', 'read-only')
+    const hostId = request.hostId === undefined
+      ? LOCAL_HOST_ID
+      : this.validated(() => validateHostId(request.hostId))
     const name = this.validated(() => validateBotName(request.name))
     const folder = request.folder === undefined ? undefined : this.validated(() => validateBotFolder(request.folder))
     const avatar = request.avatar === undefined ? undefined : this.validated(() => validateAvatar(request.avatar))
@@ -775,6 +922,7 @@ export class BotRegistry {
       launch = this.validated(() => normalizeLaunch(request.launch, defaults))
     }
     return {
+      hostId,
       name,
       ...(folder === undefined ? {} : { folder }),
       ...(avatar === undefined ? {} : { avatar }),
@@ -786,7 +934,7 @@ export class BotRegistry {
   }
 
   private validateUpdatePatch(patch: Record<string, unknown>): UpdateBotPatchDto {
-    const allowed = new Set(['name', 'avatar', 'avatarColor', 'agentPreset', 'launch', 'permissionMode', 'paused', 'sidebarOrder', 'whoCanAsk'])
+    const allowed = new Set(['name', 'avatar', 'avatarColor', 'agentPreset', 'launch', 'permissionMode', 'paused', 'sidebarOrder', 'whoCanAsk', 'matterMemberId'])
     for (const key of Object.keys(patch)) {
       if (!allowed.has(key)) this.invalid(`patch.${key}`, 'unknown-field')
     }
@@ -796,7 +944,7 @@ export class BotRegistry {
       result.avatar = patch.avatar === null ? null : this.validated(() => validateAvatar(patch.avatar))
     }
     if ('avatarColor' in patch) result.avatarColor = this.validated(() => validateAvatarColor(patch.avatarColor))
-    if ('agentPreset' in patch) result.agentPreset = this.validated(() => validateAgentPreset(patch.agentPreset))
+    if ('agentPreset' in patch) result.agentPreset = normalizePresetId(this.validated(() => validateAgentPreset(patch.agentPreset)))
     if ('launch' in patch) {
       const next = this.validated(() => normalizeLaunch(patch.launch))
       if (next === undefined) result.launch = undefined
@@ -806,6 +954,14 @@ export class BotRegistry {
     if ('paused' in patch) result.paused = this.validated(() => validateBoolean('paused', patch.paused))
     if ('sidebarOrder' in patch) result.sidebarOrder = this.validated(() => validateSidebarOrder(patch.sidebarOrder))
     if ('whoCanAsk' in patch) result.whoCanAsk = this.validated(() => validateWhoCanAsk(patch.whoCanAsk))
+    if ('matterMemberId' in patch) {
+      if (patch.matterMemberId === null) result.matterMemberId = null
+      else if (typeof patch.matterMemberId === 'string') {
+        const trimmed = patch.matterMemberId.trim()
+        if (trimmed.length === 0 || trimmed.length > 256) this.invalid('matterMemberId', 'invalid')
+        result.matterMemberId = trimmed
+      } else this.invalid('matterMemberId', 'must-be-string-or-null')
+    }
     return result as UpdateBotPatchDto
   }
 
@@ -823,6 +979,8 @@ export class BotRegistry {
     if (patch.paused !== undefined) next.paused = patch.paused
     if (patch.sidebarOrder !== undefined) next.sidebarOrder = patch.sidebarOrder
     if (patch.whoCanAsk !== undefined) next.whoCanAsk = patch.whoCanAsk
+    if (patch.matterMemberId === null) delete next.matterMemberId
+    else if (patch.matterMemberId !== undefined) next.matterMemberId = patch.matterMemberId
     return next as unknown as BotRecord
   }
 
@@ -843,26 +1001,40 @@ export class BotRegistry {
     return Promise.all(records.map(record => this.buildSummary(domain, record)))
   }
 
+  /** Derive Bot row counts. Activity-derived needs-you/waiting/in-progress/total are
+   * retired with the Activity domain (R3); only live worker runs remain. */
+  private computeCounts(domain: DshBotsDomain, botId: string): BotCountsDto {
+    let runningWorkers = 0
+    for (const [, run] of domain.table('worker_runs').entries()) {
+      if (run.botId !== botId) continue
+      const state = run.state ?? run.status
+      if (state === 'starting' || state === 'running' || state === 'waiting') runningWorkers += 1
+    }
+    return { needsYou: 0, waiting: 0, inProgress: 0, total: 0, runningWorkers }
+  }
+
   private async buildSummary(domain: DshBotsDomain, bot: BotRecord): Promise<BotSummaryDto> {
-    const root = await this.getRoot().catch(() => undefined)
-    const projection = root === undefined
-      ? { memoryTopicCount: 0, skills: [] as const }
-      : await readHomeProjection(root, bot.homeDir)
-    const agentDisplay = await this.agentDisplayName(bot.agentPreset)
+    const projection = await this.readBotProjection(bot)
+    const displayPreset = normalizePresetId(bot.agentPreset)
+    const legacyHomeSessionId = bot.legacyHomeSessionId
+      ?? (bot.agentPreset === 'matter' && bot.homeSessionId !== undefined ? bot.homeSessionId : undefined)
+    const agentDisplay = await this.agentDisplayName(displayPreset)
     const preview = bot.homeSessionId === undefined ? undefined : this.deps.usage?.previewOf(bot.homeSessionId)
-    const counts = this.deps.activity?.countsForBot(domain, bot.id) ?? emptyCounts()
+    const counts = this.computeCounts(domain, bot.id)
     return {
       id: bot.id,
-      hostId: bot.hostId,
+      hostId: normalizeHostId(bot.hostId),
       name: bot.name,
       ...(bot.avatar === undefined ? {} : { avatar: bot.avatar }),
       ...(bot.avatarColor === undefined ? {} : { avatarColor: bot.avatarColor }),
       ...(projection.purpose === undefined ? {} : { purpose: projection.purpose }),
       agent: agentDisplay,
-      agentPreset: bot.agentPreset,
+      agentPreset: displayPreset,
       ...(bot.launch?.model === undefined ? {} : { model: bot.launch.model }),
       ...(bot.permissionMode === undefined ? {} : { permissionMode: bot.permissionMode }),
       ...(bot.homeSessionId === undefined ? {} : { homeSessionId: bot.homeSessionId }),
+      ...(legacyHomeSessionId === undefined ? {} : { legacyHomeSessionId }),
+      ...(botMatterMemberId(bot) === undefined ? {} : { matterMemberId: botMatterMemberId(bot) }),
       whoCanAskCount: bot.whoCanAsk.length,
       skillsCount: projection.skills.length,
       lastActiveAt: bot.updatedAt,
@@ -870,6 +1042,7 @@ export class BotRegistry {
       counts,
       ...(preview === undefined ? {} : { lastMessagePreview: preview.text, lastMessageAt: preview.at }),
       homeDir: bot.homeDir,
+      folder: bot.folder,
       ...(bot.homeSessionState === undefined ? {} : { homeSessionState: bot.homeSessionState }),
       ...(bot.matters === undefined ? {} : { channelId: bot.matters.channelIds?.[0] }),
     }
@@ -877,10 +1050,7 @@ export class BotRegistry {
 
   private async buildDetail(domain: DshBotsDomain, bot: BotRecord): Promise<BotDetailDto> {
     const summary = await this.buildSummary(domain, bot)
-    const root = await this.getRoot().catch(() => undefined)
-    const projection = root === undefined
-      ? { memoryTopicCount: 0, skills: [] as const }
-      : await readHomeProjection(root, bot.homeDir)
+    const projection = await this.readBotProjection(bot, true)
     const whoCanAsk = bot.whoCanAsk.map(entry => ({
       kind: entry.kind,
       name: entry.name ?? entry.id,
@@ -894,8 +1064,36 @@ export class BotRegistry {
       skills: projection.skills,
       whoCanAsk,
       ...(bot.launch === undefined ? {} : { launch: bot.launch }),
+      homeSessionAvailable: bot.archivedAt === undefined,
       rev: bot.rev,
       ...(bot.archivedAt === undefined ? {} : { archivedAt: bot.archivedAt }),
+    }
+  }
+
+  private async readBotProjection(
+    bot: BotRecord,
+    includeSoul = false,
+  ): Promise<{ readonly soulPreview?: string; readonly purpose?: string; readonly memoryTopicCount: number; readonly skills: readonly BotSkillDto[] }> {
+    const hostId = normalizeHostId(bot.hostId)
+    if (hostId === LOCAL_HOST_ID) {
+      const root = await this.getRoot().catch(() => undefined)
+      return root === undefined ? { memoryTopicCount: 0, skills: [] } : await readHomeProjection(root, bot.homeDir)
+    }
+    try {
+      const host = resolveBotHost(this.ctx, this.deps.config, hostId)
+      if (host.kind !== 'ssh') return { memoryTopicCount: 0, skills: [] }
+      const remoteHome = remoteHomeFor(this.execHosts, host)
+      const projection = await remoteHome.readProjection(bot.homeDir, AbortSignal.timeout(5000))
+      if (includeSoul) {
+        try {
+          this.remotePrompts.set(bot.id, await remoteHome.renderPrompt(bot.homeDir, AbortSignal.timeout(5000)))
+        } catch {
+          // Prompt cache refresh is best effort; DTO projection already succeeded or degraded.
+        }
+      }
+      return projection
+    } catch {
+      return { memoryTopicCount: 0, skills: [] }
     }
   }
 
@@ -923,6 +1121,20 @@ export class BotRegistry {
     const bot = domain.table('bots').get(botId)
     if (bot === undefined) {
       throw new RemoteError(BOT_ERROR_CODES.notFound, `bot "${botId}" does not exist`, { botId })
+    }
+    return bot as unknown as BotRecord
+  }
+
+  private requireBotByHost(domain: DshBotsDomain, hostId: string, botId: string): BotRecord {
+    const key = botHostKey(hostId, botId)
+    const indexed = this.botsByHost.get(key)
+    if (indexed !== undefined) return indexed
+    const bot = domain.table('bots').get(botId)
+    if (bot === undefined) {
+      throw new RemoteError(BOT_ERROR_CODES.notFound, `bot "${botId}" does not exist`, { botId })
+    }
+    if (normalizeHostId(bot.hostId) !== normalizeHostId(hostId)) {
+      throw new RemoteError(BOT_ERROR_CODES.notFound, `bot "${botId}" does not exist on host "${hostId}"`, { botId })
     }
     return bot as unknown as BotRecord
   }
@@ -956,8 +1168,11 @@ export class BotRegistry {
 
   private indexDomain(domain: DshBotsDomain): void {
     if (this.indexedDomain !== domain) this.indexedDomain = domain
+    this.botsByHost.clear()
     for (const [, row] of domain.table('bots').entries()) {
-      if (row.homeSessionId !== undefined) this.sessionToBot.set(row.homeSessionId, row.id)
+      const record = row as unknown as BotRecord
+      this.botsByHost.set(botHostKey(record.hostId, record.id), record)
+      if (record.homeSessionId !== undefined) this.sessionToBot.set(record.homeSessionId, record.id)
     }
   }
 
@@ -1064,6 +1279,11 @@ export class BotRegistry {
       })
     }
   }
+}
+
+/** Map the retired v1 preset id to the current coordinator preset. */
+function normalizePresetId(presetId: string): string {
+  return presetId === 'matter' ? 'matter-bot' : presetId
 }
 
 function existingSessionKind(

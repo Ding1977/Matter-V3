@@ -1,53 +1,57 @@
 /**
  * `@matter/dsh-bots` Host plugin entry.
  *
- * Owns the `dsh_bots` v1 storage domain, BotRegistry, Activity sidecar/event/
- * link/counter/usage services, the guarded Activity transition writer, the
- * timeline-root lazy registrar, the host-only `dsh-bots-usage` projection,
- * the `dshBots` Remote facade, coordinator Activity tools, and optional
- * service degradation.
+ * Owns the `dsh_bots` v5 session-layer domain, BotRegistry/Home, the thin
+ * BotsStore, wake/scheduler/worker/channel-mapping/automation services, the
+ * Matter issue write bridge and TaskProjection Timeline adapter, the host-only
+ * `dsh-bots-usage` projection, the `dshBots` Remote facade, the single Bot
+ * Home `dispatch_worker` tool, and optional service degradation. R3 removed
+ * the self-built Activity domain, seven-column board, and `activity_*` tools;
+ * R5 removed the self-built `bot_group_*` tools, group message/request
+ * authority, and the legacy automation webhook route (Agent Channel and
+ * `ctx.schedule` are the authorities). #186 removed the frozen legacy table
+ * declarations from the domain; their directories remain on disk as archives.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import {
-  BOTS_ACTIVITY_SERVICE,
   BOTS_AUTOMATIONS_SERVICE,
   BOTS_GROUPS_SERVICE,
   BOTS_MATTER_SERVICE,
   BOTS_METRICS_SERVICE,
   BOTS_SCHEDULER_SERVICE,
-  BOTS_TRANSITION_SERVICE,
+  BOTS_PROJECTION_SERVICE,
+  BOTS_STORE_SERVICE,
+  BOTS_TOOLKIT_SERVICE,
   BOTS_WAKE_SERVICE,
   BOTS_WORKERS_SERVICE,
   BOTS_WORKTREE_SERVICE,
 } from '../shared/constants.ts'
-import { BotActivity } from './activity.ts'
-import { Config } from './config.ts'
+import { BotsStore } from './store.ts'
+import { TaskProjection } from './task-projection.ts'
+import { Config, validateExecHostConfig } from './config.ts'
 import type { Config as BotsConfig } from './config.ts'
-import { BotAutomations, installAutomationWebhookRoute } from './automations.ts'
+import { BotAutomations } from './automations.ts'
 import { resolveCredentialRef } from './credentials.ts'
 import { openDshBotsDomain } from './domain.ts'
-import { createGroupTools, installGroupTools } from './group-tools.ts'
+import { createBotToolkit, installBotToolGuard, type BotToolkit } from './toolkit.ts'
 import { BotGroups } from './groups.ts'
 import { MatterChannelAdapter } from './matter-channel-adapter.ts'
 import { OrcaAdapter } from './orca-adapter.ts'
 import { getHostService } from './home-session.ts'
-import { TimelineExecutionReader } from './execution.ts'
 import { BotsMetrics } from './metrics.ts'
 import { SerialQueue } from './queue.ts'
-import { ActivityRegistrar } from './registrar.ts'
 import { BotAdminService } from './remote.ts'
 import { createMatterBotProjection, MATTER_BOT_PROJECTION_SERVICE, BotRegistry } from './registry.ts'
 import { BotScheduler } from './scheduler.ts'
 import { REQUIRED_SERVICES, watchOptionalServices } from './services.ts'
 import { BotMatter } from './matter.ts'
-import { createActivityTools, installActivityTools } from './tools.ts'
-import { BotTransition } from './transition.ts'
 import { DshBotsUsageCollector, registerDshBotsUsageProjection } from './usage.ts'
+import { registerDshBotsWorkerProjection } from './worker-projection.ts'
 import { BotWake } from './wake.ts'
 import { WorkerRuns } from './worker.ts'
 import { DshAdapter } from './worker-dsh.ts'
 import { ExternalCliAdapter } from './worker-cli.ts'
-import { createWorkerTools, installWorkerTools } from './worker-tools.ts'
+import { createWorkerTools, WORKER_TOOL_NAMES } from './worker-tools.ts'
 import type { WorkerAdapter, WorkerAdapterKind } from './worker-types.ts'
 import { WorktreeManager } from './worktree.ts'
 
@@ -62,26 +66,12 @@ export type { BotsConfig }
 export { BotAdminService } from './remote.ts'
 export { BotRegistry, createMatterBotProjection, MATTER_BOT_PROJECTION_SERVICE } from './registry.ts'
 export type { BotRecord, MatterBotProjection, WhoCanAskEntry } from './registry.ts'
-export { BotActivity, displayIdOf, boardColumnOf, ACTIVITY_LINK_KINDS } from './activity.ts'
-export type {
-  ActivityActor,
-  ActivityEventKind,
-  ActivityEventRecord,
-  ActivityLinkKind,
-  ActivityLinkRecord,
-  ActivitySidecarRecord,
-  ActivitySource,
-  ActivityUsageRecord,
-} from './activity.ts'
-export { BotTransition, isLegalActivityCombination, isLegalStatusBlockerCombination } from './transition.ts'
 export { BotMatter } from './matter.ts'
 export type {
-  AdoptIssueInput,
   BotMatterDeps,
   MatterIntentKind,
   MatterIntentRecord,
   MatterIntentState,
-  PromoteActivityInput,
 } from './matter.ts'
 export {
   HttpMatterClient,
@@ -117,17 +107,8 @@ export type {
   MatterEventSink,
   MatterEventTimers,
 } from './matter-events.ts'
-export type {
-  ActivityAskCommand,
-  ActivityBlockerInput,
-  ActivitySettleCommand,
-  ActivityTransitionCommand,
-  ActivityWaitCommand,
-} from './transition.ts'
-export { TimelineExecutionReader, deriveExecution, extractTimelineRoots } from './execution.ts'
-export { ActivityRegistrar } from './registrar.ts'
 export { SerialQueue } from './queue.ts'
-export { BotWake, buildWakeDigest, normalizeIdempotencyKey, normalizeWakeDigestItem, outboxDto, wakeDigestItemFromEvent } from './wake.ts'
+export { BotWake, buildWakeDigest, normalizeIdempotencyKey, normalizeWakeDigestItem, outboxDto } from './wake.ts'
 export type {
   BotWakeDeps,
   BuiltWakeDigest,
@@ -202,17 +183,20 @@ export {
   type OrcadRpcTransport,
   type WebSocketOrcadTransportOptions,
 } from './orcad-rpc.ts'
-export { BotAutomations, installAutomationWebhookRoute } from './automations.ts'
+export { BotAutomations } from './automations.ts'
 export type {
   AutomationBotView,
+  AutomationCleanupResult,
+  AutomationInboundEvent,
+  AutomationIngressResult,
   AutomationRecord,
-  AutomationRunRecord,
   AutomationTriggerRecord,
   BotAutomationsDeps,
   ScheduleServiceLike,
+  WebhookRuntimeLike,
 } from './automations.ts'
 export { resolveCredentialRef } from './credentials.ts'
-export { WorktreeManager, WorktreeError, parseWorktreePorcelain } from './worktree.ts'
+export { WorktreeManager, WorktreeError, exportLegacyWorktreeRows, parseWorktreePorcelain } from './worktree.ts'
 export type {
   CreateWorktreeRequest,
   RemoveWorktreeRequest,
@@ -220,6 +204,48 @@ export type {
   WorktreeManagerDeps,
   WorktreePreflight,
 } from './worktree.ts'
+export {
+  ExecHostFailure,
+  ExecHostOperations,
+  RemoteBotHome,
+  applyRemoteSessionPlacement,
+  createRemoteWorkspacePlaceholder,
+  execHostFailureToRemoteError,
+  execHostFailureToWorkerInfo,
+  getExecHostOption,
+  getExecHostPolicy,
+  getExecHostRegistry,
+  mapExecHostFailure,
+  remoteHomeFor,
+  requireRemoteSessionServices,
+  resolveBotHost,
+  resolveHost,
+} from './exec-host.ts'
+export { validateExecHostConfig } from './config.ts'
+export type {
+  AllowedHostLike,
+  ExecHostFailureKind,
+  ExecHostOptionLike,
+  ExecHostPolicyLike,
+  LocalResolvedHost,
+  RemoteHomeProjection,
+  ResolvedHost,
+  SshResolvedHost,
+} from './exec-host.ts'
+export {
+  LOCAL_HOST_ID,
+  SSH_ALIAS_PATTERN,
+  SSH_EXEC_HOST_HANDLE_PREFIX,
+  botHostKey,
+  execHostHandleForAlias,
+  isValidSshAlias,
+  normalizeHostId,
+  parseHostId,
+  sshHostId,
+  worktreeHostKey,
+  worktreeIdentityKey,
+} from '../shared/host-identity.ts'
+export type { ParsedHostId, ParseHostIdResult } from '../shared/host-identity.ts'
 export {
   WORKER_ADAPTER_KINDS,
   IMPLEMENTED_WORKER_ADAPTERS,
@@ -254,38 +280,20 @@ export type {
   WorkerState,
   WorkerStatus,
 } from './worker-types.ts'
-export { WORKER_TOOL_NAMES, createWorkerTools, installWorkerTools } from './worker-tools.ts'
+export { WORKER_TOOL_NAMES, createWorkerTools } from './worker-tools.ts'
 export type { WorkerToolDeps } from './worker-tools.ts'
 export { BotsMetrics } from './metrics.ts'
 export type { BotsLogger } from './metrics.ts'
 export {
   BotGroups,
-  GROUP_EXCERPT_AFTER_CHARS,
-  GROUP_EXCERPT_BEFORE_CHARS,
-  GROUP_MESSAGE_MAX_BYTES,
   GROUP_REQUEST_MAX_DEPTH,
-  GROUP_REQUEST_MAX_RETRIES,
-  GROUP_REQUEST_SEND_TIMEOUT_MS,
-  buildBoundedMentionExcerpt,
-  groupCounterStorageKey,
-  isQuietGroupReply,
-  parseGroupMentions,
 } from './groups.ts'
 export type {
-  BoundedMentionExcerpt,
   BotGroupsDeps,
   CreateGroupRoomInput,
-  GroupAmbiguousMention,
-  GroupMatterOutboundResult,
-  GroupMentionMember,
-  IngestInboundInput,
-  ParsedGroupMentions,
-  RequestBotInput,
-  SendGroupMessageInput,
+  GroupRoomRecord,
   UpdateGroupRoomInput,
 } from './groups.ts'
-export { GROUP_TOOL_NAMES, createGroupTools, installGroupTools } from './group-tools.ts'
-export type { GroupToolDeps } from './group-tools.ts'
 export {
   BOT_TO_BOT_HOP_LIMIT,
   LOOP_GUARD_BASELINE,
@@ -302,12 +310,24 @@ export {
   retryBackoffMs,
 } from './retry.ts'
 export type { BackoffOptions, FailureClassification } from './retry.ts'
+export { createBotToolkit, installBotToolGuard } from './toolkit.ts'
+export type {
+  BotGuardDenial,
+  BotGuardExecution,
+  BotOwnershipIndex,
+  BotToolkit,
+  BotToolkitDeps,
+} from './toolkit.ts'
 export {
-  ACTIVITY_TOOL_NAMES,
-  createActivityTools,
-  installActivityTools,
-  isMatterPresetAgent,
-} from './tools.ts'
+  BOTS_WORKER_PROJECTION_KEY,
+  BOTS_WORKER_STATE_VERSION,
+  applyDshBotsWorker,
+  createDshBotsWorkerProjection,
+  dshBotsWorkerStateSchema,
+  emptyDshBotsWorkerState,
+  registerDshBotsWorkerProjection,
+} from './worker-projection.ts'
+export type { DshBotsWorkerState, WorkerProjectionHandle } from './worker-projection.ts'
 export {
   BOTS_USAGE_PROJECTION_KEY,
   BOTS_USAGE_STATE_VERSION,
@@ -322,7 +342,6 @@ export { dshBotsDomain, isUnknownStateError } from './domain.ts'
 export { BOT_ERROR_CODES } from '../shared/error-codes.ts'
 export type { BotErrorCode } from '../shared/error-codes.ts'
 export {
-  BOTS_ACTIVITY_SERVICE,
   BOTS_AUTOMATIONS_SERVICE,
   BOTS_CHANGED_EVENT,
   BOTS_GROUPS_SERVICE,
@@ -335,19 +354,23 @@ export {
   BOTS_SCHEDULER_SERVICE,
   BOTS_STORAGE_DOMAIN,
   BOTS_STORAGE_VERSION,
-  BOTS_TRANSITION_SERVICE,
+  BOTS_STORE_SERVICE,
+  BOTS_TOOLKIT_SERVICE,
   BOTS_WAKE_SERVICE,
   BOTS_WORKERS_SERVICE,
   BOTS_WORKTREE_SERVICE,
   BOTS_WORKER_PRESET_ID,
+  AUTOMATION_WEBHOOK_KIND,
+  AUTOMATION_CHANNEL_CURSOR_PREFIX,
 } from '../shared/constants.ts'
 
 interface WorkerAdapterHostDeps {
+  readonly workerProjection: Promise<import('./worker-projection.ts').WorkerProjectionHandle | undefined>
   readonly botPermission: (botId: string) => Promise<string | undefined>
   readonly readUsageState: (sessionId: string) => Promise<{ readonly turns: number; readonly lastAssistantText?: string } | undefined>
   readonly resolveParentAgent: (botId: string) => Promise<unknown>
-  readonly activity: BotActivity
   readonly now: () => number
+  readonly projection?: Pick<TaskProjection, 'observeTodoWrite' | 'observeWorkerTerminal'>
 }
 
 function createWorkerAdapters(ctx: Context, config: BotsConfig, deps: WorkerAdapterHostDeps): Map<WorkerAdapterKind, WorkerAdapter> {
@@ -355,8 +378,10 @@ function createWorkerAdapters(ctx: Context, config: BotsConfig, deps: WorkerAdap
   map.set('dsh-session', new DshAdapter({
     ctx,
     config,
+    workerProjection: deps.workerProjection,
     botPermission: deps.botPermission,
     readUsageState: deps.readUsageState,
+    ...(deps.projection === undefined ? {} : { projection: deps.projection }),
   }))
   for (const kind of ['opencode2', 'claude-acp', 'codex-acp'] as const) {
     map.set(kind, new ExternalCliAdapter({
@@ -378,7 +403,6 @@ function createWorkerAdapters(ctx: Context, config: BotsConfig, deps: WorkerAdap
       requestTimeoutMs: config.orca.requestTimeoutMs,
     },
     resolveCredential: async ref => await resolveCredentialRef(ctx, ref),
-    activity: deps.activity,
     now: deps.now,
     ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
   }))
@@ -386,7 +410,6 @@ function createWorkerAdapters(ctx: Context, config: BotsConfig, deps: WorkerAdap
     ctx,
     config,
     resolveCredential: async ref => await resolveCredentialRef(ctx, ref),
-    activity: deps.activity,
     now: deps.now,
     ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
   }))
@@ -408,75 +431,75 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
   const config = Config(raw as unknown as Config) as Config
   if (keepUiRef) config.ui = uiRef as Config['ui']
   if (!config.enabled) return
+  const execHostProblems = validateExecHostConfig(config.execHost)
+  if (execHostProblems.length > 0) {
+    throw new Error(`dsh-bots: invalid execHost config: ${execHostProblems.join('; ')}`)
+  }
+  if (!config.execHost.enabled && (config.execHost.aliases?.length ?? 0) > 0) {
+    ctx.logger?.warn?.('dsh-bots: execHost.enabled=false; configured execHost.aliases are ignored until execution hosts are enabled')
+  }
   const now = (): number => Date.now()
   const domain = openDshBotsDomain(ctx)
   const optionalServices = watchOptionalServices(ctx)
   const mutationQueue = new SerialQueue()
   const metrics = new BotsMetrics()
-  const execution = new TimelineExecutionReader(ctx)
-  const activity = new BotActivity(ctx, {
+  const store = new BotsStore(ctx, {
     ready: domain.ready,
     now,
     config,
     queue: mutationQueue,
-    execution,
   })
   const usageRegistration = registerDshBotsUsageProjection(ctx)
+  const workerProjectionRegistration = registerDshBotsWorkerProjection(ctx)
   let workerRuns: WorkerRuns | undefined
   const usage = new DshBotsUsageCollector(ctx, {
-    activity,
+    store,
     registration: usageRegistration,
     now,
     resolveWorkerSession: async (sessionId) => await workerRuns?.resolveWorkerSession(sessionId),
   })
   let registry: BotRegistry | undefined
-  let groups: BotGroups | undefined
+  const groups = new BotGroups(ctx, {
+    ready: domain.ready,
+    now,
+    config,
+    queue: mutationQueue,
+    store,
+    metrics,
+  })
   const wake = new BotWake(ctx, {
     ready: domain.ready,
     now,
     config,
     queue: mutationQueue,
-    activity,
+    store,
     metrics,
     ensureHomeSession: async (botId) => {
       if (registry === undefined) return undefined
       return await registry.ensureHomeSession(botId)
     },
-    onDelivered: async (openDomain, row, messageId, at) => {
-      if (groups !== undefined) await groups.handleOutboxDelivered(openDomain, row, messageId, at)
-    },
   })
-  groups = new BotGroups(ctx, {
-    ready: domain.ready,
-    now,
-    config,
-    queue: mutationQueue,
-    activity,
-    wake,
-    metrics,
-    resolveCredential: async ref => await resolveCredentialRef(ctx, ref),
-  })
+  let automations!: BotAutomations
   const matter = new BotMatter(ctx, {
     ready: domain.ready,
     now,
     config,
     queue: mutationQueue,
-    activity,
+    store,
     wake,
     metrics,
+    hasActiveAutomation: async issueId => automations.hasActiveForIssue(issueId),
     onChannelEvent: async (frame) => {
-      if (groups !== undefined) await groups.handleMatterChannelFrame(frame)
+      // R5: Matter `channel/*` frames feed the thin automation webhook event source only.
+      await automations.handleChannelFrame(frame)
     },
-  })
-  const transition = new BotTransition(activity, execution, matter, {
-    hasActiveForActivity: async activityId => await automations.hasActiveForActivity(activityId),
   })
   const scheduler = new BotScheduler(ctx, {
     ready: domain.ready,
     now,
     config,
     queue: mutationQueue,
-    activity,
+    store,
     wake,
     metrics,
   })
@@ -484,10 +507,20 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     ready: domain.ready,
     now,
     config,
-    activity,
+  })
+  const projection = new TaskProjection(ctx, {
+    ready: domain.ready,
+    now,
+    config,
+    store,
+    getClient: async () => await matter.getClient(),
+    isConfigured: () => matter.isConfigured(),
+    metrics,
+    ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
   })
   const adapters = createWorkerAdapters(ctx, config, {
-    activity,
+    projection,
+    workerProjection: workerProjectionRegistration,
     now,
     botPermission: async (botId) => {
       const open = await domain.ready
@@ -524,21 +557,47 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     now,
     config,
     queue: mutationQueue,
-    activity,
+    store,
     wake,
     scheduler,
+    projection,
     metrics,
     worktree,
     adapters,
     usage,
+    usageProjection: usage,
   })
+  const workerTools = createWorkerTools({ store, workers: workerRuns })
+  const workerByName = new Map(workerTools.map(definition => [definition.name, definition]))
+  // Every retained tool is a Bot Home action; the preset row installs them on
+  // each qualifying Home agent's `agent.ctx`. R5 leaves `dispatch_worker` as the
+  // single Bot Home tool (the self-built `bot_group_*` tools are deleted;
+  // Agent Channel MCP/Remote carries group communication).
+  const toolkit: BotToolkit = createBotToolkit({
+    ctx,
+    ready: domain.ready,
+    presetTools: [],
+    homeTools: [
+      ...WORKER_TOOL_NAMES.flatMap(name => {
+        const definition = workerByName.get(name)
+        return definition === undefined ? [] : [definition]
+      }),
+    ],
+  })
+  installBotToolGuard(ctx, toolkit)
+  ctx.provide(BOTS_TOOLKIT_SERVICE, toolkit)
+
   registry = new BotRegistry(ctx, {
     ready: domain.ready,
     now,
     config,
-    activity,
+    store,
     mutationQueue,
     usage,
+    toolkit: {
+      notePendingHome: (sessionId, botId) => toolkit.notePendingHome(sessionId, botId),
+      forgetPendingHome: (sessionId) => toolkit.forgetPendingHome(sessionId),
+    },
     onBotArchived: async ({ domain: openDomain, botId, now: at }) => {
       await wake.handleBotArchivedInDomain(openDomain, botId, at)
       await scheduler.handleBotArchivedInDomain(openDomain, botId, at)
@@ -551,17 +610,16 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     ...(bot.archivedAt === undefined ? {} : { archivedAt: bot.archivedAt }),
     ...(bot.agentPreset === undefined ? {} : { agentPreset: bot.agentPreset }),
   })
-  const automations = new BotAutomations({
+  automations = new BotAutomations({
     ctx,
     ready: domain.ready,
     now,
     config,
     queue: mutationQueue,
-    activity,
+    store,
     wake,
     scheduler,
     metrics,
-    resolveCredential: async ref => await resolveCredentialRef(ctx, ref),
     getBot: async (botId) => {
       try {
         return botViewOf(await registry!.getBot(botId))
@@ -579,22 +637,10 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     },
     ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
   })
-  void new ActivityRegistrar(ctx, {
-    activity,
-    viewOfSession: session => execution.timelineViewOf(session),
-    viewForSessionId: sessionId => execution.viewForSession(sessionId),
-  })
-  const tools = createActivityTools({ activity, transition, matter })
-  installActivityTools(ctx, tools)
-  const workerTools = createWorkerTools({ activity, workers: workerRuns })
-  installWorkerTools(ctx, workerTools)
-  const groupTools = createGroupTools({ activity, groups })
-  installGroupTools(ctx, groupTools)
   wake.start()
   scheduler.start()
   matter.start()
   automations.start()
-  installAutomationWebhookRoute(ctx, automations)
   void workerRuns.reconcile().catch((error: unknown) => {
     ctx.logger?.warn?.(`dsh-bots: worker reconcile failed: ${error instanceof Error ? error.message : 'unknown'}`)
   })
@@ -602,8 +648,8 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
   ctx.provide(BOTS_MATTER_SERVICE, matter)
   ctx.provide(BOTS_SCHEDULER_SERVICE, scheduler)
   ctx.provide(BOTS_METRICS_SERVICE, metrics)
-  ctx.provide(BOTS_ACTIVITY_SERVICE, activity)
-  ctx.provide(BOTS_TRANSITION_SERVICE, transition)
+  ctx.provide(BOTS_STORE_SERVICE, store)
+  ctx.provide(BOTS_PROJECTION_SERVICE, projection)
   ctx.provide(BOTS_WORKERS_SERVICE, workerRuns)
   ctx.provide(BOTS_WORKTREE_SERVICE, worktree)
   ctx.provide(BOTS_AUTOMATIONS_SERVICE, automations)
@@ -614,9 +660,8 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     config,
     optionalServices,
     registry,
-    activity,
-    transition,
-    execution,
+    store,
+    matter,
     mutationQueue,
     usage,
     wake,

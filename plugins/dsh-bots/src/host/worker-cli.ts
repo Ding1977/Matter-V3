@@ -13,7 +13,7 @@ import { accessSync, constants as fsConstants, statSync } from 'node:fs'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { delimiter, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { truncateSummaryBytes } from './activity.ts'
+import { truncateSummaryBytes } from './text.ts'
 import type { Config } from './config.ts'
 import { getHostService } from './home-session.ts'
 import {
@@ -754,7 +754,7 @@ export class ExternalCliAdapter implements WorkerAdapter {
       throw new WorkerFailure(WORKER_ERROR_CODES.agentUnavailable, 'worker command not found', false)
     }
     const prompt = truncateSummaryBytes(input.text, 8192)
-    const spec: WorkerSpec = { activityId: '', goal: prompt }
+    const spec: WorkerSpec = { goal: prompt }
     const argv = buildCliArgv('opencode2', executable, spec, prompt, handle.permissionSnapshot, record.sessionId)
     for (const flag of FORBIDDEN_CLI_FLAGS) {
       if (argv.includes(flag)) throw new WorkerFailure(WORKER_ERROR_CODES.permissionEscalation, `forbidden permission flag rejected: ${flag}`, false)

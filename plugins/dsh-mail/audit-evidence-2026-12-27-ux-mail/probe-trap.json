@@ -1,0 +1,207 @@
+{
+ "mode": "rc1",
+ "tag": "probe-trap",
+ "locale": "zh-CN",
+ "theme": "light",
+ "root": "/private/tmp/mailux-trapt",
+ "startedAt": "2026-12-27T21:59:29.246Z",
+ "steps": [
+  {
+   "step": "mock",
+   "detail": {
+    "imapPort": 62972,
+    "smtpPort": 62973,
+    "uidValidity": "42"
+   }
+  },
+  {
+   "step": "dsh-version",
+   "detail": {
+    "bin": "/tmp/dsh-bots-rc1-cli/node_modules/.bin/dsh",
+    "version": "0.4.0-rc.1",
+    "mode": "rc1"
+   }
+  },
+  {
+   "step": "web-started",
+   "detail": {
+    "base": "http://127.0.0.1:62976",
+    "pid": 80776
+   }
+  },
+  {
+   "step": "new-mail-status",
+   "detail": {
+    "statusAfterType": [
+     "已保存草稿"
+    ],
+    "errors": [
+     {
+      "path": "/api/mail/drafts/create",
+      "status": 200,
+      "body": "{\"ok\":true,\"data\":{\"id\":\"701ddaf5af2739769691f6f30bbe0127\",\"accountId\":\"f85bae7a05ebfd585cb8c02d709c2206\",\"kind\":\"new\",\"sourceMessageId\":null,\"revision\":1,\"state\":\"open\",\"from\":{\"name\":\"Owner Tester\",\"address\":\"owner@example.test\"},\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"body\":\"# 季度汇报草稿\",\"blocks\":[{\"",
+      "post": "{\"accountId\":\"f85bae7a05ebfd585cb8c02d709c2206\",\"kind\":\"new\",\"requestId\":\"8af97dfb-093a-42c0-b800-8deed7604566\",\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":2,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿\"}]}]}"
+     }
+    ]
+   }
+  },
+  {
+   "step": "second-edit",
+   "detail": {
+    "statusAfterSecond": [
+     "请求内容无效。",
+     "保存失败"
+    ],
+    "errors": [
+     {
+      "path": "/api/mail/drafts/create",
+      "status": 200,
+      "body": "{\"ok\":true,\"data\":{\"id\":\"701ddaf5af2739769691f6f30bbe0127\",\"accountId\":\"f85bae7a05ebfd585cb8c02d709c2206\",\"kind\":\"new\",\"sourceMessageId\":null,\"revision\":1,\"state\":\"open\",\"from\":{\"name\":\"Owner Tester\",\"address\":\"owner@example.test\"},\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"body\":\"# 季度汇报草稿\",\"blocks\":[{\"",
+      "post": "{\"accountId\":\"f85bae7a05ebfd585cb8c02d709c2206\",\"kind\":\"new\",\"requestId\":\"8af97dfb-093a-42c0-b800-8deed7604566\",\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":2,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿\"}]}]}"
+     },
+     {
+      "path": "/api/mail/drafts/update",
+      "status": 400,
+      "body": "{\"ok\":false,\"error\":{\"code\":\"invalid_request\",\"message\":\"The request fields are invalid.\"}}",
+      "post": "{\"draftId\":\"701ddaf5af2739769691f6f30bbe0127\",\"expectedRevision\":1,\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":3,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿（第二版）\"}]}],\"requestId\":\"4a1b2af3-9d2f-4b42-9d79-4109a9f8975a\"}"
+     }
+    ]
+   }
+  },
+  {
+   "step": "close-after-failure",
+   "detail": {
+    "stillOpen": 1,
+    "text": "新邮件\n关闭\n收件人\n抄送/密送\n主题\n\n行内格式：**粗体**、*斜体*、__下划线__、~~删除线~~、`代码`、[文字](https://链接)。换行会保留。\n\n段落\n标题\n无序列表\n有序列表\n待办\n引用\n代码块\n图片\n分隔线\nH1\nH2\nH3\nH4\nH5\nH6\n加段落\n加标题\n加列表\n加引用\n加代码\n加图片\n\n请求内容无效。\n\n提交审核\nAI 检查\n保存失败"
+   }
+  },
+  {
+   "step": "submit-without-recipient",
+   "detail": {
+    "tail": "新邮件\n收件人\n抄送/密送\n主题\n\n行内格式：**粗体**、*斜体*、__下划线__、~~删除线~~、`代码`、[文字](https://链接)。换行会保留。\n\n段落\n标题\n无序列表\n有序列表\n待办\n引用\n代码块\n图片\n分隔线\nH1\nH2\nH3\nH4\nH5\nH6\n加段落\n加标题\n加列表\n加引用\n加代码\n加图片\n\n请填写收件人。\n\n提交审核\nAI 检查\n保存失败",
+    "errors": [
+     {
+      "path": "/api/mail/drafts/update",
+      "status": 400,
+      "body": "{\"ok\":false,\"error\":{\"code\":\"invalid_request\",\"message\":\"The request fields are invalid.\"}}",
+      "post": "{\"draftId\":\"701ddaf5af2739769691f6f30bbe0127\",\"expectedRevision\":1,\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":3,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿（第二版）\"}]}],\"requestId\":\"4a1b2af3-9d2f-4b42-9d79-4109a9f8975a\"}"
+     },
+     {
+      "path": "/api/mail/drafts/update",
+      "status": 400,
+      "body": "{\"ok\":false,\"error\":{\"code\":\"invalid_request\",\"message\":\"The request fields are invalid.\"}}",
+      "post": "{\"draftId\":\"701ddaf5af2739769691f6f30bbe0127\",\"expectedRevision\":1,\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":3,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿（第二版）\"}]}],\"requestId\":\"4a1b2af3-9d2f-4b42-9d79-4109a9f8975a\"}"
+     }
+    ]
+   }
+  },
+  {
+   "step": "after-recipient",
+   "detail": {
+    "okStatus": [
+     "已保存草稿"
+    ],
+    "errorsTail": [
+     {
+      "path": "/api/mail/drafts/update",
+      "status": 400,
+      "body": "{\"ok\":false,\"error\":{\"code\":\"invalid_request\",\"message\":\"The request fields are invalid.\"}}",
+      "post": "{\"draftId\":\"701ddaf5af2739769691f6f30bbe0127\",\"expectedRevision\":1,\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":3,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿（第二版）\"}]}],\"requestId\":\"4a1b2af3-9d2f-4b42-9d79-4109a9f8975a\"}"
+     },
+     {
+      "path": "/api/mail/drafts/update",
+      "status": 200,
+      "body": "{\"ok\":true,\"data\":{\"id\":\"701ddaf5af2739769691f6f30bbe0127\",\"accountId\":\"f85bae7a05ebfd585cb8c02d709c2206\",\"kind\":\"new\",\"sourceMessageId\":null,\"revision\":2,\"state\":\"open\",\"from\":{\"name\":\"Owner Tester\",\"address\":\"owner@example.test\"},\"to\":[{\"name\":\"\",\"address\":\"bob@example.net\"}],\"cc\":[],\"bcc\":[],\"sub",
+      "post": "{\"draftId\":\"701ddaf5af2739769691f6f30bbe0127\",\"expectedRevision\":1,\"to\":[\"bob@example.net\"],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":3,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿（第二版）\"}]}],\"requestId\":\"32829a13-7f14-4177-ba59-7110136bf64a\"}"
+     }
+    ]
+   }
+  }
+ ],
+ "checks": {
+  "newMail.saveFailsBeforeRecipient": {
+   "ok": false,
+   "detail": {
+    "statusAfterType": [
+     "已保存草稿"
+    ]
+   }
+  },
+  "newMail.secondEditUpdateFails": {
+   "ok": true,
+   "detail": {
+    "errors": [
+     {
+      "path": "/api/mail/drafts/create",
+      "status": 200,
+      "body": "{\"ok\":true,\"data\":{\"id\":\"701ddaf5af2739769691f6f30bbe0127\",\"accountId\":\"f85bae7a05ebfd585cb8c02d709c2206\",\"kind\":\"new\",\"sourceMessageId\":null,\"revision\":1,\"state\":\"open\",\"from\":{\"name\":\"Owner Tester\",\"address\":\"owner@example.test\"},\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"body\":\"# 季度汇报草稿\",\"blocks\":[{\"",
+      "post": "{\"accountId\":\"f85bae7a05ebfd585cb8c02d709c2206\",\"kind\":\"new\",\"requestId\":\"8af97dfb-093a-42c0-b800-8deed7604566\",\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":2,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿\"}]}]}"
+     },
+     {
+      "path": "/api/mail/drafts/update",
+      "status": 400,
+      "body": "{\"ok\":false,\"error\":{\"code\":\"invalid_request\",\"message\":\"The request fields are invalid.\"}}",
+      "post": "{\"draftId\":\"701ddaf5af2739769691f6f30bbe0127\",\"expectedRevision\":1,\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":3,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿（第二版）\"}]}],\"requestId\":\"4a1b2af3-9d2f-4b42-9d79-4109a9f8975a\"}"
+     }
+    ]
+   }
+  },
+  "newMail.saveFailureShown": {
+   "ok": true,
+   "detail": {
+    "statusAfterSecond": [
+     "请求内容无效。",
+     "保存失败"
+    ]
+   }
+  },
+  "newMail.closeBlockedAfterSaveFailure": {
+   "ok": true,
+   "detail": {
+    "stillOpen": 1
+   }
+  },
+  "newMail.submitWithoutRecipientExplains": {
+   "ok": true,
+   "detail": {
+    "has": true
+   }
+  },
+  "newMail.saveSucceedsAfterRecipient": {
+   "ok": true,
+   "detail": {
+    "lastErrors": [
+     {
+      "path": "/api/mail/drafts/update",
+      "status": 400,
+      "body": "{\"ok\":false,\"error\":{\"code\":\"invalid_request\",\"message\":\"The request fields are invalid.\"}}",
+      "post": "{\"draftId\":\"701ddaf5af2739769691f6f30bbe0127\",\"expectedRevision\":1,\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":3,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿（第二版）\"}]}],\"requestId\":\"4a1b2af3-9d2f-4b42-9d79-4109a9f8975a\"}"
+     },
+     {
+      "path": "/api/mail/drafts/update",
+      "status": 200,
+      "body": "{\"ok\":true,\"data\":{\"id\":\"701ddaf5af2739769691f6f30bbe0127\",\"accountId\":\"f85bae7a05ebfd585cb8c02d709c2206\",\"kind\":\"new\",\"sourceMessageId\":null,\"revision\":2,\"state\":\"open\",\"from\":{\"name\":\"Owner Tester\",\"address\":\"owner@example.test\"},\"to\":[{\"name\":\"\",\"address\":\"bob@example.net\"}],\"cc\":[],\"bcc\":[],\"sub",
+      "post": "{\"draftId\":\"701ddaf5af2739769691f6f30bbe0127\",\"expectedRevision\":1,\"to\":[\"bob@example.net\"],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6e5i99-1\",\"rev\":3,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"季度汇报草稿（第二版）\"}]}],\"requestId\":\"32829a13-7f14-4177-ba59-7110136bf64a\"}"
+     }
+    ]
+   }
+  }
+ },
+ "screenshots": [
+  "probe-t1-new-mail-save-failed.png",
+  "probe-t1b-second-edit-update-failed.png",
+  "probe-t2-close-after-save-failed.png",
+  "probe-t3-submit-without-recipient.png",
+  "probe-t4-after-recipient.png"
+ ],
+ "dshVersion": "0.4.0-rc.1",
+ "console": [
+  "error: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+  "error: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+ ],
+ "netFailures": [
+  "http 400 /api/mail/drafts/update",
+  "http 400 /api/mail/drafts/update"
+ ],
+ "finishedAt": "2026-12-27T21:59:47.476Z"
+}

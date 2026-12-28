@@ -7,6 +7,7 @@
  * @module @matter/issue-controller/errors
  */
 
+import { IssueError } from "@matter/issue"
 import { StorageError } from "@matter/storage"
 
 /** One protocol-neutral failure returned over any Matter transport. */
@@ -25,6 +26,9 @@ export interface IssueFailure {
  * @returns the mapped failure, or `undefined` for an unrecognized value.
  */
 export function issueFailureOf(error: unknown): IssueFailure | undefined {
+  if (error instanceof IssueError) {
+    return { code: error.code, message: error.message, details: { ...error.details } }
+  }
   if (!(error instanceof StorageError)) return undefined
   if (error.code === "storage/conflict") {
     const cause = error.cause
@@ -35,7 +39,16 @@ export function issueFailureOf(error: unknown): IssueFailure | undefined {
       details: { issueId: String(Reflect.get(detail, "id") ?? ""), rev: Number(Reflect.get(detail, "rev") ?? 0) },
     }
   }
-  if (error.code === "storage/not-found") return { code: "issue/not-found", message: error.message, details: { issueId: "" } }
+  if (error.code === "storage/not-found") {
+    const cause = error.cause
+    const detail = cause !== null && typeof cause === "object" ? cause : {}
+    const issueId = Reflect.get(detail, "issueId")
+    return {
+      code: "issue/not-found",
+      message: error.message,
+      details: { issueId: typeof issueId === "string" ? issueId : "" },
+    }
+  }
   if (error.code === "storage/invalid-request") {
     const cause = error.cause
     const detail = cause !== null && typeof cause === "object" ? cause : {}

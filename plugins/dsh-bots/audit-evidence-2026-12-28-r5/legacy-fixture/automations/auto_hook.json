@@ -1,0 +1,1 @@
+{"version": 1, "record": {"automationId": "auto_hook", "botId": "bot_1", "name": "Old webhook rule", "enabled": true, "trigger": {"kind": "webhook"}, "webhookSubscriptionId": "WHK-7", "webhookSecretHash": "hash-should-not-leak", "recentRuns": [{"runId": "r2"}], "createdAt": 1, "updatedAt": 1, "rev": 1}}

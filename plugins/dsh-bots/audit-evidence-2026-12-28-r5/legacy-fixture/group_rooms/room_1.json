@@ -1,0 +1,1 @@
+{"version": 1, "record": {"roomId": "room_1", "name": "Team", "channelId": "CHN-1", "memberBotIds": ["bot_1"], "settings": {"replyMode": "mentions", "maxRequestDepth": 4}, "createdAt": 1, "updatedAt": 1, "rev": 1}}

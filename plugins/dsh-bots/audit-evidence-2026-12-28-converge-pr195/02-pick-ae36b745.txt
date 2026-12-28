@@ -1,0 +1,6 @@
+Auto-merging packages/client/ui-matter/package.json
+Auto-merging pnpm-lock.yaml
+[Ding1977/converge-pr195 bd75e8a8] chore(dsh): 工作区包 DSH 0.4.0-rc.1 pin/范围对齐（W7）
+ Author: Dylan <dylan@example.com>
+ Date: Sun Dec 27 10:29:15 2026 +0800
+ 28 files changed, 422 insertions(+), 603 deletions(-)

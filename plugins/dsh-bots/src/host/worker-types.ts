@@ -3,7 +3,7 @@
  * implementations, tools, and settlement (§16.8).
  */
 import type { WorkerAdapterName } from './config.ts'
-import { truncateSummaryBytes } from './activity.ts'
+import { truncateSummaryBytes } from './text.ts'
 import { classifyFailure } from './retry.ts'
 
 /** Worker adapter identifiers supported in S5a (S5b adapters report unavailable). */
@@ -77,6 +77,8 @@ export const WORKER_ERROR_CODES = {
   canceled: 'canceled',
   interrupted: 'interrupted',
   budgetExceeded: 'budget-exceeded',
+  execHostUnavailable: 'exec_host_unavailable',
+  execHostUnsupported: 'exec_host_unsupported',
 } as const
 
 /** Model selection requested for one worker run. */
@@ -100,7 +102,8 @@ export interface WorkerWorktreeSpec {
 
 /** Complete normalized worker request. */
 export interface WorkerSpec {
-  readonly activityId: string
+  /** Matter issue this run executes; `issueId` is the stable join key. */
+  readonly issueId?: string
   readonly goal: string
   readonly instructions?: string
   readonly acceptance?: string
@@ -152,8 +155,8 @@ export interface WorkerHandle {
   readonly channelId?: string
   /** WorkerRun id that owns an external dispatch/handoff (S5b adapters). */
   readonly workerRunId?: string
-  /** Owning Activity id for adapter settlement/links/usage (S5b adapters). */
-  readonly activityId?: string
+  /** Matter issue id for adapter settlement/links/usage (S5b adapters). */
+  readonly issueId?: string
   /** Owning Bot id for adapter settlement/links/usage (S5b adapters). */
   readonly botId?: string
   /** Request message id of a Matter handoff, when known. */
@@ -162,6 +165,8 @@ export interface WorkerHandle {
   readonly pid?: number
   /** Managed worktree metadata id when WorktreeManager created the directory. */
   readonly worktreeId?: string
+  /** Which worktree path produced this worker cwd (`dsh-worktrees` native or `worktree-adapter` gap). */
+  readonly worktreeAdapter?: 'dsh-worktrees' | 'worktree-adapter'
   /** Branch created for the managed worktree. */
   readonly branch?: string
   /** Executable path for external CLI diagnostics (never includes arguments or secrets). */
@@ -207,6 +212,21 @@ export interface WorkerAdapterStartContext {
   readonly signal: AbortSignal
   /** Managed worktree path (or repository directory) used as the worker cwd. */
   readonly worktree?: string
+  /** Repository path when a local worktree is selected (source checkout for `ctx.worktrees`). */
+  readonly repo?: string
+  /**
+   * Worktree strategy chosen by the orchestrator:
+   * - `dsh-worktrees`: create/enter through `ctx.worktrees.create(agent, …)` (native, local only);
+   * - `worktree-adapter`: a worktree path already prepared by `WorktreeManager` (gap adapter);
+   * - omitted: run in `worktree`/the Bot home directory without a worktree.
+   */
+  readonly worktreeStrategy?: 'dsh-worktrees' | 'worktree-adapter'
+  /** Bot/Worker execution host id (`local` or `ssh:<alias>`). */
+  readonly hostId?: string
+  /** Execution-host registry handle for a remote Worker (`ssh-<alias>`). */
+  readonly execHostHandle?: string
+  /** Remote directory on the execution host (worktree or Bot home). */
+  readonly remoteCwd?: string
   /** Permission snapshot computed by the orchestrator. */
   readonly permissionSnapshot?: WorkerPermissionSnapshot
   /** 1-based local attempt number for adapters that derive attempt-scoped idempotency keys (S5b). */
@@ -415,7 +435,7 @@ export function normalizeWorkerResult(result: WorkerResult): WorkerResult {
 /** Minimal structural logger used by worker services. */
 export interface WorkerLogFields {
   readonly botId?: string
-  readonly activityId?: string
+  readonly issueId?: string
   readonly workerRunId?: string
   readonly jobId?: string
   readonly adapter?: string
@@ -431,7 +451,7 @@ export interface WorkerLogFields {
  */
 export function formatWorkerLog(event: string, fields: WorkerLogFields): string {
   const parts = [`dsh-bots worker ${event}`]
-  for (const key of ['botId', 'activityId', 'workerRunId', 'jobId', 'adapter', 'code', 'durationMs'] as const) {
+  for (const key of ['botId', 'issueId', 'workerRunId', 'jobId', 'adapter', 'code', 'durationMs'] as const) {
     const value = fields[key]
     if (value !== undefined) parts.push(`${key}=${String(value)}`)
   }

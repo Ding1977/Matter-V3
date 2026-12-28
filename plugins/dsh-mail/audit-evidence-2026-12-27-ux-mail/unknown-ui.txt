@@ -1,0 +1,67 @@
+发送审核
+
+审核只针对宿主返回的冻结快照。确认不等于发送；真实投递必须由你另行启动。
+
+刷新状态
+排队投递
+
+真实网络 · 可能连接真实 SMTP 服务器
+
+只把已明确确认的请求送入队列。这里不会自动运行；队列可能处理既有重试任务。
+
+本次最多处理几封
+立即投递排队邮件
+发送请求
+Unknown delivery probe
+dave@example.net
+结果不明，需核对
+你的请求 · v1 · 2026-12-27 21:34:48
+Partial delivery probe
+bob@example.net, carol@example.net
+部分已记录
+你的请求 · v1 · 2026-12-27 21:34:39
+Unknown delivery probe
+
+请求 ef28a20bef3e493fe6ce463fd8dfd089 · 修订 1 · 草稿 10bb35c61525f28118e8053dff03d05a
+
+结果不明，需核对
+
+宿主摘要标识：85d1c08cc5246b39077d10fc3fbe978e6c3502918e354ea54554661598a3c650 · 请求时间 2026-12-27 21:34:48
+
+发件人
+Owner Tester <owner@example.test>
+收件人
+dave@example.net
+抄送
+（无）
+密送
+（无）
+主题
+
+Unknown delivery probe
+
+正文（HTML 预览）
+附件（0）
+
+没有附件。
+
+查看当前草稿
+投递证据
+刷新此任务
+任务 96f6c018857489e70dff2e272e67c51a
+结果不明，需核对
+尝试 1 次 · 更新 2026-12-27 21:34:48
+
+邮件标识：<9ed5b957-cd6d-467e-824e-36413188c54f@example.test>
+
+失败原因 (smtp_uncertain)：Delivery may or may not have occurred (uncertain). Check Sent before trying again.
+
+尚无逐收件人证据。
+
+需要人工核对：服务器可能已接收，也可能没有送出
+
+先到真实邮箱的发件箱、已发送或服务商后台查证。界面不会自动重发，也不会替你猜测。只在核对后记录实际结果。
+
+我已核对送达：仅记录为已送达
+我已核对未送达：仅记录未送达
+宿主记录：Delivery may or may not have occurred (uncertain). Check Sent before trying again.

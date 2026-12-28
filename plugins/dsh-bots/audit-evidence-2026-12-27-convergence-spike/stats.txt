@@ -1,0 +1,74 @@
+
+## refs
+main      : b45d1a29 2026-12-27 feat(dsh-bots): DSH 0.4.0-rc.1 适配与隔离验收（W1/W2/W5/W8）
+origin/main: d169d021 2026-12-27 feat(ui-matter): 阶段 1 PR-5 新增块 #1：table 编辑 (#196)
+merge-base: aabc2109 2026-12-21 feat(matter): 工单列表右键菜单与删除工单 (#157)
+main..origin/main: 249	18
+
+## tip diff main vs origin/main
+all: 513 files changed, 11148 insertions(+), 71191 deletions(-)
+all status: {'D': 304, 'M': 187, 'A': 23}
+non-audit status: {'D': 102, 'M': 187, 'A': 23}
+non-audit count: 312 audit paths in diff: 202
+
+非审计路径按目录（源 main → origin；A=origin 独有，D=main 独有，M=两边不同）:
+| 目录 | A | D | M | 合计 |
+|---|---:|---:|---:|---:|
+| plugins/dsh-bots | 1 | 46 | 56 | 103 |
+| packages/client | 6 | 0 | 45 | 51 |
+| plugins/dsh-code-explainer | 0 | 45 | 0 | 45 |
+| packages/agent | 2 | 0 | 24 | 26 |
+| scripts | 10 | 0 | 10 | 20 |
+| packages/storage | 3 | 0 | 8 | 11 |
+| packages/api | 0 | 0 | 9 | 9 |
+| plugins/oc-dsh-web | 0 | 0 | 8 | 8 |
+| plugins/orca-matter-panel | 0 | 0 | 8 | 8 |
+| .agents/specs | 0 | 5 | 2 | 7 |
+| packages/pm | 0 | 0 | 5 | 5 |
+| packages/llm | 1 | 0 | 3 | 4 |
+| .agents/notes | 0 | 3 | 0 | 3 |
+| plugins/dsh-mail | 0 | 0 | 3 | 3 |
+| docs/subsystems | 0 | 1 | 1 | 2 |
+| packages/identity | 0 | 0 | 2 | 2 |
+| .github | 0 | 0 | 1 | 1 |
+| (root) | 0 | 1 | 0 | 1 |
+| docs/cookbook | 0 | 0 | 1 | 1 |
+| docs/persistence-changes | 0 | 1 | 0 | 1 |
+| plugins/dsh-calendar | 0 | 0 | 1 | 1 |
+
+## three-way vs merge-base (non-audit)
+{'both-identical': 792, 'both-different': 160, 'local-only-change': 102, 'origin-only-change': 50}
+
+## merge-tree main vs origin/main
+conflict paths: 151 messages: 152 types: {'add/add': 128, 'content': 24}
+by dir: {'.agents/specs': 1, '.github': 1, 'docs/cookbook': 1, 'packages/agent': 23, 'packages/api': 6, 'packages/client': 30, 'packages/identity': 2, 'packages/llm': 3, 'packages/pm': 3, 'packages/storage': 4, 'plugins/dsh-bots': 56, 'plugins/dsh-calendar': 1, 'plugins/dsh-mail': 3, 'plugins/orca-matter-panel': 8, 'scripts': 9}
+
+## plugins/dsh-bots
+main non-audit files: 173 origin non-audit files: 128
+only-main: 46 only-origin: 1 identical: 71 different: 56
+
+## origin commits after merge-base
+d169d021 2026-12-27 feat(ui-matter): 阶段 1 PR-5 新增块 #1：table 编辑 (#196) | 15 files changed, 458 insertions(+), 71 deletions(-)
+9b2d0d73 2026-12-27 chore(dsh): dsh-bots 硬阻断修复与 dsh-bots/dsh-mail/dsh-calendar pin 对齐 DSH 0.4.0-rc.1（W1+W2+W6） (#194) | 9 files changed, 500 insertions(+), 501 deletions(-)
+21c10de5 2026-12-27 feat(ui-matter): 落仓 generate-editor-vendor 生成脚本（PR-4） (#190) | 4 files changed, 421 insertions(+), 1 deletion(-)
+3655d235 2026-12-27 fix(ui-matter): 保存冲突时提供重新加载并暂停旧 contentRev 自动保存（阶段 1 PR-2） (#193) | 8 files changed, 276 insertions(+), 22 deletions(-)
+596ba23e 2026-12-27 fix(ui-matter): 斜杠菜单以 BlockNote schema 为单一事实源（阶段 1 PR-1） (#192) | 4 files changed, 209 insertions(+), 7 deletions(-)
+2b46b212 2026-12-27 fix(blocks): parse-markdown 接受 exportMarkdown 的全部导出构造（PR-3） (#189) | 3 files changed, 800 insertions(+), 38 deletions(-)
+92ddc2c9 2026-12-27 fix(project): 固定 project-update 测试的 db 时钟，修复 main 上因时间过期导致的 verify-test 失败 (#191) | 1 file changed, 1 insertion(+), 1 deletion(-)
+d99b2a3b 2026-12-26 feat(dsh-bots): 移植 S5b/S6 与 commandcode 会话头到 origin/main 基线（PR #175 后续增量） (#176) | 43 files changed, 12825 insertions(+), 92 deletions(-)
+a19b22fb 2026-12-26 feat(matter): 以 origin/main 为基线的干净主线集成（替代 PR #174） (#175) | 687 files changed, 112469 insertions(+), 8000 deletions(-)
+28613f9a 2026-12-23 feat(matter): 本地 main 收敛主题 ④ — 统一 matter-server 部署与两机验收 (#173) | 18 files changed, 1741 insertions(+), 55 deletions(-)
+2d9b6ed0 2026-12-23 feat(ui-matter): 本地 main 收敛主题 ③ — 项目/工单时间轴与甘特视图 (#172) | 43 files changed, 6053 insertions(+), 301 deletions(-)
+e60b39b6 2026-12-23 feat(matter): 本地 main 收敛主题 ② — 成员管理、项目/文档 v3 界面与 OpenCode 插件 (#171) | 105 files changed, 6506 insertions(+), 498 deletions(-)
+c9a5795d 2026-12-23 feat(identity): 本地 main 收敛主题 ① — 身份/团队统一与 Agent Channel (#170) | 136 files changed, 8726 insertions(+), 388 deletions(-)
+a60021cf 2026-12-23 fix(matter-v3): 插件默认不自动打开并按需进入工单页 (#169) | 11 files changed, 176 insertions(+), 38 deletions(-)
+5a92b636 2026-12-23 refactor(matter): 文档列表与详情复用工单项目页面布局 (#168) | 17 files changed, 281 insertions(+), 832 deletions(-)
+0e78ca2c 2026-12-22 feat(matter): 项目 v3 整页详情、视图与工程证据 (#160) | 117 files changed, 8621 insertions(+), 1120 deletions(-)
+fd33df1e 2026-12-22 feat(matter): 文档管理复用工单框架并支持标签化管理 (#159) | 69 files changed, 4800 insertions(+), 466 deletions(-)
+be7ef6de 2026-12-22 feat(matter): Agent Channel 持久通信域、原生审批与 Remote 治理 (#149) | 180 files changed, 28084 insertions(+), 281 deletions(-)
+
+## PR #195 current head
+head: d599e136a6bddb48708e4ddfd1cf966bec633430
+files total: 81 audit-evidence: 48 non-audit: 33
+non-audit numstat: + 567 - 617
+non-audit dsh-bots code files in PR #195: []

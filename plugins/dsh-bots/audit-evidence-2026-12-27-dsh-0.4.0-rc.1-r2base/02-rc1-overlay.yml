@@ -1,0 +1,10 @@
+- id: workspace-controller
+  config:
+    documentsDirectory: /private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/rc1-r2base-8TR7bZ/docs
+- id: agent-preset-registry
+  disabled: false
+  config:
+    default: standard
+- insert:
+    - id: rc1-probe
+      name: '@rc1/probe'

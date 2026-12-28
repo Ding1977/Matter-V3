@@ -39,7 +39,7 @@ function stageWorkspace() {
   writeFileSync(join(workspaceRoot, 'tsconfig.host.json'), `${JSON.stringify({
     compilerOptions: {
       target: 'ES2023',
-      lib: ['ES2023'],
+      lib: ['ES2023', 'DOM'],
       module: 'NodeNext',
       moduleResolution: 'NodeNext',
       strict: true,

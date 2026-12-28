@@ -36,7 +36,7 @@ import { matterToggleKeyboard, renderMatterToggleFrame } from "../toggle-block.t
  * Enter in the title starting a plain paragraph child instead of nesting
  * another toggle.
  */
-const toggleListItemSpec = {
+const toggleListItemSpec: typeof defaultBlockSpecs.toggleListItem = {
   ...defaultBlockSpecs.toggleListItem,
   implementation: {
     ...defaultBlockSpecs.toggleListItem.implementation,

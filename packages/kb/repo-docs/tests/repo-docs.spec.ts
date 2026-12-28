@@ -122,9 +122,9 @@ describe("discoverRepoDocs", () => {
     expect(found?.modifiedAt).toBe(1_735_000_000_123)
   })
 
-  it("freezes the first-phase scope of the real checkout at 86 candidates", () => {
+  it("freezes the first-phase scope of the real checkout at 87 candidates", () => {
     const found = discoverRepoDocs(REPO_ROOT)
-    expect(found).toHaveLength(86)
+    expect(found).toHaveLength(87)
     const paths = found.map((item) => item.repoPath)
     expect(new Set(paths).size).toBe(paths.length)
     for (const excluded of EXCLUDED) expect(paths).not.toContain(excluded)
@@ -134,7 +134,7 @@ describe("discoverRepoDocs", () => {
     const noteKeys = found.map((item) => item.noteKey).filter((key): key is string => key !== undefined)
     expect(noteKeys).toHaveLength(52)
     expect(new Set(noteKeys).size).toBe(noteKeys.length)
-    expect(found.filter(item => item.repoPath.startsWith("docs/"))).toHaveLength(33)
+    expect(found.filter(item => item.repoPath.startsWith("docs/"))).toHaveLength(34)
     expect(found.filter(item => item.repoPath.startsWith(".agents/notes/"))).toHaveLength(53)
   })
 

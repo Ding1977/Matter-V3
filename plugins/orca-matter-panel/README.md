@@ -91,7 +91,7 @@ orca plugin check . --json
 - `src/protocol.ts` 拥有面板 ↔ worker 的请求契约（`matter.status` / `matter.open` 与返回状态）。
 - `src/panel.tsx` 是启动器 / 状态页 UI；`src/worker.ts` 是配置解析、profile 同步、DSH Web 子进程、Orca CLI 调用与状态栏/命令接线，`src/panel.check.ts` 提供 `orca plugin check` 场景。
 - `orca-plugin.json` 声明面板、命令、状态栏项与权限能力；新增能力或执行权限会改变指纹并要求主人重新批准。
-- `WEB_BUNDLE_ALLOWLIST` 控制可进入 Web profile 的桌面 bundle；DSH 升级后新增 bundle 需要在此补入。新增类型由 `orca plugin types .` 生成到被忽略的 `.orca/`，不要提交。
+- `WEB_BUNDLE_ALLOWLIST` 控制可进入 Web profile 的桌面 bundle；`MATTER_WEB_BUNDLES` / `MATTER_WEB_PACKAGES` 让 `@matter/ui-matter` 与 `@matter/client-data`、`@matter/ui-appearance`、各 `@matter/*-controller` 在桌面 profile 已安装时自动进入 Web 的 bundles 与 `link:` 依赖；DSH 升级后新增 bundle 需要在此补入。新增类型由 `orca plugin types .` 生成到被忽略的 `.orca/`，不要提交。
 - 插件边界是启动器：需要 Matter 数据的扩展应另做 `worker-panel` 并持最小权限 PAT 经 Matter HTTP 代理，不把 PAT 放进沙箱面板、插件清单或本插件；命令模板见[在 Orca 中接入 Matter v3](../../docs/cookbook/orca-matter-v3.md)。
 
 ## Known Limitations

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   lstatSync,
   rmSync,
   symlinkSync,
@@ -381,6 +382,79 @@ test('syncWebProfile syncs only allowlisted desktop bundles into an isolated web
     assert.equal(readlinkSync(linked), linkedTarget)
     assert.equal(readFileSync(join(desktop, 'cordis.patch.yml'), 'utf8'), 'patch: desktop\n')
     assert.equal(existsSync(join(web, 'node_modules/@deepseek-ai/dsh-desktop-host')), false)
+  })
+})
+
+test('syncWebProfile carries the Matter Web bundle and host/client links into the web profile', () => {
+  withTempDir('matter-v3-sync-matter-', (root) => {
+    const desktop = join(root, 'desktop')
+    const web = join(root, 'web')
+    mkdirSync(desktop, { recursive: true })
+    mkdirSync(web, { recursive: true })
+    writeJson(join(desktop, 'package.json'), {
+      name: 'dsh-profile-desktop',
+      private: true,
+      dependencies: { '@matter/dsh-calendar': 'link:/tmp/dsh-calendar' },
+      dsh: {
+        profile: {
+          bundles: [
+            '@deepseek-ai/dsh-base',
+            '@deepseek-ai/dsh-web-app',
+            '@deepseek-ai/dsh-desktop-host',
+            '@matter/dsh-calendar'
+          ]
+        }
+      }
+    })
+    writeFileSync(join(desktop, 'cordis.patch.yml'), '- insert: []\n')
+    const linked = [
+      '@matter/ui-matter',
+      '@matter/client-data',
+      '@matter/ui-appearance',
+      '@matter/ui-gateway',
+      '@matter/issue-controller',
+      '@matter/project-controller',
+      '@matter/document-controller',
+      '@matter/identity-controller',
+      '@matter/team-controller',
+      '@matter/comment-controller',
+      '@matter/realtime-controller',
+      '@matter/references-controller'
+    ]
+    for (const name of linked) {
+      const target = join(root, 'packages', name.replace('/', '__'))
+      mkdirSync(target, { recursive: true })
+      writeFileSync(join(target, 'package.json'), `${JSON.stringify({ name, version: '0.0.0' })}\n`)
+      const linkPath = join(desktop, 'node_modules', ...name.split('/'))
+      mkdirSync(join(linkPath, '..'), { recursive: true })
+      symlinkSync(target, linkPath, 'dir')
+    }
+    const desktopOnlyTarget = join(root, 'desktop-only')
+    mkdirSync(desktopOnlyTarget, { recursive: true })
+    writeFileSync(join(desktopOnlyTarget, 'package.json'), '{"name":"@matter/desktop-only"}\n')
+    symlinkSync(desktopOnlyTarget, join(desktop, 'node_modules/@matter/desktop-only'), 'dir')
+
+    const result = syncWebProfile({ dshHome: root, desktopDir: desktop, webDir: web })
+    const pkg = JSON.parse(readFileSync(join(web, 'package.json'), 'utf8')) as {
+      dsh: { profile: { bundles: string[] } }
+      dependencies: Record<string, string>
+    }
+    assert.equal(result.bundles, 4)
+    assert.deepEqual(pkg.dsh.profile.bundles, [
+      '@deepseek-ai/dsh-base',
+      '@deepseek-ai/dsh-web-app',
+      '@matter/dsh-calendar',
+      '@matter/ui-matter'
+    ])
+    for (const name of linked) {
+      const target = realpathSync(join(root, 'packages', name.replace('/', '__')))
+      assert.equal(realpathSync(pkg.dependencies[name].slice('link:'.length)), target, name)
+      const copied = join(web, 'node_modules', ...name.split('/'))
+      assert.equal(lstatSync(copied).isSymbolicLink(), true, name)
+      assert.equal(realpathSync(copied), target, name)
+    }
+    assert.equal(pkg.dependencies['@matter/desktop-only'], undefined)
+    assert.equal(pkg.dsh.profile.bundles.includes('@matter/desktop-only'), false)
   })
 })
 

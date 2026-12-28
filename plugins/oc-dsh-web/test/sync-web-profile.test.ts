@@ -117,3 +117,80 @@ test("sync script exits non-zero when the Desktop profile is missing", () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("syncs the Matter Web bundles and host/client packages from Desktop node_modules links", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "oc-dsh-web-sync-matter-"))
+  try {
+    const desktop = path.join(root, "desktop")
+    const web = path.join(root, "web")
+    writeJson(path.join(desktop, "package.json"), {
+      name: "dsh-profile-desktop",
+      private: true,
+      dependencies: { "@matter/dsh-calendar": "link:/tmp/dsh-calendar" },
+      dsh: {
+        profile: {
+          bundles: [
+            "@deepseek-ai/dsh-base",
+            "@deepseek-ai/dsh-web-app",
+            "@deepseek-ai/dsh-desktop-host",
+            "@matter/dsh-calendar",
+          ],
+        },
+      },
+    })
+    fs.writeFileSync(path.join(desktop, "cordis.patch.yml"), "- insert: []\n")
+    const linked = [
+      "@matter/ui-matter",
+      "@matter/client-data",
+      "@matter/ui-appearance",
+      "@matter/ui-gateway",
+      "@matter/issue-controller",
+      "@matter/project-controller",
+      "@matter/document-controller",
+      "@matter/identity-controller",
+      "@matter/team-controller",
+      "@matter/comment-controller",
+      "@matter/realtime-controller",
+      "@matter/references-controller",
+    ]
+    for (const name of linked) {
+      const target = path.join(root, "packages", name.replace("/", "__"))
+      fs.mkdirSync(target, { recursive: true })
+      fs.writeFileSync(path.join(target, "package.json"), `${JSON.stringify({ name, version: "0.0.0" })}\n`)
+      const linkPath = path.join(desktop, "node_modules", ...name.split("/"))
+      fs.mkdirSync(path.dirname(linkPath), { recursive: true })
+      fs.symlinkSync(target, linkPath, "dir")
+    }
+    // A Desktop-only package outside the Matter list must stay out of the Web profile.
+    const desktopOnly = path.join(root, "desktop-only")
+    fs.mkdirSync(desktopOnly, { recursive: true })
+    fs.writeFileSync(path.join(desktopOnly, "package.json"), "{\"name\":\"@matter/desktop-only\"}\n")
+    const desktopOnlyLink = path.join(desktop, "node_modules/@matter/desktop-only")
+    fs.symlinkSync(desktopOnly, desktopOnlyLink, "dir")
+
+    const result = spawnSync(
+      process.execPath,
+      [script, "--desktop", desktop, "--web", web],
+      { encoding: "utf8", env: { ...process.env, DSH_HOME: root } },
+    )
+    assert.equal(result.status, 0, result.stderr)
+    const pkg = JSON.parse(fs.readFileSync(path.join(web, "package.json"), "utf8")) as {
+      dsh: { profile: { bundles: string[] } }
+      dependencies: Record<string, string>
+    }
+    assert.ok(pkg.dsh.profile.bundles.includes("@matter/ui-matter"))
+    assert.equal(pkg.dsh.profile.bundles.includes("@matter/ui-workspace-hub"), false)
+    assert.equal(pkg.dsh.profile.bundles.includes("@matter/desktop-only"), false)
+    for (const name of linked) {
+      const target = fs.realpathSync(path.join(root, "packages", name.replace("/", "__")))
+      assert.equal(fs.realpathSync(pkg.dependencies[name].slice("link:".length)), target, name)
+      const copied = path.join(web, "node_modules", ...name.split("/"))
+      assert.equal(fs.lstatSync(copied).isSymbolicLink(), true, name)
+      assert.equal(fs.realpathSync(copied), target, name)
+    }
+    assert.equal(pkg.dependencies["@matter/desktop-only"], undefined)
+    assert.equal(pkg.dsh.profile.bundles.includes("@matter/desktop-only"), false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

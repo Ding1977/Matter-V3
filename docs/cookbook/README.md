@@ -14,6 +14,7 @@
 | [部署统一模型网关](deploy-llm-gateway.md) | 本机 `127.0.0.1:4320` 常驻模型网关：虚拟 key/白名单、目录聚合、用量 JSONL，OpenCode 插件接入；含二期 DSH 只读影子对比与切换/回滚方案 |
 | [部署 Matter 独立数据服务](deploy-matter-server.md) | mini 上一个独占 SQLite 的 HTTP/SSE/MCP 服务，Air 的 DSH 与 OC 读同一份数据 |
 | [在 Orca 中接入 Matter v3 并验证安全闭环](orca-matter-v3.md) | Orca 启动器打开完整 DSH Web + Matter 应用；临时 loopback 服务验证 viewer 只读、撤权即时、scope 收窄与 CORS |
+| [让合并后的 Matter 代码在可点实例里可见](preview-delivery.md) | 独立预览 worktree 检出 `origin/main`、构建 `@matter/ui-matter`，隔离 `DSH_HOME` 启动 DSH Web 并确认 boot entries 含新 bundle |
 | [从 Orca 反向创建 Matter 工单并双向追踪](orca-matter-reverse-sync.md) | 真实 bridge MCP 在临时 loopback 服务建单/发 request/双向留链，幂等重试并回拉状态与失败事件 |
 | [验证 Orca 桥 worker 端到端闭环与故障恢复](orca-bridge-worker-smoke.md) | 真实桥 worker 自动接单/回写，覆盖生产常驻、断线重连、重启去重、租约续租、死信与人工 retry |
 

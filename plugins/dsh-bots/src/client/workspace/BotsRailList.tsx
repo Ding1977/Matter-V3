@@ -20,7 +20,7 @@ import css from './BotsWorkspace.module.css'
 
 /** Render the Bots list column for the `dsh-bots` rail entry. */
 export function BotsRailList({
-  useBots, t, createBot, refreshBots, openBotChat, openBoard, openAgentChannels,
+  useBots, t, createBot, refreshBots, openBotChat, openBotSettings, openAgentChannels,
 }: BotsRailListProps) {
   const state: BotsStoreState = useBots(snapshot => snapshot)
   const [query, setQuery] = useState('')
@@ -31,7 +31,7 @@ export function BotsRailList({
   const needsYou = deriveNeedsYouTotal(visible)
 
   const onOpenChat = (bot: BotSummaryDto): void => { void openBotChat(bot) }
-  const onOpenSettings = (): void => { openBoard?.() }
+  const onOpenSettings = (botId: string): void => { openBotSettings(botId) }
 
   return (
     <div className={css.railList} data-dsh-bots-rail-list="" data-state={state.status}>
@@ -66,7 +66,7 @@ export function BotsRailList({
 
       {state.status === 'unavailable' ? (
         <div className={`${css.state} ${css.stateError}`} role="alert" data-rail-state="unavailable">
-          <span className={css.stateText}>{t('board.unavailable')}</span>
+          <span className={css.stateText}>{t('bots.unavailable')}</span>
           <button type="button" className={css.retry} onClick={refreshBots}>{t('bots.retry')}</button>
         </div>
       ) : (state.status === 'loading' || state.status === 'idle') && bots.length === 0 ? (

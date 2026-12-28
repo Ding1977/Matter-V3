@@ -49,7 +49,7 @@ function statusErrorMessage(code: string | undefined, t: Translate): string {
     case 'bots/not-ready':
       return t('bot.detail.notReady')
     case 'remote-unavailable':
-      return t('board.unavailable')
+      return t('bots.unavailable')
     default:
       return t('bots.error')
   }
@@ -119,7 +119,7 @@ export function BotRow({
             {bot.paused === true && <span className={css.botPaused} data-bot-paused="">{t('bots.paused')}</span>}
             {needsYou > 0 && (
               <span className={`${css.chip} ${css.chipHuman}`} data-bot-needs-you={needsYou}>
-                {t('board.needsYouBadge', { count: needsYou })}
+                {t('bots.needsYouBadge', { count: needsYou })}
               </span>
             )}
           </span>
@@ -187,7 +187,7 @@ export function BotsList({
       {unavailable ? (
         <div className={`${css.state} ${css.stateError}`} role="alert" data-bots-state="unavailable">
           <IconWarningOutlineRegular size={14} />
-          <span className={css.stateText}>{t('board.unavailable')}</span>
+          <span className={css.stateText}>{t('bots.unavailable')}</span>
           <button type="button" className={css.retry} onClick={onRefresh}>
             <IconRefreshOutlineRegular size={12} /> {t('bots.retry')}
           </button>
@@ -249,7 +249,7 @@ export function BotsList({
         </>
       )}
       {refreshing === true && (
-        <p className={css.muted} role="status" data-bots-refreshing="">{t('board.refresh')}…</p>
+        <p className={css.muted} role="status" data-bots-refreshing="">{t('bots.refreshing')}…</p>
       )}
       {updatedAt !== undefined && <span className={css.visuallyHidden} data-bots-updated-at={updatedAt} />}
     </section>

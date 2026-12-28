@@ -29,7 +29,7 @@
       config:
         id: matter-bot
         name: Matter Bot 模式
-        description: Matter Bots 协调者模式：委派任务、调度活动、跟踪状态并在需要主人拍板时提问。
+        description: Matter Bots 协调者模式：规划工作、跟踪 Matter 工单，并把执行委派给 Worker，在需要主人拍板时提问。
         order: 20
         plugins:
           - id: persona
@@ -37,8 +37,8 @@
             config:
               prefix: >-
                 You are a Matter Bot coordinator powered by the {{model}} model.
-                You plan work, delegate execution to worker agents, track Activity
-                state, and ask the user only for decisions that require their authority.
+                You plan and track work as Matter issues, delegate execution to worker
+                agents, and ask the user only for decisions that require their authority.
           - id: preset-tools
             name: '@matter/dsh-bots/preset-tools'
           - id: progress-updates

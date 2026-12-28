@@ -21,7 +21,7 @@ PM 域负责 Matter 的业务真相：项目、工单、双源文档与交付物
 ## 语义
 
 - **单库事务**：业务写在一个同步事务里完成业务表、`activity`、单行 `outbox` 与搜索索引。
-- **双 revision 与双源正文**：`rev`、`contentRev`、块级 `rev` 独立；`matter` 以块树为真相、`md` 为投影，`repo` 以 Git 文件为真相、`blocks_json` 恒空。
+- **双 revision 与双源正文**：`rev`、`contentRev`、块级 `rev` 独立；`matter` 以块树为真相、`md` 为投影，`repo` 以 Git 文件为真相、`blocks_json` 恒空；读入块树走兼容读（见 [`@matter/blocks`](../../packages/storage/blocks/README.md)），写路径严格。
 - **团队与可见性**：项目、工单、文档可选 `teamId`，读面按团队可见性过滤（见[团队](teams.md)）；文档 `visibility` 仅 `workspace`/`private`（v32 归一旧 `inherit`），`private` 经 `resource_grant` 授权。
 - **文档模型**：扁平无父子树，`path` 为 `/<DOC-id>`；`parent_id` 停读停写，旧值 v32 迁为 `entity_relation`（`legacy_parent`，folder 跳过）；`move` 非空 `parentId` 返回 `document/tree-removed`；`documentTree` 扁平兼容；删除只删当前文档。
 - **文档状态与标签**：`status` 四态 `proposed/implemented/rejected/archived`（新文档默认 `proposed`，仓库文档按目录派生且只读）；`labels_json` 只存用户标签，来源与层级读时派生只读系统标签，生命周期不再作为标签。

@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import type { Block } from "@matter/blocks"
+import { parseStoredBlocksWithReport, type Block } from "@matter/blocks"
 import type { MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { isEditableHostBlocks } from "../editor/host-bridge.ts"
@@ -44,13 +44,20 @@ type SaveState = "idle" | "saving" | "saved" | "error"
 /** Debounce before writing a changed overview body. */
 const AUTOSAVE_DELAY_MS = 800
 
-/** Parse a serialized block tree, falling back to an empty tree. */
-function parseBlocks(json: string): readonly Block[] {
+/**
+ * Parse a serialized block tree with compatibility for schema drift.
+ * @param json - serialized blocks from the editor payload.
+ * @returns parsed blocks and whether the stored tree carried schema drift.
+ */
+function parseBlocks(json: string): { readonly blocks: readonly Block[]; readonly drifted: boolean } {
   try {
-    const parsed: unknown = JSON.parse(json)
-    return Array.isArray(parsed) ? parsed as readonly Block[] : []
+    const result = parseStoredBlocksWithReport(JSON.parse(json))
+    if (result.diagnostics.length > 0) {
+      console.warn("[ui-matter] stored blocks drifted from the current schema:", result.diagnostics)
+    }
+    return { blocks: result.blocks, drifted: result.diagnostics.length > 0 }
   } catch {
-    return []
+    return { blocks: [], drifted: false }
   }
 }
 
@@ -107,10 +114,10 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
     setLoad({ status: "loading" })
     read.call(source, documentId).then((editor) => {
       if (!alive) return
-      const blocks = parseBlocks(editor.blocksJson)
+      const { blocks, drifted } = parseBlocks(editor.blocksJson)
       state.blocks = blocks
       state.contentRev = editor.contentRev
-      setLoad({ status: "ready", contentRev: editor.contentRev, blocks, editable: isEditableHostBlocks(blocks) })
+      setLoad({ status: "ready", contentRev: editor.contentRev, blocks, editable: !drifted && isEditableHostBlocks(blocks) })
     }).catch((caught: unknown) => {
       if (alive) setLoad({ status: "error", message: messageOf(caught) })
     })

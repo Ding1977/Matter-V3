@@ -15,20 +15,49 @@
  * host requires `ref: string(min1)`), so no invalid host document is emitted.
  */
 
-import type { Block, InlineNode, Mark } from "@matter/blocks"
-import { parseBlockArray, walkBlocks } from "@matter/blocks"
+import type { Block, BlockCompatDiagnostic, InlineNode, Mark, StoredBlocksResult } from "@matter/blocks"
+import { parseStoredBlocksWithReport, walkBlocks } from "@matter/blocks"
 import type { OurABlock, OurRich } from "./contract/types.ts"
 import { isOurAType } from "./contract/blocks.ts"
 import type { OurMark } from "./contract/marks.ts"
 
 /**
- * Validate and parse a persisted blocksJson payload.
+ * Parse a persisted blocksJson payload with compatibility for schema drift.
+ *
+ * Accepts both the bare `Block[]` and the versioned `{ blocksVersion, blocks }`
+ * envelope. A known block keeps its known fields and has unknown ones stripped;
+ * an unknown block type is dropped and reported in the diagnostics. Throws on
+ * the same invalid structure as the strict schema.
+ * @param blocksJson - serialized block tree from getForEditor.
+ * @returns validated host blocks and compatibility diagnostics.
+ * @throws ZodError or Error when the payload is not a block tree.
+ */
+export function parseHostBlocksWithReport(blocksJson: string): StoredBlocksResult {
+  const raw: unknown = JSON.parse(blocksJson)
+  return parseStoredBlocksWithReport(raw)
+}
+
+/**
+ * Parse a persisted blocksJson payload into host blocks, dropping schema drift
+ * that the compat reader tolerates (see {@link parseHostBlocksWithReport}).
  * @param blocksJson - serialized block tree from getForEditor.
  * @returns validated host blocks.
  */
 export function parseHostBlocks(blocksJson: string): readonly Block[] {
-  const raw: unknown = JSON.parse(blocksJson)
-  return parseBlockArray(raw)
+  return parseHostBlocksWithReport(blocksJson).blocks
+}
+
+/**
+ * Whether a compat read found schema drift in a stored tree.
+ *
+ * Any diagnostic (a stripped unknown field, a dropped unknown block, or a newer
+ * envelope version) means the stored tree carries content this build cannot
+ * write back faithfully, so an editor stays read-only instead of saving over it.
+ * @param diagnostics - diagnostics from {@link parseHostBlocksWithReport}.
+ * @returns true when the reader tolerated or dropped anything.
+ */
+export function hasBlockDrift(diagnostics: readonly BlockCompatDiagnostic[]): boolean {
+  return diagnostics.length > 0
 }
 
 /**

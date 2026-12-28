@@ -11,7 +11,7 @@
  */
 
 import type { Block, InlineNode } from "@matter/blocks"
-import { parseBlockArray } from "@matter/blocks"
+import { parseStoredBlocksWithReport } from "@matter/blocks"
 
 /** Plain text of a list of host inline nodes. */
 function inlineText(nodes: readonly InlineNode[]): string {
@@ -55,7 +55,10 @@ export function isBlankDocumentBlocks(blocksJson: string | undefined): boolean {
   if (blocksJson === undefined || blocksJson.trim() === "") return true
   let blocks: readonly Block[]
   try {
-    blocks = parseBlockArray(JSON.parse(blocksJson))
+    const result = parseStoredBlocksWithReport(JSON.parse(blocksJson))
+    // A dropped unknown block is still stored content: never treat it as blank.
+    if (result.diagnostics.some(diagnostic => diagnostic.kind === "unknown-type")) return false
+    blocks = result.blocks
   } catch {
     return false
   }

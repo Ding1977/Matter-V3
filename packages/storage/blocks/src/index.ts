@@ -8,6 +8,13 @@
 
 export { BlockError, blockErrorOf, type BlockErrorCode } from "./errors.ts"
 export {
+  CURRENT_BLOCKS_VERSION,
+  parseStoredBlocks,
+  parseStoredBlocksWithReport,
+  type BlockCompatDiagnostic,
+  type StoredBlocksResult,
+} from "./compat.ts"
+export {
   applyBlockOps,
   hasInline,
   insertAt,

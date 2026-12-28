@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
+import { parseStoredBlocksWithReport } from "@matter/blocks"
 import { createDocument } from "@matter/document"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { ActorContext, MatterDb } from "@matter/storage"
@@ -53,6 +54,47 @@ describe("DocumentService", () => {
       expect(payload).not.toContain("blocksJson")
     }
     expect(JSON.parse(service.getForEditor(caller, doc.id).blocksJson)).toHaveLength(1)
+    handle.close()
+  })
+
+  it("reads drifted stored blocks through the compat reader while the write channel stays strict", () => {
+    const handle = db()
+    const service = new DocumentService(handle)
+    const doc = service.create(caller, { requestId: "r1", kind: "doc", source: "matter", title: "兼容读", md: "正文" })
+    const envelope = {
+      blocksVersion: 1,
+      blocks: [
+        { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "保留" }], schemaVersion: 2 },
+        { id: "u1", rev: 1, type: "futureWidget", payload: 1 },
+        { id: "d1", rev: 1, type: "divider" },
+      ],
+    }
+    handle.transaction(tx => {
+      tx.documents.updateContent(doc.id, 1, { md: "正文", blocks: envelope } as never, Date.now())
+    })
+
+    const editor = service.getForEditor(caller, doc.id)
+    const parsed = parseStoredBlocksWithReport(JSON.parse(editor.blocksJson))
+    expect(parsed.blocks).toEqual([
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "保留" }] },
+      { id: "d1", rev: 1, type: "divider" },
+    ])
+    expect(parsed.diagnostics).toEqual([
+      { path: "$[0]", kind: "unknown-field", blockType: "paragraph", fields: ["schemaVersion"] },
+      { path: "$[1]", kind: "unknown-type", blockType: "futureWidget" },
+    ])
+
+    // Writing drifted or unknown blocks is still rejected before it reaches storage.
+    expect(() => service.updateContent(caller, {
+      documentId: doc.id,
+      baseContentRev: 2,
+      blocksJson: JSON.stringify([{ id: "p1", rev: 1, type: "paragraph", inline: [], schemaVersion: 2 }]),
+    })).toThrow()
+    expect(() => service.updateContent(caller, {
+      documentId: doc.id,
+      baseContentRev: 2,
+      blocksJson: JSON.stringify([{ id: "u1", rev: 1, type: "futureWidget" }]),
+    })).toThrow()
     handle.close()
   })
 

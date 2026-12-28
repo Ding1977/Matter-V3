@@ -113,6 +113,28 @@ describe("projectBlockBody", () => {
     expect(result).toEqual({ contentStatus: "source-unavailable", nodes: [] })
   })
 
+  it("reads a versioned envelope and tolerates schema drift on known storage", () => {
+    const stored = {
+      blocksVersion: 1,
+      blocks: [
+        { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "保留" }], schemaVersion: 2 },
+        { id: "u1", rev: 1, type: "futureWidget", payload: 1 },
+        { id: "d1", rev: 1, type: "divider" },
+      ],
+    }
+    const result = projectBlockBody(stored)
+    expect(result.contentStatus).toBe("ok")
+    expect(result.nodes).toEqual([
+      { kind: "paragraph", inline: [{ kind: "text", text: "保留" }] },
+      { kind: "divider" },
+    ])
+  })
+
+  it("still degrades to source-unavailable for invalid structure under compatibility reading", () => {
+    const bad = { id: "bad", rev: 1, type: "paragraph", inline: "not-an-array", futureField: true }
+    expect(projectBlockBody({ blocksVersion: 1, blocks: [bad] })).toEqual({ contentStatus: "source-unavailable", nodes: [] })
+  })
+
   it("does not mutate the stored block tree", () => {
     const stored = [
       { id: "t", rev: 1, type: "toggle", title: "标题", children: [{ id: "p", rev: 1, type: "paragraph", inline: [{ type: "text", text: "内容" }] }] },

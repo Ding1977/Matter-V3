@@ -9,7 +9,7 @@
 
 import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import { CircleAlert, CircleCheck, CircleDashed, CircleX } from "lucide-react"
-import type { Block } from "@matter/blocks"
+import { parseStoredBlocksWithReport, type Block } from "@matter/blocks"
 import type { DocumentDto, IssueDto, MatterIssueSource, ProjectDto, ProjectExternalLinkDto, ProjectMilestoneDto, ProjectUpdateDto } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
 import { DetailDisplayController } from "../detail/DetailDisplayController.tsx"
@@ -54,6 +54,8 @@ interface MilestoneForm {
   readonly targetDate: string
   readonly blocks: readonly Block[]
   readonly loadingEditor?: boolean
+  /** True when the stored tree carried schema drift this build cannot write back. */
+  readonly drifted?: boolean
   readonly rev: number
   readonly contentRev: number
   readonly savedBlocksKey: string
@@ -66,6 +68,8 @@ interface UpdateForm {
   readonly health: string
   readonly blocks: readonly Block[]
   readonly loadingEditor?: boolean
+  /** True when the stored tree carried schema drift this build cannot write back. */
+  readonly drifted?: boolean
   readonly rev: number
   readonly contentRev: number
   readonly savedHealth: string
@@ -77,13 +81,17 @@ function blocksKey(blocks: readonly Block[]): string {
   return JSON.stringify(blocks)
 }
 
-/** Parse a serialized block tree, falling back to an empty tree. */
-function parseBlocks(json: string): readonly Block[] {
+/**
+ * Parse a serialized block tree with compatibility for schema drift.
+ * @param json - serialized blocks from the editor payload.
+ * @returns parsed blocks and whether the stored tree carried schema drift; invalid JSON yields an empty tree.
+ */
+function parseBlocks(json: string): { readonly blocks: readonly Block[]; readonly drifted: boolean } {
   try {
-    const parsed: unknown = JSON.parse(json)
-    return Array.isArray(parsed) ? parsed as readonly Block[] : []
+    const result = parseStoredBlocksWithReport(JSON.parse(json))
+    return { blocks: result.blocks, drifted: result.diagnostics.length > 0 }
   } catch {
-    return []
+    return { blocks: [], drifted: false }
   }
 }
 
@@ -321,10 +329,10 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
       return
     }
     loadEditor(entry.id).then((editor) => {
-      const blocks = parseBlocks(editor.blocksJson)
+      const { blocks, drifted } = parseBlocks(editor.blocksJson)
       setMilestoneForm(current => current === undefined || current.id !== entry.id
         ? current
-        : { ...current, blocks, contentRev: editor.contentRev, savedBlocksKey: blocksKey(blocks), loadingEditor: false })
+        : { ...current, blocks, drifted, contentRev: editor.contentRev, savedBlocksKey: blocksKey(blocks), loadingEditor: false })
     }).catch((error: unknown) => {
       setNotice({ kind: "error", text: messageOf(error) })
       setMilestoneForm(current => current?.id === entry.id ? { ...current, loadingEditor: false } : current)
@@ -546,10 +554,10 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
       return
     }
     loadEditor(entry.id).then((editor) => {
-      const blocks = parseBlocks(editor.blocksJson)
+      const { blocks, drifted } = parseBlocks(editor.blocksJson)
       setUpdateForm(current => current === undefined || current.id !== entry.id
         ? current
-        : { ...current, blocks, contentRev: editor.contentRev, savedBlocksKey: blocksKey(blocks), loadingEditor: false })
+        : { ...current, blocks, drifted, contentRev: editor.contentRev, savedBlocksKey: blocksKey(blocks), loadingEditor: false })
     }).catch((error: unknown) => {
       setNotice({ kind: "error", text: messageOf(error) })
       setUpdateForm(current => current?.id === entry.id ? { ...current, loadingEditor: false } : current)
@@ -741,12 +749,12 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
                     blocks={milestoneForm.blocks}
                     onChange={(next) => { setMilestoneForm(current => current === undefined ? current : { ...current, blocks: next }) }}
                     locale={t("editorLocale") === "en" ? "en" : "zh"}
-                    editable={busy === undefined}
+                    editable={busy === undefined && milestoneForm.drifted !== true}
                     ariaLabel={t("milestoneDescription")}
                   />
                 </div>
               )}
-            {milestoneForm.loadingEditor === true || isEditableHostBlocks(milestoneForm.blocks)
+            {milestoneForm.loadingEditor === true || (isEditableHostBlocks(milestoneForm.blocks) && milestoneForm.drifted !== true)
               ? null
               : <p className={css.muted} role="status" data-milestone-unsupported>{t("editorUnsupportedBlocks")}</p>}
           </label>
@@ -893,12 +901,12 @@ export function ProjectDetailView(props: ProjectDetailViewProps): ReactNode {
                     blocks={updateForm.blocks}
                     onChange={(next) => { setUpdateForm(current => current === undefined ? current : { ...current, blocks: next }) }}
                     locale={t("editorLocale") === "en" ? "en" : "zh"}
-                    editable={busy === undefined}
+                    editable={busy === undefined && updateForm.drifted !== true}
                     ariaLabel={t("updateBody")}
                   />
                 </div>
               )}
-            {updateForm.loadingEditor === true || isEditableHostBlocks(updateForm.blocks)
+            {updateForm.loadingEditor === true || (isEditableHostBlocks(updateForm.blocks) && updateForm.drifted !== true)
               ? null
               : <p className={css.muted} role="status" data-update-unsupported>{t("editorUnsupportedBlocks")}</p>}
           </label>

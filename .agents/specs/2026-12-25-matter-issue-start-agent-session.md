@@ -1,5 +1,6 @@
 # Matter 工单「开始 →」发给 Matter 自己 Agent 会话 · 调研与开发计划（Spec）
 
+> 状态注（2026-12-28）：本文件是 2026-12-25 的历史计划文档，正文未改写。文中「`@matter/dsh-bots` 插件不在本仓/未落地」系当时的调研事实；该插件现已在 `plugins/dsh-bots` 落地并完成 R1–R6（当前契约见 `docs/subsystems/bots.md` 与 `plugins/dsh-bots/README.md`），Bot / Home 会话与 Worker 派发能力以那里为准。
 > 状态：待评审，2026-12-25。本文件是计划文档：只记录调研事实、推荐方案、接口/交互/权限/失败处理设计与分期，**不改任何功能代码、构建产物或部署配置**；实现按本文另立单据。
 > 关联权威文档：[Agent Channel](../../docs/subsystems/agent-channel.md)、[独立数据服务](../../docs/subsystems/standalone-server.md)、[身份与权限](../../docs/subsystems/identity.md)、`packages/api/issue-controller/README.md`、`packages/client/ui-agent-channel/README.md`、`packages/client/ui-matter/README.md`。
 > 已排除：Orca 工作树 / Orca CLI / Orca 本地桥不是本需求（方向已纠正，旧计划已从 main 撤回，不作为依据）。

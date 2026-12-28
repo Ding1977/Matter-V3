@@ -64,7 +64,8 @@ export interface RailListInjected {
   openWorker: (worker: WorkerRow) => WorkerOpenResult
   createBot: (name: string, folder?: string) => Promise<CreateBotResult>
   refreshBots: () => void
-  openBoard?: () => void
+  /** Open the Bots panel (`dsh-bots`) with this Bot selected. */
+  openBotSettings: (botId: string) => void
   loadWorkerRuns?: (options?: ListWorkerRunsOptionsDto) => Promise<RemoteOutcome<readonly WorkerRunDto[]>>
   readBotDetail?: (botId: string) => Promise<RemoteOutcome<BotDetailDto>>
   saveBot?: (request: UpdateBotRequestDto) => Promise<RemoteOutcome<BotDetailDto>>

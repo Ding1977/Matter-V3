@@ -2,7 +2,7 @@
   "name": "@matter/dsh-bots",
   "version": "0.1.0",
   "private": true,
-  "description": "Matter Bots: multi-session scheduling bots, Activity state and worker coordination for DeepSeek Harness.",
+  "description": "Thin Bot session layer plugin for DeepSeek Harness: Bot registry, Home sessions, worker dispatch and Matter bindings.",
   "license": "MIT",
   "type": "module",
   "icon": "./icon.svg",

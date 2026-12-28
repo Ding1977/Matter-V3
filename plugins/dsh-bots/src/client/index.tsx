@@ -36,9 +36,6 @@ export const name = 'dsh-bots'
 /** Required client services: slots, layout (navigation), locale. */
 export const inject: readonly string[] = ['slots', 'layout', 'uiWorkspace', 'locale']
 
-/** ui-matter ISS board panel id registered by @matter/ui-matter (R3 reuses it). */
-const MATTER_ISSUES_PANEL_ID = 'matter-issues'
-
 /** `Config.ui.sidebarShell` modes (R6): two-column fork default or official one-column fallback. */
 export type SidebarShellMode = 'two-column' | 'official'
 
@@ -260,7 +257,7 @@ function workspaceOf(ctx: ClientContext): WorkspaceNavigationLike | undefined {
   return (ctx.get?.('uiWorkspace') as WorkspaceNavigationLike | undefined) ?? ctx.uiWorkspace
 }
 
-function callbacksOf(ctx: ClientContext, store: BotsStore) {
+function callbacksOf(ctx: ClientContext, store: BotsStore, uiStore: BotsUiStore) {
   return {
     openBotChat: async (bot: { readonly id: string; readonly homeSessionId?: string }) => {
       try {
@@ -295,12 +292,13 @@ function callbacksOf(ctx: ClientContext, store: BotsStore) {
     },
     createBot: async (botName: string, folder?: string) => createBotResult(await store.createBot(botName, folder)),
     refreshBots: () => { void store.refresh() },
-    openBoard: () => {
+    openBotSettings: (botId: string) => {
+      // Select the Bot first so the Bots panel opens on its inline detail.
+      uiStore.selectBot(botId)
       try {
-        // R3/R6: board and ISS/PRJ detail are ui-matter's matter-issues panel.
-        layoutOf(ctx)?.selectPanel(MATTER_ISSUES_PANEL_ID)
+        layoutOf(ctx)?.selectPanel(BOTS_PANEL_ID)
       } catch {
-        // The Matter issues panel is not registered in this profile.
+        // The Bots panel is not registered in this profile.
       }
     },
     openAgentChannels: () => {
@@ -333,7 +331,7 @@ export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown)
 
   const uiStore = new BotsUiStore()
   ctx.effect(() => () => { uiStore.reset() }, 'dsh-bots: ui store')
-  const callbacks = callbacksOf(ctx, store)
+  const callbacks = callbacksOf(ctx, store, uiStore)
 
   // `sidebar.panellist` (order 12): rail icon + list; official shell and the two-column fork both read it.
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
@@ -389,7 +387,7 @@ export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown)
     openWorker: callbacks.openWorker,
     createBot: callbacks.createBot,
     refreshBots: callbacks.refreshBots,
-    openBoard: callbacks.openBoard,
+    openBotSettings: callbacks.openBotSettings,
     openAgentChannels: callbacks.openAgentChannels,
     openSession: (sessionId: string) => {
       try {

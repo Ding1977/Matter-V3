@@ -29,7 +29,7 @@ function readyState(patch: Partial<BotsStoreState> = {}): BotsStoreState {
 
 function railProps(state: BotsStoreState, overrides: Partial<BotsRailListProps> = {}): BotsRailListProps {
   const calls = {
-    chats: [] as string[], creates: [] as Array<[string, string | undefined]>, refreshes: 0, boards: 0, channels: 0,
+    chats: [] as string[], creates: [] as Array<[string, string | undefined]>, refreshes: 0, settings: [] as string[], channels: 0,
   }
   const obs = { getSnapshot: () => state, subscribe: () => () => {} }
   const props: BotsRailListProps = {
@@ -39,7 +39,7 @@ function railProps(state: BotsStoreState, overrides: Partial<BotsRailListProps> 
     openWorker: () => 'opened',
     createBot: async (name, folder) => { calls.creates.push([name, folder]); return { ok: true as const } },
     refreshBots: () => { calls.refreshes += 1 },
-    openBoard: () => { calls.boards += 1 },
+    openBotSettings: (botId) => { calls.settings.push(botId) },
     openAgentChannels: () => { calls.channels += 1 },
     hooks: { bots: obs },
     ...overrides,
@@ -57,6 +57,10 @@ test('BotsRailList renders the Bot rows, needs-you badge, search filter, and cre
   assert.equal(h.q('[data-bot-id="b2"] [data-bot-paused]')?.textContent, '已暂停')
   await h.click(h.q('[data-dsh-bots-open-chat="b1"]')!)
   assert.deepEqual((props as unknown as { __calls: { chats: string[] } }).__calls.chats, ['b1'])
+  // Row click and the settings icon open the Bots panel on that Bot (never the board).
+  await h.click(h.q('[data-dsh-bots-list-row="b1"]')!)
+  await h.click(h.q('[data-dsh-bots-bot-settings="b2"]')!)
+  assert.deepEqual((props as unknown as { __calls: { settings: string[] } }).__calls.settings, ['b1', 'b2'])
   const input = h.q<HTMLInputElement>('[data-dsh-bots-rail-search]')!
   await h.typeInto(input, 'vel')
   await h.flush(0)
@@ -99,7 +103,7 @@ test('BotsRailList shows explicit loading/error/unavailable/empty states and cre
 })
 
 test('BotsRailList create dialog submits the validated folder and refreshes', async () => {
-  const calls = { chats: [] as string[], creates: [] as Array<[string, string | undefined]>, refreshes: 0, boards: 0, channels: 0 }
+  const calls = { chats: [] as string[], creates: [] as Array<[string, string | undefined]>, refreshes: 0, settings: [] as string[], channels: 0 }
   const obs = { getSnapshot: () => readyState(), subscribe: () => () => {} }
   const h = await track(await mountWorkspace(
     <BotsRailList
@@ -109,7 +113,7 @@ test('BotsRailList create dialog submits the validated folder and refreshes', as
       openWorker={() => 'opened'}
       createBot={async (name, folder) => { calls.creates.push([name, folder]); return { ok: true } }}
       refreshBots={() => { calls.refreshes += 1 }}
-      openBoard={() => {}}
+      openBotSettings={() => {}}
       hooks={{ bots: obs as never }}
     />,
   ))

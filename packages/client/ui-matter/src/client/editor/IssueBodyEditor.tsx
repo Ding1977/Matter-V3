@@ -3,6 +3,14 @@
  * autosaves block-tree changes through updateContent, and falls back to the
  * Markdown projection when a source cannot edit or a body has unsupported blocks.
  *
+ * Conflict handling: a save that fails with a stale `contentRev` pauses
+ * autosave (`blocked`) and makes the editor read-only until the user reloads.
+ * Reload discards the unsaved local draft and loads the latest revision; no
+ * retry path exists for a stale revision. Live `subscribeChanges` events for
+ * the edited target are compared by `contentRev`: a newer revision while clean
+ * reloads silently, while dirty shows a notice with a reload action; the
+ * editor's own save echo carries the same revision and is ignored.
+ *
  * @module @matter/ui-matter/client/editor/IssueBodyEditor
  */
 
@@ -24,6 +32,8 @@ import { bootBodyEditor, readBodyEditor } from "./editor.ts"
 import { installEditorStyles } from "./editor-styles.ts"
 import { hasBlockDrift, hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost, parseHostBlocks, parseHostBlocksWithReport } from "./host-bridge.ts"
 import { saveErrorOf, type SaveError } from "./save-error.ts"
+import { EditorErrorAlert, EditorRemoteUpdateNotice } from "./EditorNotices.tsx"
+import { useEditorLiveChange, type LiveEditorPayload } from "./editor-live.ts"
 import { useDocumentTheme } from "./document-theme.ts"
 import type { OurABlock } from "./contract/types.ts"
 import type { BnEditor } from "./mapping/schema.ts"
@@ -87,6 +97,33 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** Validated payload ready to render in place. */
+type ReadyPayload = Extract<EditorLoad, { readonly status: "ready" }>
+
+/**
+ * Validate one editor payload with schema-drift and editability checks.
+ * @param payload - blocksJson/md/contentRev read from the source.
+ * @returns ready load state, or `unsupported` when the tree cannot be written back.
+ */
+function readyPayloadOf(payload: LiveEditorPayload): ReadyPayload | undefined {
+  const parsed = parseHostBlocksWithReport(payload.blocksJson)
+  const host = parsed.blocks
+  // Schema drift (dropped unknown block or stripped unknown field) means
+  // the stored tree holds content this editor cannot write back: degrade
+  // to read-only instead of silently replacing it on the next save.
+  if (hasBlockDrift(parsed.diagnostics)) {
+    console.warn("[ui-matter] stored blocks drifted from the current schema:", parsed.diagnostics)
+    return undefined
+  }
+  if (!isEditableHostBlocks(host)) return undefined
+  return {
+    status: "ready",
+    blocks: hostBlocksToOur(host),
+    host,
+    contentRev: payload.contentRev,
+  }
+}
+
 /**
  * Render the inline body section.
  * @param props - source, issue id, Markdown fallback, dictionary and save callback.
@@ -109,6 +146,8 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
   const [reloadKey, setReloadKey] = useState(0)
   const [saveState, setSaveState] = useState<SaveState>("idle")
   const [error, setError] = useState<SaveError | null>(null)
+  const [remoteUpdate, setRemoteUpdate] = useState(false)
+  const [blocked, setBlocked] = useState(false)
   const [linksOpen, setLinksOpen] = useState(false)
   const closeLinks = useCallback((): void => { setLinksOpen(false) }, [])
   const slashCommands = useMemo<readonly MatterSlashCommand[]>(() => documentMode
@@ -139,6 +178,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
   const sessionRef = useRef(0)
   const disposedRef = useRef(false)
   const saveNowRef = useRef<() => Promise<void>>(async () => undefined)
+  const loadedTargetRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     const state = stateRef.current
@@ -153,6 +193,8 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     }
     setSaveState("idle")
     setError(null)
+    setRemoteUpdate(false)
+    setBlocked(false)
     if (!canEdit) return
     let alive = true
     if (draftMode) {
@@ -164,7 +206,10 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       }
       return () => { alive = false }
     }
-    setLoad({ status: "loading" })
+    // Keep the current ready content on screen while reloading the same target
+    // so a reload does not flash the Markdown projection; a target switch
+    // starts from the loading projection.
+    if (loadedTargetRef.current !== targetId) setLoad({ status: "loading" })
     const readDocument = source.getDocumentForEditor
     const readIssue = source.getForEditor
     if (documentMode ? readDocument === undefined : readIssue === undefined) return
@@ -174,21 +219,14 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     request.then((editor) => {
       if (!alive) return
       try {
-        const parsed = parseHostBlocksWithReport(editor.blocksJson)
-        const host = parsed.blocks
-        // Schema drift (dropped unknown block or stripped unknown field) means
-        // the stored tree holds content this editor cannot write back: degrade
-        // to read-only instead of silently replacing it on the next save.
-        if (hasBlockDrift(parsed.diagnostics)) {
-          console.warn("[ui-matter] stored blocks drifted from the current schema:", parsed.diagnostics)
+        const next = readyPayloadOf(editor)
+        if (next === undefined) {
+          loadedTargetRef.current = targetId
           setLoad({ status: "unsupported" })
           return
         }
-        if (!isEditableHostBlocks(host)) {
-          setLoad({ status: "unsupported" })
-          return
-        }
-        setLoad({ status: "ready", blocks: hostBlocksToOur(host), host, contentRev: editor.contentRev })
+        loadedTargetRef.current = targetId
+        setLoad(next)
       } catch (caught: unknown) {
         setLoad({ status: "error", message: `${t("editorLoadFailed")}: ${messageOf(caught)}` })
       }
@@ -208,6 +246,8 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
   useEffect(() => { editorRef.current = editor }, [editor])
 
   useEffect(() => {
+    // Adopting a newer revision from a live change replaces the baseline the
+    // next save writes against; the initial load effect owns it otherwise.
     if (load.status !== "ready") return
     stateRef.current.host = load.host
     stateRef.current.contentRev = load.contentRev
@@ -253,6 +293,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     if (!disposedRef.current) {
       setSaveState("saving")
       setError(null)
+      setRemoteUpdate(false)
     }
     try {
       const host = ourBlocksToHost(readBodyEditor(liveEditor), state.host)
@@ -295,7 +336,10 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       state.dirty = true
       if (disposedRef.current) return
       const failure = saveErrorOf(caught, t)
-      if (failure.kind === "conflict") state.blocked = true
+      if (failure.kind === "conflict") {
+        state.blocked = true
+        setBlocked(true)
+      }
       setSaveState("error")
       setError(failure)
     }
@@ -306,15 +350,73 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     const state = stateRef.current
     state.dirty = true
     state.changeSeq += 1
+    if (state.blocked) return
     setError(null)
     if (draftMode) {
       emitDraft()
       return
     }
-    if (state.blocked) return
     setSaveState("saving")
     scheduleSave()
   }, [draftMode, emitDraft, scheduleSave])
+
+  // Reload from the error/notice path: clear the failure UI and re-read the
+  // latest revision; the load effect also resets dirty/blocked/error.
+  const reload = useCallback((): void => {
+    setError(null)
+    setRemoteUpdate(false)
+    setReloadKey((value) => value + 1)
+  }, [])
+
+  const readEditorPayload = useCallback(async (): Promise<LiveEditorPayload> => {
+    const readDocument = source.getDocumentForEditor
+    const readIssue = source.getForEditor
+    if (documentMode) {
+      if (readDocument === undefined) throw new Error("document editor read unavailable")
+      return readDocument.call(source, targetId)
+    }
+    if (readIssue === undefined) throw new Error("issue editor read unavailable")
+    return readIssue.call(source, targetId)
+  }, [source, targetId, documentMode])
+
+  const adoptLatest = useCallback((payload: LiveEditorPayload): void => {
+    if (draftMode || !canEdit) return
+    try {
+      const next = readyPayloadOf(payload)
+      if (next === undefined) {
+        loadedTargetRef.current = targetId
+        setLoad({ status: "unsupported" })
+        return
+      }
+      const state = stateRef.current
+      state.host = next.host
+      state.contentRev = next.contentRev
+      loadedTargetRef.current = targetId
+      setLoad(next)
+    } catch (caught: unknown) {
+      setError({ kind: "error", message: `${t("editorLoadFailed")}: ${messageOf(caught)}` })
+    }
+  }, [draftMode, canEdit, t, targetId])
+
+  const liveReady = canEdit && !draftMode && load.status === "ready"
+  useEditorLiveChange({
+    subscribe: source.subscribeChanges,
+    targetId,
+    documentMode,
+    ready: liveReady,
+    read: readEditorPayload,
+    state: () => {
+      const state = stateRef.current
+      return {
+        dirty: state.dirty,
+        saving: state.saving,
+        blocked: state.blocked,
+        contentRev: state.contentRev,
+      }
+    },
+    onLatest: adoptLatest,
+    onNotice: () => { setRemoteUpdate(true) },
+  })
 
   useEffect(() => {
     disposedRef.current = false
@@ -333,11 +435,13 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     }
   }, [])
 
+  const editorLocked = blocked && !draftMode
+
   // BlockNote's Mantine view carries deeply inferred schema generics; keep the
   // rendering boundary loosely typed like the official shared view factory.
   const viewProps: any = {
     editor,
-    editable: true,
+    editable: !editorLocked,
     theme,
     sideMenu: false,
     formattingToolbar: false,
@@ -356,15 +460,18 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
         void saveNowRef.current()
       }}
     >
-      {heading || (!draftMode && canEdit && load.status === "ready" && (saveState === "saving" || saveState === "saved"))
+      {heading || (!draftMode && canEdit && load.status === "ready" && (saveState === "saving" || saveState === "saved" || blocked))
         ? (
           <div className={heading ? css.head : css.headCompact}>
             {heading ? <h2 className={css.title}>{t("descriptionTitle")}</h2> : null}
             {!draftMode && canEdit && load.status === "ready" && saveState === "saving"
               ? <span className={css.status} role="status">{t("saving")}</span>
               : null}
-            {!draftMode && canEdit && load.status === "ready" && saveState === "saved"
+            {!draftMode && canEdit && load.status === "ready" && saveState === "saved" && !blocked
               ? <span className={css.status} role="status">{t("saved")}</span>
+              : null}
+            {editorLocked
+              ? <span className={css.pausedStatus} role="status" data-editor-paused="">{t("editorConflictPaused")}</span>
               : null}
           </div>
         )
@@ -381,7 +488,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
             <IssueBodyProjection md={md} t={t} />
             <div className={css.errorBox} role="alert">
               <span>{load.message}</span>
-              <button type="button" className={css.textBtn} onClick={() => { setReloadKey((value) => value + 1) }}>
+              <button type="button" className={css.textBtn} onClick={reload}>
                 {t("editorReload")}
               </button>
             </div>
@@ -401,7 +508,14 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       {canEdit && load.status === "ready" && editor !== null
         ? (
           <>
-            <div id={`matter-${documentMode ? "document" : "issue"}-body-editor`} data-matter-body-editor={documentMode ? "document" : "issue"} className={css.editorShell} aria-busy={saveState === "saving"}>
+            <div
+              id={`matter-${documentMode ? "document" : "issue"}-body-editor`}
+              data-matter-body-editor={documentMode ? "document" : "issue"}
+              data-editor-locked={editorLocked ? "true" : undefined}
+              className={css.editorShell}
+              aria-busy={saveState === "saving"}
+              aria-disabled={editorLocked ? true : undefined}
+            >
               {createElement(
                 AnnotationProvider,
                 {
@@ -432,32 +546,18 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
                 />
               )
               : null}
+            {remoteUpdate && error === null && !blocked
+              ? <EditorRemoteUpdateNotice t={t} onReload={reload} />
+              : null}
             {error === null
               ? null
               : (
-                <div className={css.errorBox} role="alert">
-                  <span>{error.message}</span>
-                  <span className={css.errorActions}>
-                    {error.kind === "conflict"
-                      ? null
-                      : (
-                        <button
-                          type="button"
-                          className={css.textBtn}
-                          onClick={() => { setError(null); void saveNowRef.current() }}
-                        >
-                          {t("retry")}
-                        </button>
-                      )}
-                    <button
-                      type="button"
-                      className={css.textBtn}
-                      onClick={() => { setError(null); setReloadKey((value) => value + 1) }}
-                    >
-                      {t("editorReload")}
-                    </button>
-                  </span>
-                </div>
+                <EditorErrorAlert
+                  error={error}
+                  t={t}
+                  onRetry={() => { setError(null); void saveNowRef.current() }}
+                  onReload={reload}
+                />
               )}
           </>
         )

@@ -299,8 +299,10 @@ function EditableBlockBodyEditor(props: BlockBodyEditorProps): ReactNode {
       id={id}
       className={shellClass}
       data-matter-body-editor="block"
+      data-matter-editor-readonly={editable ? undefined : "true"}
       role="group"
       aria-label={ariaLabel}
+      aria-disabled={editable ? undefined : true}
       onBlur={handleBlur}
     >
       {createElement(

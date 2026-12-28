@@ -279,6 +279,32 @@ describe("outgoing citations", () => {
     db.close()
   })
 
+  it("reads targets and sources stored with schema drift through the compat reader", () => {
+    const { db, service } = open()
+    const target = doc(db, "漂移目标", { md: "# 标题\n\n正文" })
+    db.transaction(tx => {
+      tx.documents.updateContent(target.id, 1, {
+        md: "x",
+        blocks: {
+          blocksVersion: 1,
+          blocks: [
+            { id: "h-drift", rev: 1, type: "heading", level: 1, inline: [{ type: "text", text: "标题" }], schemaVersion: 2 },
+            { id: "u-1", rev: 1, type: "futureWidget", payload: 1 },
+            { id: "p-keep", rev: 1, type: "paragraph", inline: [{ type: "text", text: "保留段落" }] },
+          ],
+        },
+      } as never, Date.now())
+    })
+    const source = doc(db, "引用方", { blocks: [rich("b-1", [link(`matter://doc/${target.id}#h-drift`, "看标题")])] })
+    const view = service.documentReferences(roleCaller("member"), source.id)
+    expect(view.status).toBe("ok")
+    if (view.status !== "ok") return
+    expect(view.contentStatus).toBe("ok")
+    expect(view.nodes.map(node => node.kind)).toEqual(["paragraph"])
+    expect(view.outgoing.find(edge => edge.targetId === target.id)).toMatchObject({ status: "ok", anchor: "h-drift", targetTitle: "漂移目标" })
+    db.close()
+  })
+
   it("keeps every citation when the target is deleted, its anchor invalid, or its body unreadable", () => {
     const { db, service, repoBodies } = open()
     const deleted = doc(db, "将删除", { md: "正文" })

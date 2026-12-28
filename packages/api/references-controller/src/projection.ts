@@ -14,7 +14,7 @@
  * @module @matter/references-controller/projection
  */
 
-import { parseBlockArray, type Block, type InlineNode, type Mark } from "@matter/blocks"
+import { parseStoredBlocks, type Block, type InlineNode, type Mark } from "@matter/blocks"
 import type {
   ProjectionInlineDto,
   ProjectionListItemDto,
@@ -76,7 +76,7 @@ function projectBlocks(stored: unknown, located: boolean): ProjectionResultWithL
   if (stored === undefined) return { contentStatus: "source-unavailable", nodes: [], nodeLocators: [] }
   let parsed: readonly Block[]
   try {
-    parsed = parseBlockArray(stored)
+    parsed = parseStoredBlocks(stored)
   } catch {
     return { contentStatus: "source-unavailable", nodes: [], nodeLocators: [] }
   }

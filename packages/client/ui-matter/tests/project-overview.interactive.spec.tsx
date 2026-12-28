@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createTranslator } from "../src/client/locale.ts"
 import type { MatterIssueSource } from "../src/client/contract/index.ts"
 import { ProjectOverviewEditor } from "../src/client/detail/ProjectOverviewEditor.tsx"
@@ -193,6 +193,53 @@ describe("ProjectOverviewEditor", () => {
     expect(container.querySelector('[data-overview-readonly="true"]')).toBeNull()
     expect(container.querySelector(".bn-editor")).toBeTruthy()
     expect(container.textContent).toContain("可编辑概览")
+  })
+
+  it("reads a versioned blocks envelope with no drift as editable", async () => {
+    const blocksJson = JSON.stringify({
+      blocksVersion: 1,
+      blocks: [{ id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "版本包络" }] }],
+    })
+    const source = {
+      getDocumentForEditor: (_documentId: string) =>
+        Promise.resolve({ id: "DOC-18", md: "", blocksJson, contentRev: 1 }),
+    } as unknown as MatterIssueSource
+    await act(async () => {
+      root.render(<ProjectOverviewEditor source={source} documentId="DOC-18" t={t} editable />)
+    })
+    await flush()
+    expect(container.querySelector('[data-overview-readonly="true"]')).toBeNull()
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.textContent).toContain("版本包络")
+  })
+
+  it("keeps a drifted overview (unknown field plus unknown block type) read-only and visible", async () => {
+    const blocksJson = JSON.stringify({
+      blocksVersion: 1,
+      blocks: [
+        { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "保留段落" }], schemaVersion: 2 },
+        { id: "u1", rev: 1, type: "futureWidget", payload: 1 },
+      ],
+    })
+    const source = {
+      getDocumentForEditor: (_documentId: string) =>
+        Promise.resolve({ id: "DOC-19", md: "", blocksJson, contentRev: 1 }),
+    } as unknown as MatterIssueSource
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    try {
+      await act(async () => {
+        root.render(<ProjectOverviewEditor source={source} documentId="DOC-19" t={t} editable />)
+      })
+      await flush()
+      expect(container.querySelector('[data-overview-readonly="true"]')).toBeTruthy()
+      expect(container.querySelector(".bn-editor")).toBeNull()
+      expect(container.textContent).toContain("保留段落")
+      expect(container.textContent).toContain(t("editorUnsupportedBlocks"))
+      expect(container.querySelector('[role="alert"]')).toBeNull()
+      expect(warning).toHaveBeenCalled()
+    } finally {
+      warning.mockRestore()
+    }
   })
 
   it("reloads the latest content instead of retrying a stale contentRev on conflict", async () => {

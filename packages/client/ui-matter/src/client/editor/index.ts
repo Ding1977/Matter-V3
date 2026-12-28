@@ -19,10 +19,12 @@ export {
 export { bootBodyEditor, readBodyEditor } from "./editor.ts"
 export { installEditorStyles } from "./editor-styles.ts"
 export {
+  hasBlockDrift,
   hostBlocksToOur,
   isEditableHostBlocks,
   ourBlocksToHost,
   parseHostBlocks,
+  parseHostBlocksWithReport,
 } from "./host-bridge.ts"
 export { blockNoteSchema } from "./mapping/schema.ts"
 export type { BnBlock, BnEditor, BnPartialBlock } from "./mapping/schema.ts"

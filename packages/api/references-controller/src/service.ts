@@ -12,7 +12,7 @@
 
 import type { AsyncBackend } from "@matter/matter-http-client"
 import { decideRequest } from "@matter/authorize"
-import { findBlock, parseBlockArray, readMarkdown, type Block } from "@matter/blocks"
+import { findBlock, parseStoredBlocks, readMarkdown, type Block } from "@matter/blocks"
 import { hasResourceGrant } from "@matter/identity"
 import { teamScopeVisible } from "@matter/team"
 import type {
@@ -245,7 +245,7 @@ export class ReferencesService {
       if (target.deletedAt !== undefined) return { status: "target-deleted" }
       let blocks: readonly Block[]
       try {
-        blocks = parseBlockArray(target.blocks)
+        blocks = parseStoredBlocks(target.blocks)
       } catch {
         return { status: "source-unavailable", title: target.title }
       }
@@ -275,7 +275,7 @@ export class ReferencesService {
     }
     let blocks: readonly Block[]
     try {
-      blocks = parseBlockArray(target.blocks)
+      blocks = parseStoredBlocks(target.blocks)
     } catch {
       return { status: "source-unavailable" }
     }

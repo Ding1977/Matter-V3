@@ -22,7 +22,7 @@ import { CompactFormattingToolbar } from "./CompactFormattingToolbar.tsx"
 import { MatterSlashMenuController, type MatterSlashCommand } from "./slash-menu.tsx"
 import { bootBodyEditor, readBodyEditor } from "./editor.ts"
 import { installEditorStyles } from "./editor-styles.ts"
-import { hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost, parseHostBlocks } from "./host-bridge.ts"
+import { hasBlockDrift, hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost, parseHostBlocks, parseHostBlocksWithReport } from "./host-bridge.ts"
 import { saveErrorOf, type SaveError } from "./save-error.ts"
 import { useDocumentTheme } from "./document-theme.ts"
 import type { OurABlock } from "./contract/types.ts"
@@ -174,7 +174,16 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     request.then((editor) => {
       if (!alive) return
       try {
-        const host = parseHostBlocks(editor.blocksJson)
+        const parsed = parseHostBlocksWithReport(editor.blocksJson)
+        const host = parsed.blocks
+        // Schema drift (dropped unknown block or stripped unknown field) means
+        // the stored tree holds content this editor cannot write back: degrade
+        // to read-only instead of silently replacing it on the next save.
+        if (hasBlockDrift(parsed.diagnostics)) {
+          console.warn("[ui-matter] stored blocks drifted from the current schema:", parsed.diagnostics)
+          setLoad({ status: "unsupported" })
+          return
+        }
         if (!isEditableHostBlocks(host)) {
           setLoad({ status: "unsupported" })
           return

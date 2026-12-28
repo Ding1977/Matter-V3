@@ -122,9 +122,9 @@ describe("discoverRepoDocs", () => {
     expect(found?.modifiedAt).toBe(1_735_000_000_123)
   })
 
-  it("freezes the first-phase scope of the real checkout at 85 candidates", () => {
+  it("freezes the first-phase scope of the real checkout at 86 candidates", () => {
     const found = discoverRepoDocs(REPO_ROOT)
-    expect(found).toHaveLength(85)
+    expect(found).toHaveLength(86)
     const paths = found.map((item) => item.repoPath)
     expect(new Set(paths).size).toBe(paths.length)
     for (const excluded of EXCLUDED) expect(paths).not.toContain(excluded)
@@ -132,10 +132,10 @@ describe("discoverRepoDocs", () => {
     expect(paths.every(path => path.startsWith("docs/") || path.startsWith(".agents/notes/"))).toBe(true)
     expect(found.find((item) => item.repoPath === ".agents/notes/README.md")).toMatchObject({ docTier: "notes" })
     const noteKeys = found.map((item) => item.noteKey).filter((key): key is string => key !== undefined)
-    expect(noteKeys).toHaveLength(51)
+    expect(noteKeys).toHaveLength(52)
     expect(new Set(noteKeys).size).toBe(noteKeys.length)
     expect(found.filter(item => item.repoPath.startsWith("docs/"))).toHaveLength(33)
-    expect(found.filter(item => item.repoPath.startsWith(".agents/notes/"))).toHaveLength(52)
+    expect(found.filter(item => item.repoPath.startsWith(".agents/notes/"))).toHaveLength(53)
   })
 
   it("strips the Agent Note gate prefix only for notes paths and falls back when empty", () => {

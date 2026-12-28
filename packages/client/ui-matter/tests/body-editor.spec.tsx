@@ -338,6 +338,39 @@ describe("IssueBodyEditor", () => {
     expect(saved.find((block) => block.id === "dr1")).toMatchObject({ id: "dr1", rev: 2, type: "docRef", ref: "DOC-456", preview: true })
   })
 
+  it("keeps a drifted body (versioned envelope with unknown field/type) read-only instead of erroring", async () => {
+    const source: MatterIssueSource = {
+      ...createSampleIssueSource(),
+      getForEditor: () => Promise.resolve({
+        id: "ISS-1",
+        md: "正文",
+        blocksJson: JSON.stringify({
+          blocksVersion: 1,
+          blocks: [
+            { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }], schemaVersion: 2 },
+            { id: "u1", rev: 1, type: "futureWidget", payload: 1 },
+            { id: "d1", rev: 1, type: "divider" },
+          ],
+        }),
+        contentRev: 1,
+      }),
+    }
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    try {
+      await act(async () => {
+        root.render(<IssueBodyEditor source={source} issueId="ISS-1" md="正文" t={t} onSaved={() => undefined} />)
+      })
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+      expect(container.textContent).toContain("暂不支持编辑")
+      expect(container.textContent).toContain("正文")
+      expect(container.querySelector(".bn-editor")).toBeNull()
+      expect(container.querySelector('[role="alert"]')).toBeNull()
+      expect(warning).toHaveBeenCalled()
+    } finally {
+      warning.mockRestore()
+    }
+  })
+
   it("still reports unsupported for a toggle containing an unsupported child", async () => {
     const source = createSampleIssueSource()
     source.getForEditor = () => Promise.resolve({

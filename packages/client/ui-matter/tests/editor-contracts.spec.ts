@@ -38,16 +38,50 @@ describe("editor block contract tables", () => {
     for (const type of BN_A_TYPES) expect(specs).toContain(type)
   })
 
-  it("moves toggle out of the B-first placeholder set so no type is in both sets", () => {
+  it("moves toggle and the reference blocks out of the B-first placeholder set so no type is in both sets", () => {
     expect(OUR_B_FIRST_TYPES).not.toContain("toggle")
     expect(OUR_B_FIRST_TYPES).not.toContain("callout")
     expect(OUR_B_FIRST_TYPES).not.toContain("table")
-    expect(OUR_B_FIRST_TYPES).toEqual(["issueRef", "docRef", "mermaid", "view"])
+    expect(OUR_B_FIRST_TYPES).not.toContain("issueRef")
+    expect(OUR_B_FIRST_TYPES).not.toContain("docRef")
+    expect(OUR_B_FIRST_TYPES).toEqual(["mermaid", "view"])
     for (const type of OUR_A_TYPES) expect(isOurBFirstType(type)).toBe(false)
     for (const type of OUR_B_FIRST_TYPES) expect(isOurAType(type)).toBe(false)
     expect(Object.keys(OUR_TO_BN_B_TYPE).sort()).toEqual([...OUR_B_FIRST_TYPES].sort())
     const bMap: Readonly<Record<string, string>> = BN_TO_OUR_B_TYPE
     expect(bMap["toggleListItem"]).toBeUndefined()
+    expect(bMap["issueRef"]).toBeUndefined()
+    expect(bMap["docRef"]).toBeUndefined()
+  })
+
+  it("maps issueRef and docRef identically into the editable set and registers them in the schema", () => {
+    expect(OUR_A_TYPES).toContain("issueRef")
+    expect(OUR_A_TYPES).toContain("docRef")
+    expect(BN_A_TYPES).toContain("issueRef")
+    expect(BN_A_TYPES).toContain("docRef")
+    expect(OUR_TO_BN_TYPE.issueRef).toBe("issueRef")
+    expect(OUR_TO_BN_TYPE.docRef).toBe("docRef")
+    expect(BN_TO_OUR_TYPE.issueRef).toBe("issueRef")
+    expect(BN_TO_OUR_TYPE.docRef).toBe("docRef")
+    const specs = Object.keys(blockNoteSchema.blockSpecs)
+    expect(specs).toContain("issueRef")
+    expect(specs).toContain("docRef")
+    const issueSpec = blockNoteSchema.blockSpecs.issueRef
+    const docSpec = blockNoteSchema.blockSpecs.docRef
+    expect(issueSpec?.config.type).toBe("issueRef")
+    expect(issueSpec?.config.content).toBe("none")
+    expect(docSpec?.config.type).toBe("docRef")
+    expect(docSpec?.config.content).toBe("none")
+  })
+
+  it("lowers issueRef and docRef to host skeletons keeping optional preview omission", () => {
+    expect(toBlockSkeleton({ id: "ir1", type: "issueRef", ref: "ISS-7" })).toEqual({ id: "ir1", type: "issueRef", ref: "ISS-7" })
+    expect(toBlockSkeleton({ id: "dr1", type: "docRef", ref: "DOC-1", preview: false })).toEqual({
+      id: "dr1", type: "docRef", ref: "DOC-1", preview: false,
+    })
+    expect(toBlockSkeleton({ id: "ir2", type: "issueRef", ref: "", preview: true })).toEqual({
+      id: "ir2", type: "issueRef", ref: "", preview: true,
+    })
   })
 
   it("lowers an editable toggle tree to a recursive skeleton with plain-text titles", () => {

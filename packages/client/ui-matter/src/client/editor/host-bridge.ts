@@ -2,13 +2,17 @@
  * Bridge between the persisted @matter/blocks tree and the BlockNote editor's
  * editable blocks. The host stores block-level `rev` and structured inline
  * nodes; the editor maps the editable subset (paragraph, heading, lists, todo,
- * quote, divider, code, image, table, callout) with inline styles and links.
+ * quote, divider, code, image, table, callout, toggle, issueRef, docRef) with
+ * inline styles and links.
  *
  * Unsupported host block types are detected before editing so a save can never
  * silently flatten them. Saving bumps each block's rev and keeps stable ids
  * where the editor preserves them. Tables keep only plain-text cells; merged
  * cells are read back as a rectangular matrix. Callout `tone` stays omitted
- * when the host omitted it.
+ * when the host omitted it. Reference blocks (`issueRef` / `docRef`) keep
+ * `ref` and the optional `preview` omission; a reference block whose `ref` is
+ * still empty in the editor is an unfilled draft and is dropped on save (the
+ * host requires `ref: string(min1)`), so no invalid host document is emitted.
  */
 
 import type { Block, InlineNode, Mark } from "@matter/blocks"
@@ -207,6 +211,20 @@ function hostBlockToOur(block: Block): OurABlock | undefined {
         title: block.title,
         children: hostBlocksToOur(block.children),
       }
+    case "issueRef":
+      return {
+        id: block.id,
+        type: "issueRef",
+        ref: block.ref,
+        ...(block.preview === undefined ? {} : { preview: block.preview }),
+      }
+    case "docRef":
+      return {
+        id: block.id,
+        type: "docRef",
+        ref: block.ref,
+        ...(block.preview === undefined ? {} : { preview: block.preview }),
+      }
     default:
       return undefined
   }
@@ -250,7 +268,15 @@ export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly
     usedIds.add(id)
     return { id, rev: (previousById.get(original)?.rev ?? 0) + 1 }
   }
-  const convert = (block: OurABlock): Block => {
+  const convert = (block: OurABlock): Block | undefined => {
+    if (block.type === "issueRef" || block.type === "docRef") {
+      const ref = block.ref === "" ? preservedRef(block, previousById) : block.ref
+      if (ref === undefined) return undefined
+      const { id, rev } = identity(block.id)
+      return block.preview === undefined
+        ? { id, rev, type: block.type, ref }
+        : { id, rev, type: block.type, ref, preview: block.preview }
+    }
     const { id, rev } = identity(block.id)
     switch (block.type) {
       case "paragraph":
@@ -294,8 +320,28 @@ export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly
           ...(block.tone === undefined ? {} : { tone: block.tone }),
         }
       case "toggle":
-        return { id, rev, type: "toggle", title: block.title, children: block.children.map(convert) }
+        return {
+          id, rev, type: "toggle", title: block.title,
+          children: block.children.map(convert).filter((child): child is Block => child !== undefined),
+        }
     }
   }
-  return blocks.map(convert)
+  // Reference blocks whose ref is still empty (`ref: string(min1)` in the host
+  // schema) are unfilled drafts and are omitted from the written host tree; a
+  // previously saved ref is kept when the editor cleared it, so editing never
+  // emits an invalid host document or silently deletes a stored reference.
+  return blocks.map(convert).filter((block): block is Block => block !== undefined)
+}
+
+/**
+ * Previous ref for a reference block whose editor ref was cleared: undefined
+ * when the block is new or the previous block was not the same reference kind.
+ * @param block - reference block with an empty editor ref.
+ * @param previousById - host blocks loaded into the editor, keyed by id.
+ * @returns the previous non-empty ref, or undefined when nothing is preserved.
+ */
+function preservedRef(block: Extract<OurABlock, { type: "issueRef" | "docRef" }>, previousById: ReadonlyMap<string, Block>): string | undefined {
+  const previous = previousById.get(block.id)
+  if (previous === undefined || previous.type !== block.type) return undefined
+  return previous.ref === "" ? undefined : previous.ref
 }

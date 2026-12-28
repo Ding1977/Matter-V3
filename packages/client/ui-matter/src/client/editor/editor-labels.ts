@@ -1,15 +1,31 @@
 /**
- * Localized editor copy for blocks whose rows the editor owns (callout, toggle).
- * The strings live in `../locale.ts` beside the rest of the Matter copy; this
- * helper picks the zh/en dictionary from the live editor's dictionary locale so
- * the callout renderer, slash menu and toolbar share one source (and the toggle
- * slash row/toolbar share theirs).
+ * Localized editor copy for blocks whose rows the editor owns (callout, toggle,
+ * issueRef, docRef). The strings live in `../locale.ts` beside the rest of the
+ * Matter copy; this helper picks the zh/en dictionary from the live editor's
+ * dictionary locale so the callout renderer, slash menu and toolbar share one
+ * source (and the toggle/reference slash rows, toolbar and cards share theirs).
  *
  * @module @matter/ui-matter/client/editor/editor-labels
  */
 
-import type { CalloutTone } from "./contract/blocks.ts"
+import type { CalloutTone, ReferenceKind } from "./contract/blocks.ts"
 import { en, zh } from "../locale.ts"
+
+/** Reference block copy read by the editor surface (slash row, toolbar and block card). */
+export interface ReferenceLabels {
+  /** Slash menu row / toolbar / card kind label. */
+  readonly title: string
+  /** Slash menu row subtext. */
+  readonly subtext: string
+  /** Extra search terms split on whitespace. */
+  readonly aliases: readonly string[]
+  /** Accessible name for the ref input. */
+  readonly refLabel: string
+  /** Placeholder shown while the ref input is empty. */
+  readonly placeholder: string
+  /** Visible/accessible label of the preview toggle. */
+  readonly previewLabel: string
+}
 
 /** Toggle copy read by the editor surface (slash row override and toolbar). */
 export interface ToggleLabels {
@@ -87,5 +103,24 @@ export function toggleLabelsOf(editor: unknown): ToggleLabels {
     title: pick(source, "toggleTitle"),
     subtext: pick(source, "toggleSubtext"),
     aliases: splitAliases(pick(source, "toggleAliases")),
+  }
+}
+
+/**
+ * Resolve the reference block copy for an editor's dictionary locale.
+ * @param editor - BlockNote editor instance (or any object carrying `dictionary`).
+ * @param kind - `"issueRef"` or `"docRef"`.
+ * @returns localized reference copy for that kind.
+ */
+export function referenceLabelsOf(editor: unknown, kind: ReferenceKind): ReferenceLabels {
+  const source = sourceOf(editor)
+  const prefix = kind === "issueRef" ? "referenceIssue" : "referenceDoc"
+  return {
+    title: pick(source, `${prefix}Title`),
+    subtext: pick(source, `${prefix}Subtext`),
+    aliases: splitAliases(pick(source, `${prefix}Aliases`)),
+    refLabel: pick(source, `${prefix}RefLabel`),
+    placeholder: pick(source, `${prefix}Placeholder`),
+    previewLabel: pick(source, "referencePreviewLabel"),
   }
 }

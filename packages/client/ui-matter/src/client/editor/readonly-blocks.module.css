@@ -62,6 +62,17 @@
 .callout[data-tone="warn"] { border-left-color: var(--dsw-alias-state-warn-primary); }
 .callout[data-tone="success"] { border-left-color: var(--dsw-alias-state-success-primary); }
 .callout[data-tone="error"] { border-left-color: var(--dsw-alias-state-error-primary); }
+.reference {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 6px 10px;
+  border: var(--dsh-hairline-width, 0.5px) solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-1);
+  font-size: 12.5px; line-height: 1.6;
+}
+.referenceKind {
+  flex: none; padding: 1px 6px; border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-tertiary); font-size: 11px;
+}
+.referenceRef { min-width: 0; overflow-wrap: anywhere; color: var(--dsw-alias-label-primary); }
 .container {
   display: flex; flex-direction: column; min-width: 0; margin: 0 0 10px;
 }

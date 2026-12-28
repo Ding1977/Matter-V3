@@ -133,4 +133,16 @@ describe("tree helpers", () => {
   it("rejects a malformed array wholesale", () => {
     expect(() => parseBlockArray([fixtures[0], { id: "x" }])).toThrow()
   })
+
+  it("requires a non-empty ref on reference blocks and keeps preview optional", () => {
+    expect(() => blockSchema.parse({ id: "ir", rev: 1, type: "issueRef", ref: "" })).toThrow()
+    expect(() => blockSchema.parse({ id: "dr", rev: 1, type: "docRef", ref: "" })).toThrow()
+    expect(blockSchema.parse({ id: "ir", rev: 1, type: "issueRef", ref: "ISS-1" })).toEqual({
+      id: "ir", rev: 1, type: "issueRef", ref: "ISS-1",
+    })
+    expect(blockSchema.parse({ id: "dr", rev: 1, type: "docRef", ref: "DOC-1", preview: false })).toEqual({
+      id: "dr", rev: 1, type: "docRef", ref: "DOC-1", preview: false,
+    })
+    expect(() => blockSchema.parse({ id: "ir", rev: 1, type: "issueRef", ref: 7 })).toThrow()
+  })
 })

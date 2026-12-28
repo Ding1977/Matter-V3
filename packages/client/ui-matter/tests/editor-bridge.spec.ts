@@ -449,6 +449,173 @@ describe("body editor host bridge", () => {
     expect(exportMarkdown(reparsed)).toBe(markdown)
   })
 
+  it("round-trips issueRef and docRef host blocks with ref and preview semantics", () => {
+    const cases: readonly {
+      readonly name: string
+      readonly type: "issueRef" | "docRef"
+      readonly ref: string
+      readonly preview?: boolean
+      readonly expectedPreview?: boolean
+    }[] = [
+      { name: "issueRef without preview stays omitted", type: "issueRef", ref: "ISS-123" },
+      { name: "issueRef preview true", type: "issueRef", ref: "ISS-123", preview: true, expectedPreview: true },
+      { name: "issueRef preview false", type: "issueRef", ref: "ISS-123", preview: false, expectedPreview: false },
+      { name: "docRef without preview stays omitted", type: "docRef", ref: "DOC-456" },
+      { name: "docRef preview true", type: "docRef", ref: "DOC-456", preview: true, expectedPreview: true },
+      { name: "docRef preview false", type: "docRef", ref: "DOC-456", preview: false, expectedPreview: false },
+      { name: "ref with spaces and special characters", type: "docRef", ref: "DOC a&b/<c> #1?x", preview: true, expectedPreview: true },
+      { name: "ref with whitespace around", type: "issueRef", ref: "  ISS-9  " },
+    ]
+    for (const testCase of cases) {
+      const raw: Record<string, unknown> = { id: "ref1", rev: 1, type: testCase.type, ref: testCase.ref }
+      if (testCase.preview !== undefined) raw.preview = testCase.preview
+      const host = parseHostBlocks(JSON.stringify([raw]))
+      expect(isEditableHostBlocks(host), testCase.name).toBe(true)
+      const editor = bootBodyEditor(hostBlocksToOur(host))
+      expect(editor.document.map((block) => block.type), testCase.name).toEqual([testCase.type])
+      const roundTripped = readBodyEditor(editor)
+      expect(roundTripped, testCase.name).toMatchObject([{ id: "ref1", type: testCase.type, ref: testCase.ref }])
+      const block = roundTripped[0]
+      if (block?.type === "issueRef" || block?.type === "docRef") {
+        expect(block.preview, testCase.name).toBe(testCase.expectedPreview)
+      }
+      const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+      expect(saved[0], testCase.name).toMatchObject({ id: "ref1", rev: 2, type: testCase.type, ref: testCase.ref })
+      if (testCase.expectedPreview === undefined) {
+        expect("preview" in (saved[0] as Record<string, unknown>), testCase.name).toBe(false)
+      } else {
+        expect((saved[0] as { preview?: boolean }).preview, testCase.name).toBe(testCase.expectedPreview)
+      }
+    }
+  })
+
+  it("round-trips a mixed reference, prose, table, callout and toggle document", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      { id: "ir1", rev: 3, type: "issueRef", ref: "ISS-7", preview: true },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+      { id: "dr1", rev: 2, type: "docRef", ref: "DOC-9" },
+      { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },
+      { id: "co1", rev: 1, type: "callout", tone: "warn", inline: [{ type: "text", text: "提示" }] },
+      { id: "tg1", rev: 1, type: "toggle", title: "折叠", children: [
+        { id: "dr2", rev: 1, type: "docRef", ref: "DOC-10", preview: false },
+      ] },
+    ]))
+    expect(isEditableHostBlocks(host)).toBe(true)
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    const roundTripped = readBodyEditor(editor)
+    expect(roundTripped.map((block) => block.type)).toEqual(["issueRef", "paragraph", "docRef", "table", "callout", "toggle"])
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+    expect(saved.map((block) => [block.id, block.rev, block.type])).toEqual([
+      ["ir1", 4, "issueRef"],
+      ["p1", 2, "paragraph"],
+      ["dr1", 3, "docRef"],
+      ["t1", 2, "table"],
+      ["co1", 2, "callout"],
+      ["tg1", 2, "toggle"],
+    ])
+    expect(saved[0]).toMatchObject({ type: "issueRef", ref: "ISS-7", preview: true })
+    expect(saved[2]).toMatchObject({ type: "docRef", ref: "DOC-9" })
+    expect("preview" in (saved[2] as Record<string, unknown>)).toBe(false)
+    const toggle = saved[5]
+    expect(toggle?.type).toBe("toggle")
+    if (toggle?.type === "toggle") {
+      expect(toggle.children[0]).toMatchObject({ id: "dr2", rev: 2, type: "docRef", ref: "DOC-10", preview: false })
+    }
+  })
+
+  it("edits a reference block ref and preview toggle, bumps id/rev and keeps markdown stable", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      { id: "ir1", rev: 4, type: "issueRef", ref: "ISS-1" },
+      { id: "dr1", rev: 2, type: "docRef", ref: "DOC-1", preview: true },
+    ]))
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    expect(editor.document.map((block) => block.type)).toEqual(["issueRef", "docRef"])
+    editor.updateBlock(editor.document[0]!.id, { props: { ref: "ISS-2", preview: false } } as never)
+    editor.updateBlock(editor.document[1]!.id, { props: { ref: "DOC-2", preview: undefined } } as never)
+    const roundTripped = readBodyEditor(editor)
+    expect(roundTripped).toMatchObject([
+      { id: "ir1", type: "issueRef", ref: "ISS-2", preview: false },
+      { id: "dr1", type: "docRef", ref: "DOC-2" },
+    ])
+    expect("preview" in (roundTripped[1] as Record<string, unknown>)).toBe(false)
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+    expect(saved[0]).toMatchObject({ id: "ir1", rev: 5, type: "issueRef", ref: "ISS-2", preview: false })
+    expect(saved[1]).toMatchObject({ id: "dr1", rev: 3, type: "docRef", ref: "DOC-2" })
+    expect("preview" in (saved[1] as Record<string, unknown>)).toBe(false)
+    const markdown = exportMarkdown(saved)
+    expect(markdown).toContain("[ISS-2](matter://issue/ISS-2)")
+    expect(markdown).toContain("[DOC-2](matter://doc/DOC-2)")
+    const reparsed = parseMarkdown(markdown, { createBlockId: () => "new-id" })
+    expect(reparsed.map((block) => block.type)).toEqual(["issueRef", "docRef"])
+    expect(reparsed[0]).toMatchObject({ type: "issueRef", ref: "ISS-2" })
+    expect(reparsed[1]).toMatchObject({ type: "docRef", ref: "DOC-2" })
+  })
+
+  it("drops an unfilled reference block with an empty ref instead of emitting an invalid host document, preserving a previously saved ref", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      { id: "ir1", rev: 1, type: "issueRef", ref: "ISS-1" },
+      { id: "dr1", rev: 1, type: "docRef", ref: "DOC-1" },
+    ]))
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    // Clearing a previously saved ref keeps the stored ref (never writes ref "").
+    editor.updateBlock(editor.document[0]!.id, { props: { ref: "" } } as never)
+    // Inserting a brand-new reference block leaves ref empty; it is an unfilled draft.
+    editor.insertBlocks([{ type: "docRef", props: { ref: "" } }] as never, editor.document[1]!.id, "after")
+    const roundTripped = readBodyEditor(editor)
+    expect(roundTripped.map((block) => (block.type === "issueRef" || block.type === "docRef" ? [block.type, block.ref] : block.type))).toEqual([
+      ["issueRef", ""],
+      ["docRef", "DOC-1"],
+      ["docRef", ""],
+    ])
+    const written = ourBlocksToHost(roundTripped, host)
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(written)))
+    expect(saved.map((block) => [block.id, block.type])).toEqual([
+      ["ir1", "issueRef"],
+      ["dr1", "docRef"],
+    ])
+    expect(saved[0]).toMatchObject({ ref: "ISS-1" })
+    expect(saved[1]).toMatchObject({ ref: "DOC-1" })
+    // An unfilled brand-new reference in an otherwise empty document emits no blocks at all.
+    const emptyHost = parseHostBlocks("[]")
+    const emptyEditor = bootBodyEditor(hostBlocksToOur(emptyHost))
+    emptyEditor.insertBlocks([{ type: "issueRef" }] as never, emptyEditor.document[0]!.id, "after")
+    const emptyRoundTrip = readBodyEditor(emptyEditor)
+    expect(emptyRoundTrip.some((block) => block.type === "issueRef" && block.ref === "")).toBe(true)
+    const emptyWritten = ourBlocksToHost(emptyRoundTrip, emptyHost)
+    expect(emptyWritten.some((block) => block.type === "issueRef")).toBe(false)
+    expect(parseBlockArray(JSON.parse(JSON.stringify(emptyWritten))).map((block) => block.type)).toEqual(["paragraph"])
+  })
+
+  it("keeps reference blocks editable inside a toggle child list and refuses an unsupported sibling", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "引用集合",
+        children: [
+          { id: "ir1", rev: 2, type: "issueRef", ref: "ISS-3", preview: true },
+          { id: "dr1", rev: 1, type: "docRef", ref: "DOC-4" },
+        ],
+      },
+    ]))
+    expect(isEditableHostBlocks(host)).toBe(true)
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    const roundTripped = readBodyEditor(editor)
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+    expect(saved[0]?.type).toBe("toggle")
+    if (saved[0]?.type === "toggle") {
+      expect(saved[0].children.map((child) => [child.id, child.rev, child.type])).toEqual([
+        ["ir1", 3, "issueRef"],
+        ["dr1", 2, "docRef"],
+      ])
+    }
+    const blocked = parseHostBlocks(JSON.stringify([
+      {
+        id: "tg2", rev: 1, type: "toggle", title: "含图表",
+        children: [{ id: "m1", rev: 1, type: "mermaid", code: "graph TD" }],
+      },
+    ]))
+    expect(isEditableHostBlocks(blocked)).toBe(false)
+  })
+
   it("keeps table handles available but disables merge, split and cell color features the host cannot store", () => {
     const editor = bootBodyEditor([])
     expect(editor.schema.blockSpecs.table).toBeTruthy()

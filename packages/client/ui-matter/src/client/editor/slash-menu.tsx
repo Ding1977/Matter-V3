@@ -20,6 +20,7 @@ import {
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions"
 import {
   Code2,
+  FileText,
   Heading1,
   Heading2,
   Heading3,
@@ -35,9 +36,11 @@ import {
   Minus,
   Pilcrow,
   Table,
+  Ticket,
   ListCollapse,
 } from "lucide-react"
-import { calloutLabelsOf, toggleLabelsOf } from "./editor-labels.ts"
+import { calloutLabelsOf, referenceLabelsOf, toggleLabelsOf } from "./editor-labels.ts"
+import type { ReferenceKind } from "./contract/blocks.ts"
 import css from "./slash-menu.module.css"
 
 /** One slash menu row with its stable key and category. */
@@ -79,6 +82,8 @@ const SLASH_ORDER: readonly {
   { key: "image", group: "media", hint: "" },
   { key: "quote", group: "block", hint: ">" },
   { key: "callout", group: "block", hint: "" },
+  { key: "issue_ref", group: "block", hint: "" },
+  { key: "doc_ref", group: "block", hint: "" },
   { key: "code_block", group: "block", hint: "```" },
   { key: "table", group: "block", hint: "|--" },
   { key: "divider", group: "block", hint: "---" },
@@ -106,6 +111,8 @@ const SLASH_BLOCK_TYPES: Readonly<Record<string, string>> = {
   image: "image",
   quote: "quote",
   callout: "callout",
+  issue_ref: "issueRef",
+  doc_ref: "docRef",
   code_block: "codeBlock",
   table: "table",
   divider: "divider",
@@ -127,6 +134,8 @@ const SLASH_ICONS: Readonly<Record<string, ReactElement>> = {
   image: <Image size={16} strokeWidth={1.5} aria-hidden="true" />,
   quote: <MessageSquareQuote size={16} strokeWidth={1.5} aria-hidden="true" />,
   callout: <MessageSquareWarning size={16} strokeWidth={1.5} aria-hidden="true" />,
+  issue_ref: <Ticket size={16} strokeWidth={1.5} aria-hidden="true" />,
+  doc_ref: <FileText size={16} strokeWidth={1.5} aria-hidden="true" />,
   code_block: <Code2 size={16} strokeWidth={1.5} aria-hidden="true" />,
   table: <Table size={16} strokeWidth={1.5} aria-hidden="true" />,
   divider: <Minus size={16} strokeWidth={1.5} aria-hidden="true" />,
@@ -177,6 +186,34 @@ function calloutSlashItem(editor: unknown): SlashMenuItem {
     aliases: [...labels.aliases],
     onItemClick: () => {
       insertOrUpdateBlockForSlashMenu(editor as never, { type: "callout" } as never)
+    },
+  }
+}
+
+/** Slash row key → reference block kind for the custom reference rows. */
+const REFERENCE_SLASH_ROWS: Readonly<Record<string, ReferenceKind>> = {
+  issue_ref: "issueRef",
+  doc_ref: "docRef",
+}
+
+/**
+ * Build one custom reference row: BlockNote's default row list ships neither
+ * `issueRef` nor `docRef`, so the schema-registered custom specs get rows here
+ * with the same shape as the default rows.
+ * @param editor - current BlockNote editor.
+ * @param kind - `"issueRef"` or `"docRef"`.
+ * @returns the reference suggestion row.
+ */
+function referenceSlashItem(editor: unknown, kind: ReferenceKind): SlashMenuItem {
+  const labels = referenceLabelsOf(editor, kind)
+  const key = kind === "issueRef" ? "issue_ref" : "doc_ref"
+  return {
+    key,
+    title: labels.title,
+    subtext: labels.subtext,
+    aliases: [...labels.aliases],
+    onItemClick: () => {
+      insertOrUpdateBlockForSlashMenu(editor as never, { type: kind } as never)
     },
   }
 }
@@ -243,6 +280,12 @@ export function slashItemsFor(editor: unknown, query: string, commands: readonly
     const calloutItem = calloutSlashItem(editor)
     byKey.set(calloutItem.key, calloutItem)
     supported.push(calloutItem)
+  }
+  for (const [key, kind] of Object.entries(REFERENCE_SLASH_ROWS)) {
+    if (byKey.has(key) || !slashKeySupported(schema, key)) continue
+    const item = referenceSlashItem(editor, kind)
+    byKey.set(item.key, item)
+    supported.push(item)
   }
   if (slashKeySupported(schema, "toggle_list")) {
     const toggleItem = localizedToggleItem(editor, byKey.get("toggle_list"))

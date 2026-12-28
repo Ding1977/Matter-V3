@@ -19,6 +19,7 @@ import {
 import {
   ChevronDown,
   Code2,
+  FileText,
   Heading1,
   Heading2,
   Heading3,
@@ -34,11 +35,13 @@ import {
   MoreHorizontal,
   Strikethrough,
   Text,
+  Ticket,
   Underline,
 } from "lucide-react"
 import type { ReactElement, ReactNode } from "react"
 import { AnnotationButton } from "./annotation.tsx"
-import { calloutLabelsOf, toggleLabelsOf } from "./editor-labels.ts"
+import type { ReferenceKind } from "./contract/blocks.ts"
+import { calloutLabelsOf, referenceLabelsOf, toggleLabelsOf } from "./editor-labels.ts"
 import css from "./formatting-toolbar.module.css"
 
 /** Dictionary fields this toolbar reads. */
@@ -313,6 +316,14 @@ function MoreMenu(): ReactElement {
       }
     })
   }
+  // Reference blocks have no inline body, so unlike callout/toggle they cannot
+  // be converted from the selected text block: the menu item inserts a fresh
+  // reference block right after the selection (or the cursor block).
+  const insertReference = (kind: ReferenceKind): void => {
+    editor.focus()
+    const anchor = selected.at(-1) ?? editor.getTextCursorPosition().block
+    editor.insertBlocks([{ type: kind } as never], anchor as never, "after")
+  }
   const slash = dictionary.slash_menu
   const choices: MenuChoice[] = [
     {
@@ -349,6 +360,20 @@ function MoreMenu(): ReactElement {
       icon: <ListCollapse size={16} strokeWidth={1.5} aria-hidden="true" />,
       checked: first?.type === "toggleListItem",
       run: () => { convertToggle() },
+    },
+    {
+      key: "issue_ref",
+      label: referenceLabelsOf(editor, "issueRef").title,
+      icon: <Ticket size={16} strokeWidth={1.5} aria-hidden="true" />,
+      checked: first?.type === "issueRef",
+      run: () => { insertReference("issueRef") },
+    },
+    {
+      key: "doc_ref",
+      label: referenceLabelsOf(editor, "docRef").title,
+      icon: <FileText size={16} strokeWidth={1.5} aria-hidden="true" />,
+      checked: first?.type === "docRef",
+      run: () => { insertReference("docRef") },
     },
     {
       key: "code_block",

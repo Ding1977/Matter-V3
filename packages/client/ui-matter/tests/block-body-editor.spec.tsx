@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseBlockArray, type Block } from "@matter/blocks"
 import { BlockBodyEditor } from "../src/client/editor/BlockBodyEditor.tsx"
+import { bootBodyEditor, readBodyEditor } from "../src/client/editor/editor.ts"
 import { anchorText, AnnotationProvider, useAnnotationControls } from "../src/client/editor/annotation.tsx"
 import { setAnnotationSessionBridge } from "../src/client/editor/annotation-session.ts"
 import { installDomShims } from "./dom-env.ts"
@@ -40,6 +41,8 @@ function sampleBlocks(): readonly Block[] {
     { id: "d1", rev: 1, type: "divider" },
     { id: "c1", rev: 1, type: "code", code: "const a = 1", language: "ts" },
     { id: "i1", rev: 1, type: "image", url: "https://example.test/a.png", caption: "图" },
+    { id: "ir1", rev: 1, type: "issueRef", ref: "ISS-123" },
+    { id: "dr1", rev: 1, type: "docRef", ref: "DOC-456", preview: false },
   ])
 }
 
@@ -193,6 +196,101 @@ describe("BlockBodyEditor", () => {
     const emitted = onChange.mock.calls.at(-1)?.[0] as readonly Block[]
     const callout = emitted.find((block) => block.type === "callout")
     expect(callout).toMatchObject({ id: "co1", type: "callout", tone: "error" })
+  })
+
+  it("mounts the editable editor for issueRef- and docRef-bearing host blocks and saves ref and preview edits", async () => {
+    const onChange = vi.fn()
+    const blocks = hostBlocks([
+      { id: "ir1", rev: 1, type: "issueRef", ref: "ISS-123" },
+      { id: "dr1", rev: 2, type: "docRef", ref: "DOC-456", preview: true },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={onChange} locale="zh" />)
+    })
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector('[data-matter-readonly-blocks=""]')).toBeNull()
+    expect(container.querySelectorAll('[data-content-type="issueRef"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-content-type="docRef"]')).toHaveLength(1)
+    expect(container.textContent).toContain("工单引用")
+    expect(container.textContent).toContain("文档引用")
+    const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('[data-content-type="issueRef"] input, [data-content-type="docRef"] input'))
+    expect(inputs).toHaveLength(2)
+    expect(inputs[0]?.value).toBe("ISS-123")
+    expect(inputs[1]?.value).toBe("DOC-456")
+    expect(onChange).not.toHaveBeenCalled()
+    const previewButton = container.querySelector<HTMLButtonElement>('[data-content-type="docRef"] button')
+    expect(previewButton?.getAttribute("aria-pressed")).toBe("true")
+    // Edit the issueRef ref: input commits on blur/Enter.
+    await act(async () => {
+      const input = inputs[0]!
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set
+      setter?.call(input, "ISS-999")
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => {
+      inputs[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    expect(onChange).toHaveBeenCalled()
+    let emitted = onChange.mock.calls.at(-1)?.[0] as readonly Block[]
+    const savedIssue = emitted.find((block) => block.type === "issueRef")
+    expect(savedIssue).toMatchObject({ id: "ir1", rev: 2, type: "issueRef", ref: "ISS-999" })
+    expect("preview" in (savedIssue as Record<string, unknown>)).toBe(false)
+    // Toggle the docRef preview off (rev bumps again against the emitted snapshot).
+    await act(async () => {
+      previewButton!.click()
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    emitted = onChange.mock.calls.at(-1)?.[0] as readonly Block[]
+    const savedDoc = emitted.find((block) => block.type === "docRef")
+    expect(savedDoc).toMatchObject({ id: "dr1", rev: 4, type: "docRef", ref: "DOC-456", preview: false })
+    expect(container.querySelector<HTMLButtonElement>('[data-content-type="docRef"] button')?.getAttribute("aria-pressed")).toBe("false")
+  })
+
+  it("keeps reference blocks insertable, removable and copyable through BlockNote's full-HTML clipboard", async () => {
+    installDomShims()
+    const editor = bootBodyEditor([{ id: "p1", type: "paragraph", rich: [{ text: "段落", marks: [] }] }])
+    editor.insertBlocks([{ type: "issueRef", props: { ref: "ISS-1", preview: true } }] as never, editor.document[0]!.id, "after")
+    expect(editor.document.map((block) => block.type)).toEqual(["paragraph", "issueRef"])
+    editor.insertBlocks([{ type: "docRef", props: { ref: "DOC-2", preview: false } }] as never, editor.document[1]!.id, "after")
+    expect(editor.document.map((block) => block.type)).toEqual(["paragraph", "issueRef", "docRef"])
+    const html = editor.blocksToFullHTML()
+    expect(html).toContain('data-content-type="issueRef"')
+    expect(html).toContain('data-ref="ISS-1"')
+    expect(html).toContain('data-content-type="docRef"')
+    const parsed = editor.tryParseHTMLToBlocks(html) as unknown as readonly {
+      readonly type: string
+      readonly props?: Readonly<Record<string, unknown>>
+    }[]
+    expect(parsed.map((block) => [block.type, block.props?.ref, block.props?.preview])).toEqual([
+      ["paragraph", undefined, undefined],
+      ["issueRef", "ISS-1", true],
+      ["docRef", "DOC-2", false],
+    ])
+    // `content: "none"` blocks can also be deleted from the editor document.
+    const inserted = editor.document.find((block) => block.type === "issueRef")!
+    editor.removeBlocks([inserted.id])
+    expect(editor.document.map((block) => block.type)).toEqual(["paragraph", "docRef"])
+    expect(readBodyEditor(editor).map((block) => block.type)).toEqual(["paragraph", "docRef"])
+  })
+
+  it("renders a reference-bearing document editable even when another reference sits next to prose", async () => {
+    const onChange = vi.fn()
+    const blocks = hostBlocks([
+      { id: "dr1", rev: 1, type: "docRef", ref: "DOC-456", preview: false },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "段落" }] },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={onChange} locale="en" />)
+    })
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    const card = container.querySelector('[data-content-type="docRef"]')
+    expect(card).toBeTruthy()
+    expect(card?.textContent).toContain("Document reference")
+    expect(card?.querySelector<HTMLInputElement>("input")?.getAttribute("aria-label")).toBe("Document reference id")
+    expect(card?.querySelector<HTMLButtonElement>("button")?.getAttribute("aria-label")).toBe("Show preview card")
+    expect(card?.querySelector("[data-preview]")?.getAttribute("data-preview")).toBe("off")
   })
 
   it("mounts the editable editor for table-bearing host blocks and saves the table", async () => {
@@ -403,6 +501,8 @@ describe("BlockBodyEditor", () => {
       { id: "d1", rev: 6, type: "divider" },
       { id: "c1", rev: 7, type: "code", code: "const a = 1", language: "ts" },
       { id: "i1", rev: 8, type: "image", url: "https://example.test/a.png", caption: "" },
+      { id: "ir1", rev: 9, type: "issueRef", ref: "ISS-123" },
+      { id: "dr1", rev: 10, type: "docRef", ref: "DOC-456", preview: false },
     ])
     await act(async () => {
       root.render(<BlockBodyEditor blocks={sameContent} onChange={onChange} />)

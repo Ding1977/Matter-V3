@@ -20,6 +20,10 @@
  * `children`（列表项在子层同样按连续同型折叠）。BlockNote 的展开/收起态属于编辑器视图
  * 状态，不在宿主 schema 内，不写回。
  *
+ * issueRef / docRef 无 inline 正文：写出为自定义 spec，`ref`/`preview` 直传 props（省略的
+ * `preview` 不写默认值，读回保持 `undefined`）；读回时 `ref` 为空串按宿主 `min(1)` 语义视为
+ * 未填写，保留 `ref: ""` 供 UI 显示占位，由 `host-bridge.ts` 负责不把空 ref 写回宿主。
+ *
  * Rich 结构差由 `mapping/inline.ts` 处理；本文件只编排块级字段。
  *
  * @module @matter/client-shared/client/mapping/blocks
@@ -91,6 +95,22 @@ export function ourBlockToBn(block: OurABlock): BnPartialBlock[] {
         type: "toggleListItem",
         content: block.title === "" ? [] : [{ type: "text", text: block.title, styles: {} }],
         children: block.children.flatMap(ourBlockToBn),
+      }]
+    case "issueRef":
+      return [{
+        id: block.id,
+        type: "issueRef",
+        props: block.preview === undefined
+          ? { ref: block.ref }
+          : { ref: block.ref, preview: block.preview },
+      }]
+    case "docRef":
+      return [{
+        id: block.id,
+        type: "docRef",
+        props: block.preview === undefined
+          ? { ref: block.ref }
+          : { ref: block.ref, preview: block.preview },
       }]
   }
 }
@@ -277,7 +297,23 @@ function bnSingleToOur(block: BnBlock): OurABlock | undefined {
     }
     case "toggleListItem":
       return { id: block.id, type: "toggle", title: richText(rich), children: bnBlocksToOur(block.children) }
+    case "issueRef":
+      return { id: block.id, type: "issueRef", ...referenceProps(props) }
+    case "docRef":
+      return { id: block.id, type: "docRef", ...referenceProps(props) }
   }
+}
+
+/**
+ * Read back the shared reference props (`ref` + optional `preview`): an omitted
+ * preview stays omitted; only explicit booleans round-trip.
+ * @param props - BlockNote block props.
+ * @returns `ref` (may be `""` for an unfilled draft) and optional `preview`.
+ */
+function referenceProps(props: Record<string, unknown>): { readonly ref: string; readonly preview?: boolean } {
+  const ref = propStr(props, "ref") ?? ""
+  const preview = propBool(props, "preview")
+  return preview === undefined ? { ref } : { ref, preview }
 }
 
 /**

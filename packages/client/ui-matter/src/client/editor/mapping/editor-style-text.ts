@@ -527,6 +527,25 @@ const ADAPT_19 = `
 }
 `
 
+/**
+ * 引用块：工单引用 / 文档引用卡片外框（发丝边 + 浅底圆角卡，对齐只读引用块）。
+ * 只作用于 `[data-content-type="issueRef"]` / `[data-content-type="docRef"]` 的块内容，
+ * 不碰浮层或其它块。
+ */
+const ADAPT_20 = `
+.bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="issueRef"],
+.bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="issueRef"],
+.bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="docRef"],
+.bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="docRef"] {
+  box-sizing: border-box;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: var(--dsh-hairline-width, 0.5px) solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+}
+`
+
 /** 元素层适配全串（按说明段顺序拼接）。 */
 export const blockNoteElementAdaptCss: string = [
   ADAPT_0,
@@ -549,6 +568,7 @@ export const blockNoteElementAdaptCss: string = [
   ADAPT_17,
   ADAPT_18,
   ADAPT_19,
+  ADAPT_20,
 ].join("\n")
 
 /**

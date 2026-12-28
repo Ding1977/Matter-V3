@@ -2,14 +2,15 @@
  * Read-only renderer for host block trees the editable editor cannot round-trip.
  *
  * The block editor only owns the editable subset (paragraph, heading, lists,
- * todo, quote, divider, code, image, table, callout, toggle). When a document
- * contains other blocks (for example mermaid, or a toggle whose children hold
- * an unsupported block), the editor boundary degrades to this renderer instead
- * of throwing, so stored content stays visible without opening an edit surface
- * that could silently flatten it. Container children (toggle, columns,
- * syncedBlock) are expanded recursively; unknown blocks still show their
- * labeled fallback note. Rendering of table and callout blocks remains
- * available here for callers that show a host tree read-only.
+ * todo, quote, divider, code, image, table, callout, toggle, issueRef, docRef).
+ * When a document contains other blocks (for example mermaid, or a toggle whose
+ * children hold an unsupported block), the editor boundary degrades to this
+ * renderer instead of throwing, so stored content stays visible without opening
+ * an edit surface that could silently flatten it. Container children (toggle,
+ * columns, syncedBlock) are expanded recursively; issueRef/docRef render as
+ * read-only reference cards; unknown blocks still show their labeled fallback
+ * note. Rendering of table, callout and reference blocks remains available
+ * here for callers that show a host tree read-only.
  *
  * @module @matter/ui-matter/client/editor/ReadonlyHostBlocks
  */
@@ -200,6 +201,20 @@ function ReadonlyBlock({ block }: { readonly block: Block }): ReactNode {
         <div className={css.container} data-readonly-container="toggle" role="group">
           {block.title === "" ? null : <div className={css.toggleTitle}>{block.title}</div>}
           <ReadonlyChildren blocks={block.children} />
+        </div>
+      )
+    case "issueRef":
+      return (
+        <div className={css.reference} data-reference-kind="issueRef" role="note">
+          <span className={css.referenceKind}>{block.type}</span>
+          <span className={css.referenceRef}>{block.ref}</span>
+        </div>
+      )
+    case "docRef":
+      return (
+        <div className={css.reference} data-reference-kind="docRef" role="note">
+          <span className={css.referenceKind}>{block.type}</span>
+          <span className={css.referenceRef}>{block.ref}</span>
         </div>
       )
     case "columns":

@@ -3,6 +3,7 @@
 .root { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .statusRow { display: flex; align-items: center; justify-content: flex-end; min-height: 16px; }
 .status { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pausedStatus { color: var(--dsw-alias-state-error-primary); font-size: 11px; line-height: 16px; white-space: nowrap; }
 .unsupportedNotice { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 1.5; }
 .muted { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .noticeError {
@@ -11,13 +12,6 @@
   box-shadow: inset 2px 0 0 var(--dsw-alias-state-error-primary);
   color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere;
 }
-.errorBox {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-  padding: 8px 10px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-1);
-  box-shadow: inset 2px 0 0 var(--dsw-alias-state-error-primary);
-  color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere;
-}
-.errorActions { display: inline-flex; align-items: center; gap: 10px; flex: none; }
 .textBtn {
   padding: 0 2px; border: 0; background: transparent; cursor: pointer;
   font: inherit; font-size: 12px; color: var(--dsw-alias-label-primary);

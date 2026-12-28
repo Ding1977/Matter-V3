@@ -302,7 +302,15 @@ describe("ProjectOverviewEditor", () => {
     expect(updates).toHaveLength(1)
     expect(updates[0]!.baseContentRev).toBe(1)
     expect(container.textContent).toContain("旧版概览")
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(t("editorConflictReload"))
+    const conflictAlert = container.querySelector('[role="alert"]')
+    expect(conflictAlert?.getAttribute("data-editor-save-error")).toBe("conflict")
+    expect(conflictAlert?.textContent).toContain(t("editorConflictReload"))
+    expect(conflictAlert?.textContent).toContain(t("editorConflictDiscard"))
+    expect(container.querySelector("[data-editor-paused]")?.textContent).toContain(t("editorConflictPaused"))
+    const lockedShell = container.querySelector('[data-matter-body-editor="block"]')
+    expect(lockedShell?.getAttribute("data-matter-editor-readonly")).toBe("true")
+    expect(lockedShell?.getAttribute("aria-disabled")).toBe("true")
+    expect(container.querySelector(".tiptap.ProseMirror")?.getAttribute("contenteditable")).toBe("false")
 
     // Editing again after a conflict must not re-fire the stale contentRev write.
     await act(async () => {
@@ -324,6 +332,8 @@ describe("ProjectOverviewEditor", () => {
     await flush()
     expect(reads).toEqual(["DOC-11", "DOC-11"])
     expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(container.querySelector("[data-editor-paused]")).toBeNull()
+    expect(container.querySelector('[data-matter-body-editor="block"]')?.getAttribute("data-matter-editor-readonly")).toBeNull()
     expect(container.textContent).toContain("服务端最新概览")
 
     await act(async () => {
@@ -375,5 +385,160 @@ describe("ProjectOverviewEditor", () => {
     const actions = Array.from(alert?.querySelectorAll("button") ?? []).map(button => button.textContent?.trim() ?? "")
     expect(actions).toContain(t("retry"))
     expect(actions).toContain(t("editorReload"))
+  })
+
+  describe("live changes", () => {
+    type Listener = (change: { readonly kind: string; readonly id: string }) => void
+
+    /** Source whose reads/updates follow a mutable server state and expose the live listener. */
+    function liveSource(initial: { readonly rev: number; readonly blocksJson: string }) {
+      const server = { ...initial }
+      const reads: string[] = []
+      const updates: { readonly baseContentRev: number; readonly blocksJson: string }[] = []
+      let listener: Listener | undefined
+      const source = {
+        getDocumentForEditor: (documentId: string) => {
+          reads.push(documentId)
+          return Promise.resolve({ id: documentId, md: "", blocksJson: server.blocksJson, contentRev: server.rev })
+        },
+        updateDocumentContent: (request: { readonly documentId: string; readonly baseContentRev: number; readonly blocksJson: string }) => {
+          updates.push({ baseContentRev: request.baseContentRev, blocksJson: request.blocksJson })
+          if (request.baseContentRev !== server.rev) {
+            return Promise.reject(Object.assign(new Error("document/conflict: stale contentRevision"), { code: "document/conflict" }))
+          }
+          server.rev += 1
+          server.blocksJson = request.blocksJson
+          return Promise.resolve({ id: request.documentId, contentRev: server.rev, rev: 1, kind: "doc", source: "matter", path: "", title: "", visibility: "workspace", workspaceId: "default", createdAt: 1, updatedAt: 1 })
+        },
+        subscribeChanges: (next: Listener) => {
+          listener = next
+          return () => { listener = undefined }
+        },
+      } as unknown as MatterIssueSource
+      return {
+        source,
+        reads,
+        updates,
+        emit: (change: { readonly kind: string; readonly id: string }): void => { listener?.(change) },
+        setServer: (next: { readonly rev: number; readonly blocksJson: string }): void => { server.rev = next.rev; server.blocksJson = next.blocksJson },
+      }
+    }
+
+    /** Press Enter in the overview editor and wait for BlockNote to emit a change. */
+    async function enterInEditor(): Promise<void> {
+      const editable = container.querySelector(".tiptap.ProseMirror") as HTMLElement | null
+      expect(editable).toBeTruthy()
+      await act(async () => {
+        editable!.focus()
+        editable!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }))
+        await new Promise((resolve) => { setTimeout(resolve, 30) })
+      })
+    }
+
+    /** Flush a queued overview save through blur. */
+    async function blurEditor(): Promise<void> {
+      const shell = container.querySelector('[data-matter-body-editor="block"]') as HTMLElement | null
+      expect(shell).toBeTruthy()
+      await act(async () => {
+        shell!.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }))
+        await new Promise((resolve) => { setTimeout(resolve, 30) })
+      })
+    }
+
+    /** Serialize one paragraph. */
+    function paragraph(id: string, text: string, rev: number): string {
+      return JSON.stringify([{ id, rev, type: "paragraph", inline: [{ type: "text", text }] }])
+    }
+
+    it("silently reloads the latest content when a matching change arrives while clean", async () => {
+      const control = liveSource({ rev: 1, blocksJson: paragraph("p1", "旧概览", 1) })
+      await act(async () => {
+        root.render(<ProjectOverviewEditor source={control.source} documentId="DOC-20" t={t} editable />)
+      })
+      await flush()
+      expect(container.textContent).toContain("旧概览")
+      control.setServer({ rev: 2, blocksJson: paragraph("p2", "别处更新后的概览", 2) })
+      await act(async () => { control.emit({ kind: "document", id: "DOC-20" }) })
+      await flush()
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+      expect(control.reads).toEqual(["DOC-20", "DOC-20"])
+      expect(container.textContent).toContain("别处更新后的概览")
+      expect(container.textContent).not.toContain("旧概览")
+      expect(container.querySelector("[data-editor-remote-update]")).toBeNull()
+      expect(container.querySelector(".bn-editor")).toBeTruthy()
+    })
+
+    it("ignores changes for another target or namespace", async () => {
+      const control = liveSource({ rev: 1, blocksJson: paragraph("p1", "旧概览", 1) })
+      await act(async () => {
+        root.render(<ProjectOverviewEditor source={control.source} documentId="DOC-21" t={t} editable />)
+      })
+      await flush()
+      await act(async () => {
+        control.emit({ kind: "document", id: "DOC-22" })
+        control.emit({ kind: "issue", id: "DOC-21" })
+      })
+      await flush()
+      expect(control.reads).toEqual(["DOC-21"])
+      expect(container.querySelector("[data-editor-remote-update]")).toBeNull()
+    })
+
+    it("shows a reload notice instead of overwriting unsaved local edits", async () => {
+      const control = liveSource({ rev: 1, blocksJson: paragraph("p1", "旧概览", 1) })
+      await act(async () => {
+        root.render(<ProjectOverviewEditor source={control.source} documentId="DOC-23" t={t} editable />)
+      })
+      await flush()
+      await enterInEditor()
+      control.setServer({ rev: 2, blocksJson: paragraph("p2", "别处更新后的概览", 2) })
+      await act(async () => { control.emit({ kind: "document", id: "DOC-23" }) })
+      await flush()
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+      const notice = container.querySelector("[data-editor-remote-update]")
+      expect(notice?.textContent).toContain(t("editorRemoteUpdate"))
+      expect(container.querySelector(".bn-editor")).toBeTruthy()
+      expect(container.textContent).not.toContain("别处更新后的概览")
+
+      const reload = Array.from(notice?.querySelectorAll("button") ?? [])
+        .find(button => button.textContent?.trim() === t("editorReload"))
+      await act(async () => { reload?.dispatchEvent(new MouseEvent("click", { bubbles: true })) })
+      await flush()
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+      expect(container.querySelector("[data-editor-remote-update]")).toBeNull()
+      expect(container.textContent).toContain("别处更新后的概览")
+    })
+
+    it("ignores the editor's own save echo so a successful save does not reload", async () => {
+      const control = liveSource({ rev: 1, blocksJson: paragraph("p1", "原始概览", 1) })
+      await act(async () => {
+        root.render(<ProjectOverviewEditor source={control.source} documentId="DOC-24" t={t} editable />)
+      })
+      await flush()
+      await enterInEditor()
+      await blurEditor()
+      await flush()
+      expect(control.updates).toHaveLength(1)
+      expect(control.reads).toEqual(["DOC-24"])
+      const editorNode = container.querySelector(".bn-editor")
+
+      await act(async () => { control.emit({ kind: "document", id: "DOC-24" }) })
+      await flush()
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+      expect(control.reads).toEqual(["DOC-24", "DOC-24"])
+      expect(container.querySelector(".bn-editor")).toBe(editorNode)
+      expect(container.querySelector("[data-editor-remote-update]")).toBeNull()
+    })
+
+    it("works without a subscribeChanges port", async () => {
+      const control = liveSource({ rev: 1, blocksJson: paragraph("p1", "无订阅概览", 1) })
+      const { subscribeChanges: _omitted, ...source } = control.source as unknown as Record<string, unknown>
+      void _omitted
+      await act(async () => {
+        root.render(<ProjectOverviewEditor source={source as unknown as MatterIssueSource} documentId="DOC-25" t={t} editable />)
+      })
+      await flush()
+      expect(container.textContent).toContain("无订阅概览")
+      expect(container.querySelector('[role="alert"]')).toBeNull()
+    })
   })
 })

@@ -4,6 +4,13 @@
  * revision channel; the block tree is the editing truth and Markdown the
  * projection.
  *
+ * Conflict handling matches IssueBodyEditor: a save that fails with a stale
+ * `contentRev` pauses autosave (`blocked`), locks the editor read-only, and
+ * offers reload only (never retry). Reload discards the unsaved local draft and
+ * loads the latest revision. Live `subscribeChanges` events are compared by
+ * `contentRev`: a newer revision while clean reloads silently, while dirty
+ * shows a reload notice; the editor's own save echo is ignored.
+ *
  * @module @matter/ui-matter/client/detail/ProjectOverviewEditor
  */
 
@@ -15,6 +22,8 @@ import { isEditableHostBlocks } from "../editor/host-bridge.ts"
 import { ReadonlyHostBlocks } from "../editor/ReadonlyHostBlocks.tsx"
 import { BlockBodyEditor } from "../editor/BlockBodyEditor.tsx"
 import { saveErrorOf, type SaveError } from "../editor/save-error.ts"
+import { EditorErrorAlert, EditorRemoteUpdateNotice } from "../editor/EditorNotices.tsx"
+import { useEditorLiveChange, type LiveEditorPayload } from "../editor/editor-live.ts"
 import css from "./project-overview.module.css"
 
 /** Props of the project overview editor. */
@@ -66,6 +75,17 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** Build the ready load state from one editor payload; `editable` is false on drift or unsupported blocks. */
+function readyStateOf(payload: LiveEditorPayload): Extract<LoadState, { readonly status: "ready" }> {
+  const { blocks, drifted } = parseBlocks(payload.blocksJson)
+  return {
+    status: "ready",
+    contentRev: payload.contentRev,
+    blocks,
+    editable: !drifted && isEditableHostBlocks(blocks),
+  }
+}
+
 /**
  * Render the autosaving project overview body.
  * @param props - source, overview document id, dictionary, editability and refresh key.
@@ -77,6 +97,8 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
   const [reloadKey, setReloadKey] = useState(0)
   const [saveState, setSaveState] = useState<SaveState>("idle")
   const [error, setError] = useState<SaveError | null>(null)
+  const [remoteUpdate, setRemoteUpdate] = useState(false)
+  const [blocked, setBlocked] = useState(false)
   const canSave = editable && documentId !== undefined && source.updateDocumentContent !== undefined
   const stateRef = useRef({
     blocks: [] as readonly Block[],
@@ -87,6 +109,7 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
     changeSeq: 0,
     timer: null as ReturnType<typeof setTimeout> | null,
   })
+  const loadedTargetRef = useRef<string | undefined>(undefined)
   const saveNowRef = useRef<() => Promise<void>>(async () => undefined)
 
   useEffect(() => {
@@ -102,7 +125,10 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
     state.changeSeq += 1
     setSaveState("idle")
     setError(null)
+    setRemoteUpdate(false)
+    setBlocked(false)
     if (documentId === undefined) {
+      loadedTargetRef.current = undefined
       setLoad({ status: "none" })
       return
     }
@@ -111,13 +137,17 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
       setLoad({ status: "error", message: t("projectOverviewUnavailable") })
       return
     }
-    setLoad({ status: "loading" })
+    // Keep the current document on screen while reloading the same overview so
+    // a reload does not flash the loading line; a document switch starts from
+    // the loading line.
+    if (loadedTargetRef.current !== documentId) setLoad({ status: "loading" })
     read.call(source, documentId).then((editor) => {
       if (!alive) return
-      const { blocks, drifted } = parseBlocks(editor.blocksJson)
-      state.blocks = blocks
-      state.contentRev = editor.contentRev
-      setLoad({ status: "ready", contentRev: editor.contentRev, blocks, editable: !drifted && isEditableHostBlocks(blocks) })
+      const next = readyStateOf(editor)
+      loadedTargetRef.current = documentId
+      state.blocks = next.blocks
+      state.contentRev = next.contentRev
+      setLoad(next)
     }).catch((caught: unknown) => {
       if (alive) setLoad({ status: "error", message: messageOf(caught) })
     })
@@ -147,6 +177,7 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
     state.dirty = false
     setSaveState("saving")
     setError(null)
+    setRemoteUpdate(false)
     try {
       const updated = await update({ documentId, baseContentRev: state.contentRev, blocksJson: JSON.stringify(blocks) })
       state.contentRev = updated.contentRev
@@ -162,7 +193,10 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
       state.saving = false
       state.dirty = true
       const failure = saveErrorOf(caught, t)
-      if (failure.kind === "conflict") state.blocked = true
+      if (failure.kind === "conflict") {
+        state.blocked = true
+        setBlocked(true)
+      }
       setSaveState("error")
       setError(failure)
     }
@@ -192,13 +226,54 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
     state.blocks = next
     state.dirty = true
     state.changeSeq += 1
+    if (state.blocked) return
     if (load.status !== "ready") return
     setLoad(current => current.status === "ready" ? { ...current, blocks: next } : current)
-    if (state.blocked) return
     setSaveState("saving")
     setError(null)
     scheduleSave()
   }, [load.status, scheduleSave])
+
+  const reload = useCallback((): void => {
+    setError(null)
+    setRemoteUpdate(false)
+    setReloadKey(value => value + 1)
+  }, [])
+
+  const readEditorPayload = useCallback(async (): Promise<LiveEditorPayload> => {
+    const read = source.getDocumentForEditor
+    if (read === undefined || documentId === undefined) throw new Error("overview editor read unavailable")
+    return read.call(source, documentId)
+  }, [source, documentId])
+
+  const adoptLatest = useCallback((payload: LiveEditorPayload): void => {
+    if (documentId === undefined) return
+    const state = stateRef.current
+    const next = readyStateOf(payload)
+    loadedTargetRef.current = documentId
+    state.blocks = next.blocks
+    state.contentRev = next.contentRev
+    setLoad(next)
+  }, [documentId])
+
+  useEditorLiveChange({
+    subscribe: source.subscribeChanges,
+    targetId: documentId ?? "",
+    documentMode: true,
+    ready: canSave && load.status === "ready" && load.editable,
+    read: readEditorPayload,
+    state: () => {
+      const state = stateRef.current
+      return {
+        dirty: state.dirty,
+        saving: state.saving,
+        blocked: state.blocked,
+        contentRev: state.contentRev,
+      }
+    },
+    onLatest: adoptLatest,
+    onNotice: () => { setRemoteUpdate(true) },
+  })
 
   if (load.status === "none") return <p className={css.muted}>{t("projectOverviewUnavailable")}</p>
   if (load.status === "loading") return <p className={css.muted}>{t("loading")}</p>
@@ -206,7 +281,7 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
     return (
       <div className={css.noticeError} role="alert">
         <span>{t("projectOverviewUnavailable")}：{load.message}</span>
-        <button type="button" className={css.textBtn} onClick={() => { setReloadKey(value => value + 1) }}>
+        <button type="button" className={css.textBtn} onClick={reload}>
           {t("retry")}
         </button>
       </div>
@@ -221,37 +296,38 @@ export function ProjectOverviewEditor(props: ProjectOverviewEditorProps): ReactN
     )
   }
 
+  const editorLocked = blocked
   return (
     <div className={css.root} data-project-overview-editor="">
-      {saveState === "saving" || saveState === "saved"
-        ? <div className={css.statusRow}><span className={css.status} role="status">{saveState === "saving" ? t("saving") : t("saved")}</span></div>
+      {saveState === "saving" || (saveState === "saved" && !blocked) || editorLocked
+        ? (
+          <div className={css.statusRow}>
+            {editorLocked
+              ? <span className={css.pausedStatus} role="status" data-editor-paused="">{t("editorConflictPaused")}</span>
+              : <span className={css.status} role="status">{saveState === "saving" ? t("saving") : t("saved")}</span>}
+          </div>
+        )
         : null}
       <BlockBodyEditor
         blocks={load.blocks}
         onChange={handleChange}
         locale={t("editorLocale") === "en" ? "en" : "zh"}
-        editable={editable && canSave}
+        editable={editable && canSave && !editorLocked}
         ariaLabel={t("projectOverview")}
         onBlur={() => { void saveNowRef.current() }}
       />
+      {remoteUpdate && error === null && !blocked
+        ? <EditorRemoteUpdateNotice t={t} onReload={reload} />
+        : null}
       {error === null
         ? null
         : (
-          <div className={css.errorBox} role="alert">
-            <span>{error.message}</span>
-            <span className={css.errorActions}>
-              {error.kind === "conflict"
-                ? null
-                : (
-                  <button type="button" className={css.textBtn} onClick={() => { setError(null); void saveNowRef.current() }}>
-                    {t("retry")}
-                  </button>
-                )}
-              <button type="button" className={css.textBtn} onClick={() => { setError(null); setReloadKey(value => value + 1) }}>
-                {t("editorReload")}
-              </button>
-            </span>
-          </div>
+          <EditorErrorAlert
+            error={error}
+            t={t}
+            onRetry={() => { setError(null); void saveNowRef.current() }}
+            onReload={reload}
+          />
         )}
     </div>
   )

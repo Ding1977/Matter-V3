@@ -15,16 +15,28 @@
   font-size: 11px; color: var(--dsw-alias-label-tertiary); white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-
+.pausedStatus {
+  font-size: 11px; color: var(--dsw-alias-state-error-primary); white-space: nowrap;
+}
 /* Borderless editing surface: the editor flows directly in the detail page. */
 .editorShell {
   min-height: 96px; padding: 0; border: 0; border-radius: 0;
   background: transparent;
 }
+.editorShell[data-editor-locked="true"] { cursor: default; }
+.editorShell[data-editor-locked="true"] .bn-editor { opacity: 0.72; }
 
 .notice {
   margin: 0; font-size: 12px; line-height: 1.5;
   color: var(--dsw-alias-label-tertiary);
+}
+.remoteNotice {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .errorBox {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
@@ -34,6 +46,9 @@
   color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.errorBody { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.errorMessage { font-weight: 500; }
+.errorDetail { color: var(--dsw-alias-label-secondary); }
 .errorActions { display: inline-flex; align-items: center; gap: 10px; flex: none; }
 .textBtn {
   padding: 0 2px; border: 0; background: transparent; cursor: pointer;

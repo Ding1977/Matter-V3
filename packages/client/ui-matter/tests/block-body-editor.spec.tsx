@@ -275,6 +275,39 @@ describe("BlockBodyEditor", () => {
     expect(readBodyEditor(editor).map((block) => block.type)).toEqual(["paragraph", "docRef"])
   })
 
+  it("marks a newly inserted empty reference draft with aria-invalid and the localized hint", async () => {
+    const onChange = vi.fn()
+    const blocks = hostBlocks([
+      { id: "dr1", rev: 2, type: "docRef", ref: "DOC-456" },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={onChange} locale="en" />)
+    })
+    type CachedEditor = {
+      readonly document: readonly { readonly id: string }[]
+      insertBlocks: (blocks: unknown[], reference: string, position: "after") => void
+    }
+    const el = container.querySelector(".tiptap.ProseMirror") as (HTMLElement & {
+      editor?: { state?: { schema?: { cached?: { blockNoteEditor?: CachedEditor } } } }
+    }) | null
+    const bn = el?.editor?.state?.schema?.cached?.blockNoteEditor
+    expect(bn).toBeTruthy()
+    await act(async () => {
+      bn!.insertBlocks([{ type: "issueRef", props: { ref: "" } }], bn!.document[0]!.id, "after")
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    const issueCard = container.querySelector('[data-content-type="issueRef"] [data-empty="true"]')
+    expect(issueCard).toBeTruthy()
+    expect(issueCard?.textContent).toContain("No id — won’t be saved")
+    expect(issueCard?.querySelector<HTMLInputElement>("input")?.getAttribute("aria-invalid")).toBe("true")
+    // A filled card stays clean.
+    expect(container.querySelector('[data-content-type="docRef"] [data-empty]')).toBeNull()
+    expect(container.querySelector('[data-content-type="docRef"] input')?.getAttribute("aria-invalid")).toBeNull()
+    // The emitted host tree still omits the unfilled draft (host schema min(1)).
+    const emitted = (onChange.mock.calls.at(-1)?.[0] ?? []) as readonly { readonly type: string }[]
+    expect(emitted.some((block) => block.type === "issueRef")).toBe(false)
+  })
+
   it("renders a reference-bearing document editable even when another reference sits next to prose", async () => {
     const onChange = vi.fn()
     const blocks = hostBlocks([

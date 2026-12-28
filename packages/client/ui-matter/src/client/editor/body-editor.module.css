@@ -26,9 +26,15 @@
 .editorShell[data-editor-locked="true"] { cursor: default; }
 .editorShell[data-editor-locked="true"] .bn-editor { opacity: 0.72; }
 
-.notice {
-  margin: 0; font-size: 12px; line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+/* Read-only degradation banner above the body: bumped to label-primary /
+   label-secondary so light-theme text clears WCAG AA 4.5:1. */
+.degradedBanner {
+  display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .remoteNotice {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
@@ -38,6 +44,33 @@
   color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.degradedBadge {
+  flex: none; padding: 1px 6px; border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-state-warn-tertiary); color: var(--dsw-alias-label-primary);
+  font-size: 11px; font-weight: 500; line-height: 1.6; white-space: nowrap;
+}
+.degradedBody { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.degradedPrimary { font-weight: 500; color: var(--dsw-alias-label-primary); }
+.degradedDetail { color: var(--dsw-alias-label-secondary); }
+.degradedEmpty {
+  margin: 0; font-size: 13px; line-height: 1.75;
+  color: var(--dsw-alias-label-secondary);
+}
+.degradedBlocks { margin-top: 2px; }
+.noticeIcon {
+  display: inline-flex; flex: none; align-items: center; margin-top: 2px;
+  color: var(--dsw-alias-label-secondary);
+}
+/* Unsaved empty-ref status bar: tells the author what the host rejected. */
+.refsNotice {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 8px 10px; border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.refsNotice .noticeIcon { color: var(--dsw-alias-state-error-primary); }
 .errorBox {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
   padding: 8px 10px; border-radius: var(--dsw-radius-sm);

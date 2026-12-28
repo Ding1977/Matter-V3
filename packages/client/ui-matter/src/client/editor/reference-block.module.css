@@ -21,6 +21,25 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* Unfilled reference draft: the card stays visible locally but is dropped on
+   write, so mark it in the error tone and say so right on the card. */
+.card[data-empty="true"] .input {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+.emptyHint {
+  flex: none;
+  max-width: 42%;
+  color: var(--dsw-alias-label-primary);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .kindLabel {
   flex: none;
   padding: 1px 6px;

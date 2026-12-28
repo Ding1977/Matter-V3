@@ -25,6 +25,8 @@ export interface ReferenceLabels {
   readonly placeholder: string
   /** Visible/accessible label of the preview toggle. */
   readonly previewLabel: string
+  /** Card hint shown while the ref input is empty (the draft will not be saved). */
+  readonly emptyHint: string
 }
 
 /** Toggle copy read by the editor surface (slash row override and toolbar). */
@@ -122,5 +124,6 @@ export function referenceLabelsOf(editor: unknown, kind: ReferenceKind): Referen
     refLabel: pick(source, `${prefix}RefLabel`),
     placeholder: pick(source, `${prefix}Placeholder`),
     previewLabel: pick(source, "referencePreviewLabel"),
+    emptyHint: pick(source, "referenceEmptyHint"),
   }
 }

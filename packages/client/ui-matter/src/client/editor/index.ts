@@ -23,8 +23,12 @@ export {
   hostBlocksToOur,
   isEditableHostBlocks,
   ourBlocksToHost,
+  ourBlocksToHostWithReport,
   parseHostBlocks,
   parseHostBlocksWithReport,
+  unsupportedBlocksReport,
+  type OurBlocksToHostResult,
+  type UnsupportedBlocksReport,
 } from "./host-bridge.ts"
 export { blockNoteSchema } from "./mapping/schema.ts"
 export type { BnBlock, BnEditor, BnPartialBlock } from "./mapping/schema.ts"

@@ -28,6 +28,7 @@ import { copyText, projectLink, issueLink, teamLink } from "./issue-actions.ts"
 import { ProjectDetailView } from "./ProjectDetailView.tsx"
 import { TeamDetailView } from "./TeamDetailView.tsx"
 import { WorkspaceView } from "./WorkspaceView.tsx"
+import { emitIssueSelection, emitProjectSelection, subscribeOpenIssue, subscribeOpenProject } from "./rail-sync.ts"
 import css from "./central.module.css"
 import workspaceCss from "./workspace.module.css"
 
@@ -142,6 +143,9 @@ function MatterProjectsPage(props: {
   const [deleteProject, setDeleteProject] = useState<ProjectDto | null>(null)
   const [deleteIssue, setDeleteIssue] = useState<IssueDto | null>(null)
   const [actionNotice, setActionNotice] = useState<string | null>(null)
+  // Mirror the open project (or its absence) to the right-column project rail list.
+  useEffect(() => { emitProjectSelection(selected?.id ?? null) }, [selected?.id])
+  useEffect(() => () => { emitProjectSelection(null) }, [])
 
   useEffect(() => {
     let alive = true
@@ -151,13 +155,21 @@ function MatterProjectsPage(props: {
     } catch {
       projectId = null
     }
-    if (projectId === null || projectId === "" || source.listProjects === undefined) return
-    source.listProjects({ includeArchived: true, includeDeleted: true }).then((list) => {
-      if (!alive) return
-      const found = list.find(entry => entry.id === projectId)
-      if (found !== undefined) setSelected(found)
-    }).catch(() => undefined)
-    return () => { alive = false }
+    const openProjectById = (targetId: string): void => {
+      if (source.listProjects === undefined) return
+      source.listProjects({ includeArchived: true, includeDeleted: true }).then((list) => {
+        if (!alive) return
+        const found = list.find(entry => entry.id === targetId)
+        if (found !== undefined) {
+          setSelectedIssue(undefined)
+          setSelected(found)
+        }
+      }).catch(() => undefined)
+    }
+    if (projectId !== null && projectId !== "" && source.listProjects !== undefined) openProjectById(projectId)
+    // A right-column rail list can ask an already mounted projects panel to open one project.
+    const unsubscribe = subscribeOpenProject(openProjectById)
+    return () => { alive = false; unsubscribe() }
   }, [source])
 
   const setProjectParam = (projectId: string | undefined): void => {
@@ -526,6 +538,9 @@ function MatterIssuesPage(props: {
   const [detailRefresh, setDetailRefresh] = useState(0)
   const [listRefresh, setListRefresh] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<IssueDto | null>(null)
+  // Mirror the open work item (or its absence) to the right-column issues rail list.
+  useEffect(() => { emitIssueSelection(selected?.id ?? null) }, [selected?.id])
+  useEffect(() => () => { emitIssueSelection(null) }, [])
 
   useEffect(() => {
     let alive = true
@@ -535,11 +550,15 @@ function MatterIssuesPage(props: {
     } catch {
       issueId = null
     }
-    if (issueId === null || issueId === "") return
-    source.get(issueId).then((detail) => {
-      if (alive) setSelected(detail.issue)
-    }).catch(() => undefined)
-    return () => { alive = false }
+    const openIssueById = (targetId: string): void => {
+      source.get(targetId).then((detail) => {
+        if (alive) setSelected(detail.issue)
+      }).catch(() => undefined)
+    }
+    if (issueId !== null && issueId !== "") openIssueById(issueId)
+    // A right-column rail list can ask an already mounted issues panel to open one issue detail.
+    const unsubscribe = subscribeOpenIssue(openIssueById)
+    return () => { alive = false; unsubscribe() }
   }, [source])
 
   const backToList = (): void => {

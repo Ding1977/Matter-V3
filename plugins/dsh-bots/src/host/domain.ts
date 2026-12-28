@@ -1,11 +1,27 @@
 /**
- * Durable `dsh_bots` storage domain, version 1.
+ * Durable `dsh_bots` storage domain, version 5.
  *
- * The domain uses `layout: 'per-record'` because Activity events, messages,
- * and worker runs are large, sparse, and individually disposable. The global
- * singleton tracks the monotonic client-visible revision plus Matter event
- * cursor and cleanup progress. Invalid stored records reject the open by
- * default; authoritative data is never silently discarded.
+ * The domain uses `layout: 'per-record'` because worker runs are large,
+ * sparse, and individually disposable. The global singleton tracks the
+ * monotonic client-visible revision plus Matter event cursor and cleanup
+ * progress. Invalid stored records reject the open by default; authoritative
+ * data is never silently discarded.
+ *
+ * v5 (R5): Agent Channel is the group-chat authority and `ctx.schedule` is the
+ * schedule authority. `group_rooms` is thinned to a room↔channel mapping plus
+ * room policy (`roomId/name/channelId?/memberBotIds?/settings/rev`);
+ * `automations` is thinned to rules/associations (`recentRuns` mirror and
+ * `webhookSecretHash` removed); `mail_outbox` drops `activityId` and the
+ * group-chat digest context and adds `channelId?`; `delivery_slots` and
+ * `worker_runs`/`scheduler_jobs` are unchanged; `event_cursors` records the
+ * thin automation-event source cursor.
+ *
+ * #186 closeout: the frozen table declarations (`group_messages`,
+ * `group_requests`, `group_matter_links`, `counters`, `worktrees`) are removed
+ * without bumping the version. The per-record JSON backend reads only declared
+ * table directories, so legacy directories stay on disk untouched as frozen
+ * archives; `scripts/migrate-v1.mjs` reads them directly for frozen exports.
+ * `bot_shares` stays declared as the unused L3 reservation (§2.1 #20).
  *
  * Write failures carrying the backend `unknown-state` code have an unknown
  * durable outcome: the caller must quarantine further reads and writes, close
@@ -14,13 +30,15 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable, type Domain } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
-import { BOTS_STORAGE_DOMAIN, BOTS_STORAGE_VERSION } from '../shared/constants.ts'
+import { BOTS_COMPATIBLE_STORAGE_VERSIONS, BOTS_STORAGE_DOMAIN, BOTS_STORAGE_VERSION } from '../shared/constants.ts'
 
 /** Global singleton shared by every plugin-owned table. */
 export const dshBotsGlobalSchema = z.strictObject({
   revision: z.number().int().nonnegative(),
   matterEventsCursor: z.number().int().nonnegative(),
   lastCleanupAt: z.number().int().nonnegative(),
+  /** Epoch ms of the latest v1→v2 migration apply; absent before the first migration. */
+  lastMigrationAt: z.number().int().nonnegative().optional(),
 })
 
 /** Materialized global singleton type. */
@@ -39,141 +57,6 @@ function looseTable<Shape extends z.ZodRawShape>(shape: Shape) {
   return domainTable<string, z.infer<typeof schema>>(schema)
 }
 
-const activityStatusSchema = z.enum([
-  'backlog',
-  'todo',
-  'in_progress',
-  'in_review',
-  'done',
-  'canceled',
-  'duplicate',
-])
-
-/** Blocking sub-state shared by storage rows and wire DTOs. */
-export const activityBlockerSchema = z.looseObject({
-  kind: z.enum(['human', 'external']),
-  question: z.string().optional(),
-  options: z.array(z.string()).optional(),
-  reason: z.string().optional(),
-  wakeRef: z.string().optional(),
-  askEventId: z.string().optional(),
-  since: z.number(),
-})
-
-const activitySidecarSchema = z.looseObject({
-  activityId: z.string().min(1),
-  ownerSessionId: z.string().min(1),
-  treeId: z.string().optional(),
-  rootTaskId: z.string().optional(),
-  number: z.number().int().positive().optional(),
-  botId: z.string().min(1),
-  title: z.string(),
-  description: z.string().optional(),
-  priority: z.union([z.string(), z.number()]).optional(),
-  source: z.enum(['timeline', 'adopt', 'promote', 'orca']),
-  status: activityStatusSchema,
-  issueId: z.string().optional(),
-  matterRev: z.number().int().nonnegative().optional(),
-  statusConfirmedAt: z.number().optional(),
-  matterStale: z.boolean().optional(),
-  matterBindingState: z.enum(['active', 'trashed']).optional(),
-  questionCommentId: z.string().optional(),
-  questionCommentAuthorId: z.string().optional(),
-  matterSupersededAt: z.number().optional(),
-  blocker: activityBlockerSchema.nullable(),
-  snoozeUntil: z.number().optional(),
-  budget: z.looseObject({
-    maxTokens: z.number().optional(),
-    maxCostMicros: z.number().optional(),
-  }).optional(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-  rev: z.number().int().nonnegative(),
-})
-
-const activityEventKindSchema = z.enum([
-  'activity/registered',
-  'activity/transition',
-  'activity/blocker-set',
-  'activity/blocker-cleared',
-  'activity/settled',
-  'activity/promoted',
-  'activity/adopted',
-  'activity/linked',
-  'activity/unlinked',
-  'activity/wake-owed',
-  'activity/wake-sent',
-  'activity/wake-dead',
-  'activity/budget-exceeded',
-  'activity/note',
-  'activity/reconciled',
-  'worker/started',
-  'worker/settled',
-  'worker/failed',
-  'worker/dead',
-  'matter/status-observed',
-  'matter/comment-observed',
-])
-
-const activityEventSchema = z.looseObject({
-  eventId: z.string().min(1),
-  // Internal per-activity append ordinal; breaks same-millisecond timestamp ties.
-  seq: z.number().int().positive().optional(),
-  activityId: z.string().optional(),
-  botId: z.string().min(1),
-  at: z.number(),
-  kind: activityEventKindSchema,
-  actor: z.looseObject({
-    kind: z.enum(['owner', 'bot', 'system', 'external']),
-    id: z.string().optional(),
-  }),
-  requestId: z.string().optional(),
-  baseRev: z.number().int().nonnegative().optional(),
-  rev: z.number().int().nonnegative().optional(),
-  /** Bounded summary text; never full bodies, transcripts, or tool arguments. */
-  summary: z.string().max(4096),
-  mail: z.enum(['none', 'owed', 'sent']),
-  mailAttempts: z.number().int().nonnegative().optional(),
-})
-
-const activityLinkSchema = z.looseObject({
-  linkId: z.string().min(1),
-  // Internal per-activity creation ordinal; breaks same-millisecond timestamp ties.
-  seq: z.number().int().positive().optional(),
-  activityId: z.string().min(1),
-  kind: z.enum(['dispatch', 'pr', 'dsp', 'apr', 'url', 'file', 'automation']),
-  value: z.string().min(1),
-  label: z.string().optional(),
-  createdAt: z.number(),
-  createdBy: z.string().min(1),
-})
-
-const activityUsageSchema = z.looseObject({
-  usageId: z.string().min(1),
-  activityId: z.string().optional(),
-  botId: z.string().min(1),
-  sessionId: z.string().optional(),
-  workerRunId: z.string().optional(),
-  turnId: z.string().optional(),
-  chainId: z.string().optional(),
-  roomId: z.string().optional(),
-  at: z.number(),
-  input: z.number().nonnegative(),
-  output: z.number().nonnegative(),
-  reasoning: z.number().nonnegative().optional(),
-  cacheRead: z.number().nonnegative(),
-  cacheWrite: z.number().nonnegative(),
-  toolCalls: z.number().int().nonnegative(),
-  costMicros: z.number().nonnegative().optional(),
-  currency: z.string().optional(),
-})
-
-const counterSchema = z.looseObject({
-  name: z.string().optional(),
-  value: z.number().int().nonnegative(),
-  updatedAt: z.number().optional(),
-})
-
 const groupChainBudgetsSchema = z.looseObject({
   maxTokens: z.number().nonnegative().optional(),
   maxToolCalls: z.number().int().nonnegative().optional(),
@@ -186,6 +69,7 @@ const groupRoomSettingsSchema = z.looseObject({
   chainBudgets: groupChainBudgetsSchema.optional(),
 })
 
+/** R5 room↔Agent Channel mapping plus room policy (room policy remains Bots-owned). */
 const groupRoomSchema = z.looseObject({
   roomId: z.string().min(1),
   name: z.string().min(1),
@@ -196,68 +80,6 @@ const groupRoomSchema = z.looseObject({
   createdAt: z.number(),
   updatedAt: z.number(),
   rev: z.number().int().nonnegative().optional(),
-})
-
-const groupMessageAuthorSchema = z.looseObject({
-  kind: z.enum(['owner', 'bot', 'system']),
-  id: z.string().min(1),
-  name: z.string().optional(),
-})
-
-const groupMessageDeliverySchema = z.looseObject({
-  botId: z.string().min(1),
-  messageId: z.string().optional(),
-})
-
-const groupMessageSchema = z.looseObject({
-  messageId: z.string().min(1),
-  roomId: z.string().min(1),
-  seq: z.number().int().nonnegative(),
-  senderId: z.string().optional(),
-  threadId: z.string().optional(),
-  author: groupMessageAuthorSchema.optional(),
-  text: z.string().refine(
-    value => Buffer.byteLength(value, 'utf8') <= 8192,
-    { message: 'message text must not exceed 8192 UTF-8 bytes' },
-  ).optional(),
-  mentions: z.array(z.string()).optional(),
-  followUps: z.enum(['steer', 'queue']).optional(),
-  effectiveFollowUps: z.enum(['steer', 'queue']).optional(),
-  replyTo: z.string().optional(),
-  requestId: z.string().optional(),
-  chainId: z.string().optional(),
-  depth: z.number().int().nonnegative().optional(),
-  ambiguousMentions: z.array(z.string()).optional(),
-  deliveredTo: z.array(groupMessageDeliverySchema).optional(),
-  createdAt: z.number(),
-})
-
-const groupRequestSchema = z.looseObject({
-  requestId: z.string().min(1),
-  roomId: z.string().min(1),
-  fromBotId: z.string().optional(),
-  toBotId: z.string().optional(),
-  kind: z.enum(['handoff', 'peer']),
-  state: z.enum(['sending', 'sent', 'failed', 'unknown', 'done']),
-  payload: z.string().max(8192).optional(),
-  depth: z.number().int().nonnegative().optional(),
-  chainId: z.string().optional(),
-  retries: z.number().int().nonnegative().optional(),
-  messageId: z.string().optional(),
-  lastError: z.string().max(512).optional(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-  rev: z.number().int().nonnegative().optional(),
-})
-
-const groupMatterLinkSchema = z.looseObject({
-  linkId: z.string().min(1),
-  roomId: z.string().min(1),
-  direction: z.enum(['out', 'in']).optional(),
-  matterChannelId: z.string().optional(),
-  matterMessageId: z.string().optional(),
-  roomMessageId: z.string().optional(),
-  createdAt: z.number(),
 })
 
 const botLaunchSchema = z.looseObject({
@@ -280,23 +102,22 @@ const botRecordSchema = z.looseObject({
   homeDir: z.string(),
   avatar: z.string().nullable().optional(),
   avatarColor: z.string().optional(),
-  agentPreset: z.string().min(1).default('matter'),
+  agentPreset: z.string().min(1).default('matter-bot'),
   launch: botLaunchSchema.optional(),
   permissionMode: z.string().optional(),
   homeSessionId: z.string().optional(),
+  /** Legacy pre-v2 Home session id (read-only; never receives deliveries). */
+  legacyHomeSessionId: z.string().optional(),
   homeSessionState: z.enum(['ready', 'pending', 'missing']).default('pending'),
   whoCanAsk: z.array(whoCanAskEntrySchema).default([]),
+  /** Promoted Matter member id for Bot↔Agent Channel participant binding. */
+  matterMemberId: z.string().optional(),
   sidebarOrder: z.number().int().optional(),
   paused: z.boolean().default(false),
   archivedAt: z.number().optional(),
   matters: z.looseObject({
     memberId: z.string().optional(),
     channelIds: z.array(z.string()).optional(),
-  }).optional(),
-  importedFrom: z.object({
-    kind: z.literal('orca'),
-    path: z.string(),
-    at: z.number(),
   }).optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -310,6 +131,7 @@ const botRecordSchema = z.looseObject({
 export const dshBotsDomain = defineDomain({
   name: BOTS_STORAGE_DOMAIN,
   version: BOTS_STORAGE_VERSION,
+  compatibleVersions: BOTS_COMPATIBLE_STORAGE_VERSIONS,
   layout: 'per-record',
   global: { schema: dshBotsGlobalSchema, initial: DSH_BOTS_GLOBAL_INITIAL },
   tables: {
@@ -324,40 +146,22 @@ export const dshBotsDomain = defineDomain({
       requestId: z.string().optional(),
       rev: z.number().int().nonnegative().optional(),
     }),
-    counters: domainTable<string, z.infer<typeof counterSchema>>(counterSchema),
-    activity_sidecar: domainTable<string, z.infer<typeof activitySidecarSchema>>(activitySidecarSchema),
-    activity_events: domainTable<string, z.infer<typeof activityEventSchema>>(activityEventSchema),
-    activity_links: domainTable<string, z.infer<typeof activityLinkSchema>>(activityLinkSchema),
-    activity_usage: domainTable<string, z.infer<typeof activityUsageSchema>>(activityUsageSchema),
     mail_outbox: looseTable({
       outboxId: z.string().min(1),
       botId: z.string().min(1),
-      activityId: z.string().optional(),
+      issueId: z.string().optional(),
+      workerRunId: z.string().optional(),
+      channelId: z.string().optional(),
+      /** `group-mention` is a legacy read-only kind; new rows use the current kinds. */
       kind: z.enum(['wake', 'question-answered', 'matter-event', 'worker-settled', 'group-mention', 'human-directive']).optional(),
       idempotencyKey: z.string().optional(),
       digestItem: z.looseObject({
-        activityId: z.string().optional(),
         displayId: z.string().optional(),
         kind: z.string(),
         fact: z.string().max(4096),
         requiredAction: z.string().max(4096),
         idempotencyKey: z.string(),
         completedSteps: z.array(z.string().max(1024)).optional(),
-        groupContext: z.looseObject({
-          roomId: z.string().min(1),
-          messageId: z.string().optional(),
-          seq: z.number().int().nonnegative().optional(),
-          threadId: z.string().optional(),
-          author: z.string().optional(),
-          mention: z.string().optional(),
-          excerpt: z.string().optional(),
-          excerptBeforeChars: z.number().int().nonnegative().optional(),
-          excerptAfterChars: z.number().int().nonnegative().optional(),
-          chainId: z.string().optional(),
-          depth: z.number().int().nonnegative().optional(),
-          followUps: z.enum(['steer', 'queue']).optional(),
-          replyTo: z.string().optional(),
-        }).optional(),
       }).optional(),
       followUps: z.enum(['steer', 'queue']).optional(),
       sourceEventId: z.string().optional(),
@@ -381,10 +185,12 @@ export const dshBotsDomain = defineDomain({
       outboxId: z.string().optional(),
       updatedAt: z.number(),
     }),
+    /** Worker dispatch queue/lease/retry/budget (§2.2); `issueId` is the ISS join key. */
     scheduler_jobs: looseTable({
       jobId: z.string().min(1),
       kind: z.string().min(1),
       botId: z.string().optional(),
+      issueId: z.string().optional(),
       activityId: z.string().optional(),
       workerRunId: z.string().optional(),
       idempotencyKey: z.string().optional(),
@@ -404,26 +210,43 @@ export const dshBotsDomain = defineDomain({
       updatedAt: z.number(),
     }),
     worker_runs: looseTable({
-      workerRunId: z.string(),
-      activityId: z.string(),
-      botId: z.string(),
+      workerRunId: z.string().min(1),
+      /** Matter issue this run executes; the ISS join key (v3 replaced the retired Activity id). */
+      issueId: z.string().optional(),
+      botId: z.string().min(1),
+      hostId: z.string().optional(),
       adapter: z.enum(['dsh-session', 'opencode2', 'claude-acp', 'codex-acp', 'orca-orcad', 'matter-channel']),
+      /** §2.2 status; derived from the host-only `dsh-bots-worker` session projection. */
       status: z.enum(['queued', 'starting', 'running', 'waiting', 'succeeded', 'failed', 'canceled', 'dead']).optional(),
       state: z.enum(['queued', 'starting', 'running', 'waiting', 'succeeded', 'failed', 'canceled', 'dead']).optional(),
+      sessionId: z.string().optional(),
+      worktree: z.string().optional(),
+      worktreeAdapter: z.enum(['dsh-worktrees', 'worktree-adapter']).optional(),
+      worktreeId: z.string().optional(),
+      prUrl: z.string().optional(),
       attempt: z.number().int().nonnegative(),
+      maxAttempts: z.number().int().positive().optional(),
+      startedAt: z.number().optional(),
+      finishedAt: z.number().optional(),
+      summary: z.string().optional(),
+      error: z.looseObject({
+        code: z.string(),
+        message: z.string(),
+        retryable: z.boolean(),
+      }).optional(),
+      rev: z.number().int().nonnegative().optional(),
       createdAt: z.number(),
       updatedAt: z.number(),
     }),
+    /** R5 mapping + policy only; messages, requests, approvals and usage live in Matter Agent Channel. */
     group_rooms: domainTable<string, z.infer<typeof groupRoomSchema>>(groupRoomSchema),
-    group_messages: domainTable<string, z.infer<typeof groupMessageSchema>>(groupMessageSchema),
-    group_requests: domainTable<string, z.infer<typeof groupRequestSchema>>(groupRequestSchema),
-    group_matter_links: domainTable<string, z.infer<typeof groupMatterLinkSchema>>(groupMatterLinkSchema),
+    /** R5 rules/associations: task and history live in `ctx.schedule`; `scheduleId` is a reference. */
     automations: looseTable({
       automationId: z.string(),
       botId: z.string().optional(),
+      issueId: z.string().optional(),
+      channelId: z.string().optional(),
       name: z.string().optional(),
-      title: z.string().optional(),
-      prompt: z.string().optional(),
       enabled: z.boolean(),
       trigger: z.looseObject({
         kind: z.enum(['schedule', 'webhook']),
@@ -432,10 +255,7 @@ export const dshBotsDomain = defineDomain({
       }).optional(),
       scheduleId: z.string().optional(),
       targetSessionId: z.string().optional(),
-      activityId: z.string().optional(),
       webhookSubscriptionId: z.string().optional(),
-      webhookSecretHash: z.string().optional(),
-      recentRuns: z.array(z.unknown()).optional(),
       rev: z.number().int().nonnegative().optional(),
       createdAt: z.number(),
       updatedAt: z.number(),
@@ -445,16 +265,19 @@ export const dshBotsDomain = defineDomain({
       kind: z.string(),
       state: z.enum(['pending', 'confirmed', 'stale', 'failed']),
       attempts: z.number().int().nonnegative(),
-      activityId: z.string().optional(),
+      /** Matter issue the intent targets; the only task join key in v3. */
       issueId: z.string().optional(),
       requestId: z.string().optional(),
+      /** Stable projection source id (`{sessionId}:{seq}:{index}` or `{workerRunId}:{terminalSeq}`). */
+      sourceId: z.string().optional(),
       baseRev: z.number().int().nonnegative().optional(),
-      askEventId: z.string().optional(),
       commentId: z.string().optional(),
       payloadSummary: z.string().optional(),
       resultSummary: z.string().optional(),
       errorCode: z.string().optional(),
       errorSummary: z.string().optional(),
+      /** Epoch ms before which a retryable intent is not re-attempted. */
+      nextAttemptAt: z.number().optional(),
       createdAt: z.number(),
       updatedAt: z.number(),
     }),
@@ -466,14 +289,26 @@ export const dshBotsDomain = defineDomain({
       fingerprint: z.string().optional(),
       result: z.unknown().optional(),
     }),
-    worktrees: looseTable({
-      worktreeId: z.string(),
-      repoId: z.string(),
-      path: z.string(),
-      state: z.enum(['active', 'removed']).optional(),
+    bot_links: looseTable({
+      linkId: z.string().min(1),
+      botId: z.string().min(1),
+      issueId: z.string().optional(),
+      workerRunId: z.string().optional(),
+      sessionId: z.string().optional(),
+      channelId: z.string().optional(),
+      roomId: z.string().optional(),
+      kind: z.string().min(1),
+      value: z.string().min(1),
       createdAt: z.number(),
-      updatedAt: z.number(),
     }),
+    event_cursors: domainTable<string, { readonly cursorKey: string; readonly cursor: number; readonly updatedAt: number }>(
+      z.looseObject({
+        cursorKey: z.string().min(1),
+        cursor: z.number().int().nonnegative(),
+        updatedAt: z.number(),
+      }),
+    ),
+    /** Unused L3 reservation (§2.1 #20); kept declared, no v1 reader or writer. */
     bot_shares: looseTable({
       shareId: z.string(),
       botId: z.string(),

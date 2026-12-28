@@ -5,7 +5,7 @@ import {
   filterBots, formatRelativeTime, safeCssColor, truncateText, visibleWorkers,
 } from '../src/client/model.ts'
 import { en, zh, createTranslator } from '../src/client/locales.ts'
-import type { ActivityBoardDto, ActivitySummaryDto, BotSummaryDto, BotsSnapshotDto, WorkerRunDto } from '../src/shared/remote-types.ts'
+import type { BotSummaryDto, BotsSnapshotDto, WorkerRunDto } from '../src/shared/remote-types.ts'
 
 const t = createTranslator(zh)
 const ten = createTranslator(en)
@@ -66,22 +66,8 @@ function bot(id: string, patch: Partial<BotSummaryDto> = {}): BotSummaryDto {
   return { id, name: id.toUpperCase(), ...patch }
 }
 
-function run(id: string, botId: string, activityId: string, patch: Partial<WorkerRunDto> = {}): WorkerRunDto {
-  return { workerRunId: id, activityId, botId, adapter: 'dsh-session', status: 'succeeded', attempt: 1, ...patch }
-}
-
-function activity(id: string, patch: Partial<ActivitySummaryDto> = {}): ActivitySummaryDto {
-  return {
-    activityId: id, displayId: '#1', botId: 'b1', title: `Title ${id}`, status: 'in_progress',
-    blocker: null, execution: null, rev: 1, updatedAt: 0, ...patch,
-  }
-}
-
-function board(activities: ActivitySummaryDto[]): ActivityBoardDto {
-  return {
-    revision: 1, generatedAt: 0, total: activities.length,
-    columns: [{ key: 'in_progress', status: 'in_progress', activities }],
-  }
+function run(id: string, botId: string, issueId: string, patch: Partial<WorkerRunDto> = {}): WorkerRunDto {
+  return { workerRunId: id, issueId, botId, adapter: 'dsh-session', status: 'succeeded', attempt: 1, ...patch }
 }
 
 test('bot row/chat timestamps prefer the last message time and fall back to last active time', () => {
@@ -92,45 +78,39 @@ test('bot row/chat timestamps prefer the last message time and fall back to last
   assert.equal(botRowTime(bot('a')), undefined)
 })
 
-test('worker rows join activity titles, sort newest first, and degrade to summaries/ids', () => {
+test('worker rows sort newest first and degrade to summaries or worker ids', () => {
   const bots = [bot('b1'), bot('b2')]
   const runs: WorkerRunDto[] = [
-    run('w1', 'b1', 'a1', { startedAt: 1_000, status: 'running' }),
-    run('w2', 'b1', 'a2', { startedAt: 2_000, finishedAt: 5_000, summary: 'fallback summary' }),
-    run('w3', 'b1', 'a3', { startedAt: 3_000 }),
-    run('w4', 'b1', 'a4', { startedAt: 4_000 }),
-    run('w5', 'b2', 'a5', { startedAt: 1_500 }),
-    run('w9', 'ghost', 'a1', { startedAt: 9_000 }),
+    run('w1', 'b1', 'ISS-1', { startedAt: 1_000, status: 'running' }),
+    run('w2', 'b1', 'ISS-2', { startedAt: 2_000, finishedAt: 5_000, summary: 'fallback summary' }),
+    run('w3', 'b1', 'ISS-3', { startedAt: 3_000 }),
+    run('w4', 'b1', 'ISS-4', { startedAt: 4_000 }),
+    run('w5', 'b2', 'ISS-5', { startedAt: 1_500 }),
+    run('w9', 'ghost', 'ISS-1', { startedAt: 9_000 }),
   ]
-  const grouped = buildWorkersByBot(bots, runs, [
-    activity('a1', { title: 'Matter 工单「开始…」', displayId: 'ISS-1' }),
-    activity('a3', { title: '第三个' }),
-    activity('a4', { title: '第四个' }),
-    activity('a5', { title: '无活动标题' }),
-  ])
+  const grouped = buildWorkersByBot(bots, runs)
   assert.deepEqual(grouped.get('ghost'), undefined)
-  assert.deepEqual(grouped.get('b2')?.map(row => [row.workerRunId, row.displayId]), [['w5', '#1']])
+  assert.deepEqual(grouped.get('b2')?.map(row => [row.workerRunId, row.issueId]), [['w5', 'ISS-5']])
   const b1 = grouped.get('b1') ?? []
   assert.deepEqual(b1.map(row => row.workerRunId), ['w2', 'w4', 'w3', 'w1'])
   assert.equal(b1[0]?.title, 'fallback summary')
   assert.equal(b1[0]?.timeAt, 5_000)
   assert.deepEqual(b1[1], {
-    workerRunId: 'w4', activityId: 'a4', displayId: '#1', title: '第四个', status: 'succeeded', adapter: 'dsh-session',
+    workerRunId: 'w4', issueId: 'ISS-4', title: 'ISS-4', status: 'succeeded', adapter: 'dsh-session',
     timeAt: 4_000,
   })
-  assert.equal(b1[2]?.title, '第三个')
-  assert.equal(b1[3]?.title, 'Matter 工单「开始…」')
-  assert.equal(b1[3]?.displayId, 'ISS-1')
-  // Unknown activity uses the run's activityId, not a fabricated title.
-  const a = run('w6', 'b1', 'missing-activity', { summary: undefined, startedAt: 10 })
-  const degraded = buildWorkersByBot([bot('b1')], [a], [])
-  assert.equal(degraded.get('b1')?.[0]?.title, 'missing-activity')
-  assert.equal(degraded.get('b1')?.[0]?.displayId, undefined)
+  assert.equal(b1[2]?.title, 'ISS-3')
+  assert.equal(b1[3]?.title, 'ISS-1')
+  // Unknown issue uses the run's issueId, not a fabricated title.
+  const a = run('w6', 'b1', 'missing-issue', { summary: undefined, startedAt: 10 })
+  const degraded = buildWorkersByBot([bot('b1')], [a])
+  assert.equal(degraded.get('b1')?.[0]?.title, 'missing-issue')
+  assert.equal(degraded.get('b1')?.[0]?.issueId, 'missing-issue')
 })
 
 test('visibleWorkers caps the default list at three and reports the hidden remainder', () => {
   const rows = [1, 2, 3, 4, 5].map(n => ({
-    workerRunId: `w${n}`, activityId: `a${n}`, title: `t${n}`, status: 'succeeded' as const, adapter: 'dsh-session' as const,
+    workerRunId: `w${n}`, issueId: `ISS-${n}`, title: `t${n}`, status: 'succeeded' as const, adapter: 'dsh-session' as const,
   }))
   assert.deepEqual(visibleWorkers(rows.slice(0, 2), false), { visible: rows.slice(0, 2), hiddenCount: 0 })
   const capped = visibleWorkers(rows, false)
@@ -148,8 +128,7 @@ test('buildBotsView and filterBots match names, previews, and worker titles with
   const snapshot: BotsSnapshotDto = { revision: 3, generatedAt: 1, bots }
   const view = buildBotsView(
     snapshot,
-    board([activity('a1', { title: 'Matter 工单「开始做」', botId: 'b2' })]),
-    [run('w1', 'b2', 'a1', { startedAt: 100 })],
+    [run('w1', 'b2', 'ISS-7', { startedAt: 100, summary: 'Matter 工单「开始做」' })],
   )
   assert.equal(view.bots.length, 2)
   assert.equal(view.workersByBot.get('b2')?.[0]?.title, 'Matter 工单「开始做」')
@@ -160,7 +139,7 @@ test('buildBotsView and filterBots match names, previews, and worker titles with
   assert.deepEqual(filterBots(view, 'ALPHA').map(b => b.id), ['b2'])
   assert.deepEqual(filterBots(view, '工单').map(b => b.id), ['b2'])
   assert.deepEqual(filterBots(view, 'nothing-matches'), [])
-  const noSnapshot = buildBotsView(undefined, undefined, undefined)
+  const noSnapshot = buildBotsView(undefined, undefined)
   assert.deepEqual(noSnapshot.bots, [])
   assert.equal(noSnapshot.workersByBot.size, 0)
 })

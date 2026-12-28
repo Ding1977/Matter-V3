@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": 1798451150669,
+  "mode": "dry-run",
+  "sourceDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-186-mig-4krivk1l/dsh_bots",
+  "targetDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-186-mig-4krivk1l/dsh_bots",
+  "domain": "dsh_bots",
+  "sourceVersion": 1,
+  "targetVersion": 2,
+  "tableCounts": {
+    "bots": 1,
+    "bot_events": 1,
+    "counters": 1,
+    "activity_sidecar": 0,
+    "activity_events": 0,
+    "activity_links": 0,
+    "activity_usage": 0,
+    "mail_outbox": 0,
+    "delivery_slots": 0,
+    "scheduler_jobs": 0,
+    "worker_runs": 0,
+    "group_rooms": 0,
+    "group_messages": 1,
+    "group_requests": 1,
+    "group_matter_links": 1,
+    "automations": 1,
+    "matter_intents": 0,
+    "idempotency_keys": 0,
+    "worktrees": 1,
+    "bot_shares": 0
+  },
+  "parseErrors": [],
+  "bots": [
+    {
+      "id": "bot_1",
+      "name": "Planner",
+      "folder": "planner",
+      "oldAgentPreset": "matter",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "legacy-home-1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "archived": false,
+      "matterMemberId": "USR-9",
+      "needsNewHome": true
+    }
+  ],
+  "legacyHomeSessions": [
+    {
+      "botId": "bot_1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "reason": "preset-locked-read-only"
+    }
+  ],
+  "unconsumed": {
+    "mail_outbox": [],
+    "scheduler_jobs": [],
+    "matter_intents": [],
+    "note": "frozen export only; never replayed or imported"
+  },
+  "bindings": {
+    "botLinks": 0,
+    "groupRoomsWithChannel": 0,
+    "groupRoomsWithoutChannel": [],
+    "automations": 1,
+    "automationTriggers": {
+      "webhook": 1
+    }
+  },
+  "oldWebhookSubscriptions": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "webhookSubscriptionId": "SUB-1"
+    }
+  ],
+  "oldWebhookUrls": [
+    "/api/dsh-bots/automations/events"
+  ],
+  "oldScheduleTargets": [],
+  "worktrees": [
+    {
+      "worktreeId": "wt_1",
+      "repoId": "repo",
+      "path": "/tmp/wt",
+      "state": "active"
+    }
+  ],
+  "createHomeSessions": false,
+  "backups": null,
+  "oldWebhookSubscriptionIds": [
+    "SUB-1"
+  ],
+  "frozenExports": [
+    "activity-export.jsonl",
+    "groups-export.jsonl",
+    "automations-export.jsonl",
+    "outbox-export.jsonl",
+    "worktrees-export.json",
+    "migration-report.json"
+  ]
+}

@@ -1,0 +1,228 @@
+{
+ "mode": "rc1",
+ "tag": "probe-queue",
+ "locale": "zh-CN",
+ "theme": "light",
+ "root": "/private/tmp/mailux-probeq",
+ "startedAt": "2026-12-27T21:34:33.704Z",
+ "steps": [
+  {
+   "step": "mock",
+   "detail": {
+    "imapPort": 60720,
+    "smtpPort": 60721,
+    "uidValidity": "42"
+   }
+  },
+  {
+   "step": "dsh-version",
+   "detail": {
+    "bin": "/tmp/dsh-bots-rc1-cli/node_modules/.bin/dsh",
+    "version": "0.4.0-rc.1",
+    "mode": "rc1"
+   }
+  },
+  {
+   "step": "web-started",
+   "detail": {
+    "base": "http://127.0.0.1:60722",
+    "pid": 76208
+   }
+  },
+  {
+   "step": "account",
+   "detail": {
+    "accountId": "1bf89c43e6fef4219f464a787aebbf35",
+    "status": 200
+   }
+  },
+  {
+   "step": "partial-setup",
+   "detail": {
+    "request": 200,
+    "confirm": 200,
+    "jobStatus": "confirmed",
+    "jobId": "4d1d4188b0bea02e41484a6efdbdc969"
+   }
+  },
+  {
+   "step": "partial-ui",
+   "detail": {
+    "snippet": [
+     "本次投递尝试已结束。请逐封核对下面的投递证据；「结果不明」需由你人工确认，界面不会自动重试。",
+     "审核只针对宿主返回的冻结快照。确认不等于发送；真实投递必须由你另行启动。",
+     "排队投递",
+     "真实网络 · 可能连接真实 SMTP 服务器",
+     "立即投递排队邮件",
+     "本次返回的投递任务",
+     "部分已记录",
+     "部分已记录",
+     "部分已记录",
+     "投递证据",
+     "部分已记录",
+     "失败原因 (partial_delivery)：The mail server refused some recipients.",
+     "SMTP 已接收（DATA 2xx）",
+     "SMTP 已拒绝"
+    ]
+   }
+  },
+  {
+   "step": "partial-account-removal",
+   "detail": {
+    "partialJobs": [
+     {
+      "id": "d6732e19be1e4734b5d735e34227be52",
+      "status": "partial"
+     }
+    ],
+    "removeStatus": 200,
+    "ok": true
+   }
+  },
+  {
+   "step": "unknown-setup",
+   "detail": {
+    "confirm": 200,
+    "jobStatus": "confirmed",
+    "jobId": "96f6c018857489e70dff2e272e67c51a"
+   }
+  },
+  {
+   "step": "queue-run-unknown",
+   "detail": {
+    "status": 200,
+    "jobs": [
+     {
+      "id": "96f6c018857489e70dff2e272e67c51a",
+      "status": "unknown",
+      "attempts": 1,
+      "errorCode": "smtp_uncertain",
+      "recipientResults": 0
+     }
+    ]
+   }
+  },
+  {
+   "step": "pick-unknown",
+   "detail": {
+    "count": 1
+   }
+  },
+  {
+   "step": "unknown-dialog-count",
+   "detail": {
+    "n": 1,
+    "len": 1128
+   }
+  },
+  {
+   "step": "unknown-ui",
+   "detail": {
+    "snippet": [
+     "结果不明，需核对",
+     "结果不明，需核对",
+     "结果不明，需核对",
+     "需要人工核对：服务器可能已接收，也可能没有送出",
+     "先到真实邮箱的发件箱、已发送或服务商后台查证。界面不会自动重发，也不会替你猜测。只在核对后记录实际结果。"
+    ]
+   }
+  },
+  {
+   "step": "remove-while-unknown",
+   "detail": {
+    "status": 428,
+    "ok": false,
+    "code": "needs_user_confirmation",
+    "message": "A delivery is queued, still in progress, or its result is uncertain. Check Sent before removing this account."
+   }
+  },
+  {
+   "step": "mark-sent-count",
+   "detail": {
+    "n": 1
+   }
+  },
+  {
+   "step": "reconcile-dialog",
+   "detail": {
+    "text": "记录人工核对\n\n仅记录人工核对的结果，不会发送或重发邮件。\n\n已在邮箱发件箱或服务商核对，确认这封邮件实际已送达（或已被服务端接收）。\n\n此结果来自你的确认，不是服务器回执。继续记录吗？\n\n取消\n记录人工核对"
+   }
+  },
+  {
+   "step": "remove-with-jobs",
+   "detail": {
+    "snippet": [
+     "账户已移除。"
+    ]
+   }
+  }
+ ],
+ "checks": {
+  "partial.uiShowsPerRecipientEvidence": {
+   "ok": true,
+   "detail": {
+    "perRecipient": true
+   }
+  },
+  "account.partialTerminalAllowsRemoval": {
+   "ok": true,
+   "detail": {
+    "partialJobs": [
+     {
+      "id": "d6732e19be1e4734b5d735e34227be52",
+      "status": "partial"
+     }
+    ],
+    "remove": "removed"
+   }
+  },
+  "unknown.uiShowsManualReconcile": {
+   "ok": true,
+   "detail": {
+    "hasPanel": true
+   }
+  },
+  "account.unknownBlocksRemoval": {
+   "ok": true,
+   "detail": {
+    "code": "needs_user_confirmation",
+    "message": "A delivery is queued, still in progress, or its result is uncertain. Check Sent before removing this account."
+   }
+  },
+  "unknown.manualRecordApplied": {
+   "ok": true,
+   "detail": {
+    "snippet": [
+     "已由你人工记录为送达；这不是服务器验证的送达回执。",
+     "已记录送达",
+     "部分已记录",
+     "已记录送达"
+    ]
+   }
+  },
+  "account.removeBlockedByPendingOrUnknown": {
+   "ok": true,
+   "detail": {
+    "blocked": false
+   }
+  }
+ },
+ "screenshots": [
+  "probe-q1-partial-confirm-dialog.png",
+  "probe-q2-partial-result.png",
+  "probe-q3-unknown-result.png",
+  "probe-q3b-review-unknown.png",
+  "probe-q4-reconcile-confirm-dialog.png",
+  "probe-q5-reconcile-recorded.png",
+  "probe-q6-remove-account-confirm.png",
+  "probe-q7-remove-account-after-jobs.png"
+ ],
+ "dshVersion": "0.4.0-rc.1",
+ "console": [
+  "error: Failed to load resource: the server responded with a status of 428 (Precondition Required)"
+ ],
+ "netFailures": [
+  "http 428 /api/mail/accounts/remove"
+ ],
+ "finishedAt": "2026-12-27T21:35:20.783Z"
+}

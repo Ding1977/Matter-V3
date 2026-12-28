@@ -221,6 +221,31 @@ describe("activity timeline projection", () => {
     db.close()
   })
 
+  it("keeps bot step and report activity rows with their payload across a rebuild", () => {
+    const db = host()
+    const stepPayload = {
+      sourceKind: "dsh-todo", sourceId: "sess-1:1:0", content: "读代码", status: "active",
+      sessionId: "sess-1", seq: 9, index: 0, at: 1_000, progress: { done: 0, total: 2 },
+    }
+    const reportPayload = {
+      sourceKind: "dsh-report", sourceId: "wr_1:3", summary: "done", status: "succeeded",
+      workerRunId: "wr_1", sessionId: "sess-1", at: 1_100, evidence: [{ kind: "file", ref: "a.ts" }],
+    }
+    db.transaction((tx) => {
+      tx.activity.append({ entityKind: "issue", entityId: "ISS-1", event: "bots/step", actorId: "dsh:sess-1", at: 1_000, uid: "bots:step:sess-1:1:0", payload: stepPayload })
+      tx.activity.append({ entityKind: "issue", entityId: "ISS-1", event: "bots/report", actorId: "dsh:sess-1", at: 1_100, uid: "bots:report:wr_1:3", payload: reportPayload })
+    })
+    rebuildTimeline(db, "default")
+    // A second rebuild replays over the same rows and must not lose or duplicate them.
+    rebuildTimeline(db, "default")
+    const entries = listTimeline(db, { subjectKind: "issue", subjectId: "ISS-1" })
+    expect(entries.map((entry) => entry.kind)).toEqual(["bots/step", "bots/report"])
+    expect(entries[0]?.payload).toEqual(stepPayload)
+    expect(entries[1]?.payload).toEqual(reportPayload)
+    expect(entries.every((entry) => entry.sourceKind === "activity")).toBe(true)
+    db.close()
+  })
+
   it("pages through more activity than one batch", () => {
     const db = host()
     db.transaction((tx) => {

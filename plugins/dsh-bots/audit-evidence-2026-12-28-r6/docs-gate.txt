@@ -1,0 +1,22 @@
+# R6 gate outputs (baseline comparison)
+## check:docs (verify-doc-refs baseline diff)
+baseline doc-refs violations: 35 lines / 34 violations (all .agents/specs/2026-12-26-matter-bots-native-redesign.md)
+after doc-refs violations: 35 lines / 34 violations (same file; no new)
+run-gates: ✓ doc-budgets (221ms)
+run-gates: ✓ subsystem-pages (334ms)
+run-gates: ✗ doc-refs (394ms)
+run-gates: ✓ concrete-terms (397ms)
+run-gates: ✓ agent-note-format (276ms)
+run-gates: ✓ agent-note-classification (236ms)
+run-gates: ✓ skill-invocation-metadata (275ms)
+run-gates: ✓ doc-reachability (883ms)
+run-gates: ✓ markdown-wrap (955ms)
+run-gates: ✓ markdown-links (1257ms)
+
+## UI gates (PACKAGES_ROOT=plugins)
+verify-client-ui-i18n: verify-client-ui-i18n: 26 violation(s) ; dsh-bots hits: 0 (baseline: 26 total, dsh-bots 0)
+verify-css-selectors: verify-css-selectors: 4 violation(s) ; dsh-bots hits: 0 (baseline: 4 total, dsh-bots 0)
+verify-css-selectors direct (fork SidebarRoot.module.css / HeaderLeadingControls.module.css / BotsWorkspace.module.css): [] / [] / []
+verify-theme-attributes: verify-theme-attributes: ok ; dsh-bots hits: 0
+
+## git diff --check: no output (clean)

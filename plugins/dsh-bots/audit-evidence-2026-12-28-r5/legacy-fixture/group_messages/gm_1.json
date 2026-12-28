@@ -1,0 +1,1 @@
+{"version": 1, "record": {"messageId": "gm_1", "roomId": "room_1", "seq": 1, "author": {"kind": "owner", "id": "owner"}, "text": "legacy group message", "mentions": [], "followUps": "queue", "deliveredTo": [], "createdAt": 1}}

@@ -1,0 +1,156 @@
+{
+ "mode": "rc1",
+ "tag": "probe-ai",
+ "locale": "zh-CN",
+ "theme": "light",
+ "root": "/private/tmp/mailux-aip",
+ "startedAt": "2026-12-27T22:14:19.166Z",
+ "steps": [
+  {
+   "step": "mock",
+   "detail": {
+    "imapPort": 64640,
+    "smtpPort": 64641,
+    "uidValidity": "42"
+   }
+  },
+  {
+   "step": "dsh-version",
+   "detail": {
+    "bin": "/tmp/dsh-bots-rc1-cli/node_modules/.bin/dsh",
+    "version": "0.4.0-rc.1",
+    "mode": "rc1"
+   }
+  },
+  {
+   "step": "web-started",
+   "detail": {
+    "base": "http://127.0.0.1:64642",
+    "pid": 98172
+   }
+  },
+  {
+   "step": "compose-before-ai",
+   "detail": {
+    "status": [
+     "已保存草稿"
+    ]
+   }
+  },
+  {
+   "step": "ai-status",
+   "detail": {
+    "status": 200,
+    "body": "{\"ok\":true,\"data\":{\"enabled\":true,\"available\":true,\"provider\":\"deepseek-official\",\"model\":\"deepseek-flash\"}}"
+   }
+  },
+  {
+   "step": "ai-check-after",
+   "detail": {
+    "tail": "新邮件\n收件人\n抄送/密送\n主题\n\n行内格式：**粗体**、*斜体*、__下划线__、~~删除线~~、`代码`、[文字](https://链接)。换行会保留。\n\n段落\n标题\n无序列表\n有序列表\n待办\n引用\n代码块\n图片\n分隔线\nH1\nH2\nH3\nH4\nH5\nH6\n加段落\n加标题\n加列表\n加引用\n加代码\n加图片\nAI 检查\n清除\n\n当前环境不支持此能力。\n\n提交审核\nAI 检查\n已保存草稿",
+    "aiResponses": [
+     {
+      "status": 200,
+      "url": "/api/mail/ai/status",
+      "body": "{\"ok\":true,\"data\":{\"enabled\":true,\"available\":true,\"provider\":\"deepseek-official\",\"model\":\"deepseek-flash\"}}"
+     },
+     {
+      "status": 501,
+      "url": "/api/mail/ai/action",
+      "body": "{\"ok\":false,\"error\":{\"code\":\"capability_unavailable\",\"message\":\"The AI provider is not configured. Check DSH model settings.\"}}"
+     },
+     {
+      "status": 200,
+      "url": "/api/mail/ai/status",
+      "body": "{\"ok\":true,\"data\":{\"enabled\":false,\"available\":false,\"reason\":\"disabled\"}}"
+     },
+     {
+      "status": 200,
+      "url": "/api/mail/ai/status",
+      "body": "{\"ok\":true,\"data\":{\"enabled\":false,\"available\":false,\"reason\":\"disabled\"}}"
+     }
+    ]
+   }
+  },
+  {
+   "step": "ai-check-error-lines",
+   "detail": {
+    "errLines": [
+     "当前环境不支持此能力。"
+    ]
+   }
+  },
+  {
+   "step": "settings-ai-disabled",
+   "detail": {
+    "status": 200,
+    "data": {
+     "aiEnabled": false
+    }
+   }
+  },
+  {
+   "step": "ai-status-disabled",
+   "detail": {
+    "status": 200,
+    "body": "{\"ok\":true,\"data\":{\"enabled\":false,\"available\":false,\"reason\":\"disabled\"}}"
+   }
+  },
+  {
+   "step": "ai-panel-disabled",
+   "detail": {
+    "text": "AI 助手\nAI 辅助已在邮件插件设置中关闭。打开设置\n摘要\n中文\nEnglish\n翻译\n简洁\n正式\n友好\n婉拒\n追问细节\n起草回复\n针对这封邮件提问\n提问\n仅在你点击时调用当前 DSH 模型；不会自动发送或修改邮件。\n设置"
+   }
+  }
+ ],
+ "checks": {
+  "aiCheck.showsUnderstoodError": {
+   "ok": true,
+   "detail": {
+    "ai": [
+     {
+      "status": 200,
+      "url": "/api/mail/ai/status",
+      "body": "{\"ok\":true,\"data\":{\"enabled\":true,\"available\":true,\"provider\":\"deepseek-official\",\"model\":\"deepseek-flash\"}}"
+     },
+     {
+      "status": 501,
+      "url": "/api/mail/ai/action",
+      "body": "{\"ok\":false,\"error\":{\"code\":\"capability_unavailable\",\"message\":\"The AI provider is not configured. Check DSH model settings.\"}}"
+     },
+     {
+      "status": 200,
+      "url": "/api/mail/ai/status",
+      "body": "{\"ok\":true,\"data\":{\"enabled\":false,\"available\":false,\"reason\":\"disabled\"}}"
+     },
+     {
+      "status": 200,
+      "url": "/api/mail/ai/status",
+      "body": "{\"ok\":true,\"data\":{\"enabled\":false,\"available\":false,\"reason\":\"disabled\"}}"
+     }
+    ],
+    "errLines": [
+     "当前环境不支持此能力。"
+    ]
+   }
+  },
+  "aiPanel.disabledStateShown": {
+   "ok": true,
+   "detail": {
+    "text": "AI 助手\nAI 辅助已在邮件插件设置中关闭。打开设置\n摘要\n中文\nEnglish\n翻译\n简洁\n正式\n友好\n婉拒\n追问细节\n起草回复\n针对这封邮件提问\n提问\n仅在你点击时调用当前 DSH 模型；不会自动发送或修改邮件。\n设置"
+   }
+  }
+ },
+ "screenshots": [
+  "probe-ai1-compose-check-result.png",
+  "probe-ai2-panel-disabled.png"
+ ],
+ "dshVersion": "0.4.0-rc.1",
+ "console": [
+  "error: Failed to load resource: the server responded with a status of 501 (Not Implemented)"
+ ],
+ "netFailures": [
+  "http 501 /api/mail/ai/action"
+ ],
+ "finishedAt": "2026-12-27T22:14:37.942Z"
+}

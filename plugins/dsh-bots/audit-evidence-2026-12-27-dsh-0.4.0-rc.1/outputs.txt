@@ -1,0 +1,58 @@
+Matter Bots — DSH 0.4.0-rc.1 隔离升级与验收记录（2026-12-27）
+
+环境与隔离
+- rc.1 runtime：npm 官方 registry 安装 `@deepseek-ai/dsh@0.4.0-rc.1` 到临时目录 `/tmp/dsh-rc1-upgrade-7609cf74/runtime`（`dsh --version` = `0.4.0-rc.1`）。
+- 隔离 HOME/DSH_HOME：`/tmp/dsh-rc1-upgrade-7609cf74/{home,dsh-home}`（DSH_HOME=.../dsh-home，HOME=.../home）；未改用户 `~/.dsh`，未启动/替换 `DeepSeek Harness.app`（仍 0.4.0-alpha.1），未改真实 profile。
+- 临时 profile：rc1（base/web-app/timeline/dsh-bots）、rc1-full（+dsh-calendar/dsh-mail/ui-workspace-hub）、rc1-llm（+llm-pi-ai 指向本机 fake OpenAI 端点 127.0.0.1:4520）、rc1-mgwcheck（用户 profile 的 matter-gateway llm-pi-ai 配置块只读复制校验）。所有 `@matter/*`/`@local/*` link 本升级 worktree 构建产物。
+- 临时凭据：`/tmp/dsh-rc1-upgrade-7609cf74/dsh-home/.credentials.yaml`（0600，仅 fake 值 FAKE_GATEWAY_KEY / DSH_BOTS_WEBHOOK_TOKEN）。
+- Chrome：本机 `/Applications/Google Chrome.app` headless + playwright-core（全局安装），独立 context；未用用户 Chrome profile。
+- 结束时已 kill 所有临时 dsh web/fake OpenAI 进程并删除临时目录（证据副本保留在本目录）。
+
+1) S0 基线与隔离准备（00-s0-baseline.txt）
+- 升级前：branch Ding1977/dsh-0-4-0，HEAD d99b2a3b（origin/main），工作树干净；用户 ~/.dsh/profiles/{desktop,web,staging} 的 package.json 与 cordis.patch.yml 只读拷贝到临时 backup 目录并记录 sha256。
+- 用户 App 版本 0.4.0-alpha.1（只读）；运行中进程含 alpha.1 App 与 dsh-src Harness Dev.app；均未触碰。
+
+2) rc.1 小 profile（base + web-app + timeline + dsh-bots：01-dump-config、02-web-start、03-wide-load、04-shell-interactions）
+- `dsh --profile rc1 --dump-config` 退出 0，无 compatibility preflight stderr 警告；解析出 dsh-bots 行（含临时 cordis.patch.yml 的 wake/scheduler pollMs 覆盖）、preset-matter、preset-matter-worker、ui-sidebar 被 dsh-bots bundle 条件 disabled、repeat-tool-reminder 覆盖行。
+- 真实 web 启动：`dsh web: http://127.0.0.1:<port>/?token=...`，stderr 仅 SQLite ExperimentalWarning 与内置模型列表提示。
+- Headless Chrome 1440x900 首屏：`[data-slot-error]=0`、console error=0、pageerror=0；`.dsh-bots-root` 存在、`data-wide="true"`、`data-dsh-bots-shell="matter"`；Bots 空态；工作区槽位（官方 WorkspaceBrowser）渲染；rail 含 对话/插件/自动化任务/Bots 看板/更多；搜索框 placeholder="搜索"。
+- Shell 交互（04）：新建 Bot 对话框输入 alpha 提交 → toast 创建成功、侧栏行出现 alpha/主聊天、`dshBots/createBot` 真实写入 `storages/dsh_bots/bots/*.json` 与 Home 会话目录；打开 Bots 看板（7 列、按 Bot 筛选、新建 Bot、暂无活动）；折叠侧栏 data-wide=false（rail 56px 无 slot error）；插件面板列出已安装 Matter Bots/日历/邮件/主页等；全程 slotErrors=0、errors=[]、pageErrors=[]。
+
+3) rc.1 全 profile（+ dsh-calendar / dsh-mail / ui-workspace-hub：05-full-profile、06-full-tour）
+- 启动无 preflight 警告；Capacities/页面 rail 出现 主页（ui-workspace-hub）、邮件（dsh-mail）、日历（dsh-calendar）、Bots 看板；`[data-slot-error]=0`、console error=0、pageerror=0。
+- 各面板切换均正常：主页面板显示 0 个工作区 · 1 个会话 / 1 个会话 alpha；日历显示月历 3 条示例日程；邮件显示空收件箱提示与「写邮件」；Bots 看板显示共 0 条活动。
+- 统一搜索（dsh-bots Matter 壳）：在 `[data-dsh-bots-search]` 输入 alpha 无错误无 slot error（此基线 dsh-bots client 只有本地 Bot 过滤，无 Host 会话历史搜索入口——见“与报告差异”）。
+- 官方侧栏回退（07/08，DSH_BOTS_SIDEBAR_SHELL=official）：`.dsh-bots-root` 不存在、官方 sidebar 渲染、slotErrors=0、errors=[]；官方 WorkspaceBrowser 搜索框输入 FAKE_RC1_REPLY 触发 `session/searchStream` WebSocket open（{request:{query:"FAKE_RC1_REPLY",archived:"exclude"}}），收到 `matches` 帧（title/field/snippet/highlights）→ 官方壳搜索流式命中正常。
+- Home 搜索（09/10）：ui-workspace-hub Home 搜索入口（按钮 aria-label 搜索会话）输入 FAKE_RC1_REPLY 触发同一 `session/searchStream` 流（WS-SEND 记录见 09），在会话有 indexed 内容后返回 `matches` 帧（sessionId, title, field:"response", snippet:"FAKE_RC1_REPLY", highlights）并在主页渲染结果行「验证模型链路回复测试 | 未分组 | FAKE_RC1_REPLY」（10；注意首次索引 warmup 时 done 帧为 available:true,complete:false,progress:{state:"indexing"}，Home 显示“没有匹配的会话”为 rc.1 search index 尚在构建，非插件错误；重建索引完成后命中）。console error=0。
+- 消息与搜索链路：经 rc.1 写入 alpha 主会话一条消息（见 11），fake 端点收到真实 OpenAI-completions 请求并返回 `FAKE_RC1_REPLY#1`，UI 显示回复与用量 7 tok。
+
+4) 模型链路（11/12/15）
+- rc1-llm profile 使用 rc.1 `llm-pi-ai`（`api: openai-completions`、`baseURL: http://127.0.0.1:4520/v1`、`apiKeyEnv: FAKE_GATEWAY_KEY`、`models: [{id: fake-model, reasoningEfforts: false}]`）+ `agent-default-model` fake-gateway/fake-model；真实 UI 在 alpha 主聊天发送「请回复 FAKE_RC1_REPLY 验证模型链路」，rc.1 Host 走 llm-pi-ai 调 fake 端点（12：POST /v1/chat/completions，含 system/工具定义），回复「FAKE_RC1_REPLY#1」渲染，无 error。
+- 真实 matter-gateway（127.0.0.1:4320）：未带虚拟 key 时 /v1/models 与 /v1/chat/completions 均 401 `missing_key`（无法在没有用户虚拟 key 的情况下完成真实模型调用；未伪造成功）。用户 profile 的 `llm-pi-ai` providers.matter-gateway 配置块只读复制到临时 rc1-mgwcheck profile：`--dump-config` 通过、rc.1 启动无 config 错误、`models/catalog` 返回 `routableProviders: ["deepseek-official","matter-gateway"]`（rc.1 接受该配置形状）。启动日志唯一警告为无关的 `llm-agent-host (@matter/llm-agent-host): failed to import`（临时 profile 未 link 该包，用户 profile 中该行 disabled:true）。
+
+5) 预设与工具面（13/17）
+- rC.1 `agentPresets/list`：standard/chat/ptc/minimal/cordis/matter/matter-worker 均加载（matter、matter-worker 名称/描述来自 dsh-bots cordis.patch.yml）。
+- 以 `agentPreset:"matter"` 新建会话并 prompt（fake 模型记录请求 3）：31 个工具 = 活动工具 10（activity_adopt/ask/get/link/list/promote/settle/transition/unlink/wait）+ worker 工具 4（worker_send/start/status/stop）+ 群组工具 3（bot_group_send/ask/handoff）+ 预设原生工具（ask_user_question/cua_run_code/list_agents/list_subagent_models/schedule_*/send_message/skill/subagent/subagent_fork/todo_write/wait_agent）；system prompt 为「You are a Matter Bot coordinator…」。
+- 以 `agentPreset:"matter-worker"` 新建会话并 prompt（请求 4）：14 个工具（apply_patch/bash/cua_run_code/edit/glob/grep/job_kill/job_list/job_output/read/read_image/skill/todo_write/write），system prompt 为「You are a Matter Worker…」。
+- 说明：基线（d99b2a3b）的根工具面是 26 个（report 基于后续 R1 分支）；本基线实际 = 26 根? 见请求 1/2 标准模式 33 工具，但 matter 预设实测 31 工具、matter-worker 14 工具，符合本基线 dsh-bots 源码定义（10 activity + 4 worker + 3 group + 预设原生）。
+
+6) dshBots Remote 与 automations webhook（18）
+- HTTP/WS rc.1 网关（浏览器会话内调用）：dshBots/getBotsSnapshot ok（revision 2，bots:[alpha]）、dshBots/getBoard ok（7 列）、dshBots/listWorkerRuns ok []、dshBots/listAutomations ok、dshBots/createAutomation ok（自动生成 webhookSubscriptionId WHK-1 / endpoint /api/dsh-bots/automations/events）。
+- webhook 经 rc.1 webServer 真实注册在 /api/dsh-bots/automations/events：无隔离凭据前 503 webhook-not-ready；加入 refs 后无 auth/错 token 401 webhook-unauthorized；正确 token POST {subscriptionId:"WHK-1",eventSeq:1,summary:...} → 200 ok run status triggered；同请求重发 → 200 同 runId/at（幂等）；>64KiB → 413；GET → 405。
+
+7) 根与插件门禁（19-24）
+- plugins/dsh-bots：`npm ci`（rc.1 官方 registry）→ `npm run build`（generate-typert wrote 5 artifact, host+Typert+client 317 KiB）→ `npm run typecheck` → `npm test`：229 tests / 229 pass / 0 fail（本基线 d99b2a3b 测试数 229；报告里的 279 来自后续 R1 分支）。
+- plugins/dsh-mail：`npm ci` → `npm run check`：typecheck host/client、build、206 tests 全过。
+- plugins/dsh-calendar：`pnpm install --frozen-lockfile` → build、typecheck、209 tests 全过（无 DSH 依赖，仅 engines.dsh 对齐）。
+- 根：`pnpm install --registry=https://registry.npmjs.org`（更新 pnpm-lock.yaml：cordis 4.3.0 / DSH 0.4.0-rc.1；dnpm 包），`pnpm --filter ... build`（19 包，含 10 controllers 的 typert 重生成）、`pnpm run typecheck:packages` 0、`pnpm run typecheck` 0、`pnpm run packages` 全过、`pnpm run hygiene` 全过、`pnpm run catalogs` 全过（重新生成 dependency-catalog.md）。
+- `pnpm run check-all`：除 `test` 门因 `packages/pm/project/tests/updates.spec.ts` 1 条 SQLite UNIQUE 约束失败外全过；该失败在未修改的 main 工作树同样可复现（与 DSH 无关，预先存在），21 violations 全部来自该单测。
+
+8) 与调研报告的差异（以当前代码为准）
+- 本基线 d99b2a3b 没有 `plugins/dsh-code-explainer`、`plugins/dsh-browser`（主工作树内 untracked/未纳入本 worktree）；因此 W6 中这两项未执行，`plugins/dsh-bots` 客户端也没有 `UnifiedSearch.tsx`/`sessions.search` 分支（该代码在后续 R1 分支 c2cdc251 才出现）；因此 W5（dsh-bots 客户端搜索迁移）不适用，仅完成 W4（ui-workspace-hub 双分支迁移）。
+- dsh-bots 测试数 229（报告 279），因 R1 不在本基线。
+
+9) 风险与未决
+- 真实模型调用：matter-gateway 无虚拟 key（401 missing_key），仅用 fake OpenAI 端点完成 rc.1→llm-pi-ai→/v1/chat/completions 真实链路验证；真实网关调用需带用户 key。
+- rc.1 官方 WorkspaceBrowser：workspace row 首次索引 warmup 时搜索返回 done(available:true,complete:false,progress.state=indexing)，UI 不自动重试（rc.1 官方 WorkspaceBrowser 有 retry 逻辑；ui-workspace-hub Home 仅在用户再次输入后重试），需确认是否有必要在主站迁移时同步 retry 行为。
+- GUI/桌面（桌面 App、desktopBrowserHost、dsh-browser、llm-agent-host 等）不在本隔离验收范围；rc.1 App 未安装（S8 不做）。
+- `llm-agent-host` 在临时 profile 未 link；根 `@matter/llm-agent` 已对齐 rc.1 pin 但未在 rc.1 真实 profile 启用（用户 profile disabled:true）。

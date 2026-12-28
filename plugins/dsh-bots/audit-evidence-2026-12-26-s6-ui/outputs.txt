@@ -1,0 +1,57 @@
+Matter Bots S6 群聊 UI（S7 补全）— DSH 0.4.0-alpha.1 隔离实测记录（2026-12-26）
+
+环境与安全
+- 安装版 DSH 0.4.0-alpha.1：/Users/dylan/AItools/apps/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh。
+- 隔离：全新 mktemp DSH_HOME + 临时 HOME（Config.botsRoot 默认 ~/.dsh/bots 落在临时 HOME）+ 自定义 s6ui profile（--from-default-profile web 模板；bundles=@deepseek-ai/dsh-base、@deepseek-ai/dsh-web-app、@matter/dsh-bots，profile node_modules/@matter/dsh-bots 符号链接到本 worktree 插件）+ 临时 Chrome profile；未改用户 ~/.dsh/profiles 或主 worktree（/Users/dylan/projects/matter-v3）；未连接真实 Matter/Orca，未使用任何真实凭据，未调用真实模型/付费服务。
+- s6ui profile cordis.patch.yml 只覆盖 dsh-bots.wake.pollMs=3600000、dsh-bots.scheduler.pollMs=3600000，避免隔离验收期间自动唤醒/调度与真实模型回合；Matter 未配置 baseUrl（本地模式），未使用 Matter 凭据。
+- 浏览器：系统 Chrome + 全局 playwright-core（headless，独立 context；dark/light colorScheme、1440x900 与 390x844）。
+- 数据来源：Bot、房间、消息、设置与确认完成均经真实已认证 Web UI + 真实 Typert Remote 写入/读取（隔离 dsh_bots storage domain）；唯一非 UI 创建的数据是 5 条 group_requests 样例（owner Remote 没有创建 bot-to-bot 请求的方法，只有 acknowledgeGroupRequest；该样例覆盖 sending/sent/failed/unknown/done 展示状态，之后对 sent 与 unknown 的「确认完成」是真实 Remote 写入）。测试后临时 DSH_HOME/HOME/profile/Chrome/脚本已停止并删除。
+
+真实页面主流程（dark 1440x900，zh）
+- 首次加载页面（新 profile）出现 DSH 官方预览版说明弹窗，点击「继续」后进入应用；`.dsh-bots-root` 存在，Bots 分组 + 群聊分组（空态「暂无群聊 / 点击加号创建第一个群聊房间。」），无 [data-slot-error]、无 console error/warning、无 pageerror。
+- 创建 Bot：真实 UI「+」→ CreateBotDialog 依次创建 alpha、vela，侧栏 Bots 行出现两个真实 Bot（真实 Home 会话 ready，磁盘 bots/*.json 可见）。
+- 从侧栏群聊「+」打开 CreateRoomDialog：名称「产品讨论」、成员勾选 alpha/vela、默认 replyMode=仅被 @ 提及时回复、打开高级设置填 maxRequestDepth=5、maxTokens=12000、maxToolCalls=12、channelId 留空（本地模式提示）；截图 02。提交真实 createGroupRoom，成功后房间行/选中态/房间视图出现，空态「还没有消息」（截图 03）。
+- 面板头部「新建群聊」创建第二个房间「研发频道」：成员 alpha/vela、channelId=CHN-12；成功后房间列表与侧栏房间行显示 CHN-12 频道芯片、房间头部显示 CHN-12（截图 05）；演示频道绑定标记。
+- 切回「产品讨论」，在发送框输入 `@` 触发成员选择器（列表 alpha/vela 及头像；截图 04a），点击 alpha 选项后输入框变为 `@alpha `；继续输入「请看一下这个方案，确认后回复」，字节计数 49；点击发送 → 真实 sendGroupMessage 落盘 room seq 1：
+  - 消息气泡显示 owner（你）右对齐、正文 `@alpha 请看一下这个方案，确认后回复`，`@alpha` 带 mention 高亮（data-mention-bot=alpha 的 bot id），投递态「待投递（1）」（data-group-delivery=pending，outbox 状态 owed 因长轮询未投递）；侧栏房间预览变为「你: @alpha 请看一下这个方案，确认后回复」；截图 04。
+  - 磁盘核对 group_messages/*.json：seq=1、author owner、text 正确、mentions=['bot_498f0ae7-...']（alpha）、followUps='queue'、deliveredTo=[]；mail_outbox 生成 1 条 group-mention（botId=alpha、state=owed、attempts=0、followUps=queue），未触发真实模型。
+- 清空草稿再输入「第二条消息，用 Enter 发送」按 Enter 发送 → 真实写入 seq 2，消息数 2（截图 04b）；确认 Enter 发送与 Shift+Enter 换行/IME 由 jsdom 单测覆盖并在真实页面验证 Enter。
+- 切换「设置」tab：显示真实房间 DTO（名称 产品讨论、成员 alpha/vela、replyMode mentions、频道空 + 未绑定 Matter 频道 + 本地模式提示、maxRequestDepth 5、maxTokens 12000、maxToolCalls 12、修订 1）；截图 06 与 06c。
+
+群聊请求（seed 后重启同一隔离 DSH_HOME）
+- 停止 DSH，在隔离 dsh_bots storage 的 group_requests 写入 5 条样例（req_s6ui_sent/failed/unknown/sending/done，roomId=产品讨论，from/to alpha/vela）；重启同 profile（新 URL/token）后真实 listGroupRequests({roomId}) 读回并渲染在「请求 5」tab：
+  - done「已完成 / 已确认完成。」、sending「发送中 / 正在投递，等待结果…」+ 不确定进度条（role=progressbar）、unknown「状态未知 / 发送超时或网络中断，状态未知；不会自动重试。」+ 错误码 send-timeout、failed「失败 / 投递失败：bots/not-ready」、sent「已发送 / 已进入成员会话，等待对方确认完成。」；from→to 名称、payload 摘要、深度/重试、时间、Handoff/同伴提问 kind 芯片齐全；sent/failed/unknown 显示「确认完成」，sending/done 不显示；截图 09（dark）与 10（light，背景 rgb(255,255,255)）。
+  - 点击 req_s6ui_sent 的「确认完成」→ 真实 acknowledgeGroupRequest → UI state 变 done、按钮消失；点击 req_s6ui_unknown 的「确认完成」→ 同样 done；磁盘核对两条 state=done、rev=3；截图 11。
+- 房间设置交互（同一重启）：将 replyMode 改「所有成员都回复」、maxRequestDepth=6、maxTokens=20000、maxToolCalls=15、频道填 CHN-7 → 保存（真实 updateGroupRoom expectedRev=1）→ 状态「已保存房间设置」+ toast、修订 2、绑定芯片 CHN-7、面板头部与侧栏房间行出现 CHN-7（截图 06b）。
+- 点击「解绑」按钮 → 频道输入清空、本地模式提示重新出现（未保存前仍显示基线已绑定芯片）；保存（expectedRev=2）→ 修订 3、绑定芯片消失、未绑定 Matter 频道 + 本地模式提示恢复（截图 06c）；磁盘核对 channelId 已删除、settings replyMode='all'/maxRequestDepth=6/chainBudgets={maxTokens:20000,maxToolCalls:15}。
+- 成员管理：取消勾选 vela 保存 → 修订 4、成员只剩 alpha、聊天 header 成员数 1；重新勾选 vela 保存 → 修订 5、成员恢复 alpha+vela、header 成员数 2（截图 06d）；磁盘核对成员顺序/rev=5。真实 acknowledgeGroupRequest + updateGroupRoom 写盘均持久化（重启后仍可读）。
+- 注意：成员移除后请求列表 from/to 名称按当前房间成员 join；恢复成员后正常。
+
+亮/暗、窄屏与官方壳回退
+- 亮色主题：新 light context 加载同一 URL → 点击房间显示 2 条消息（其中 owner/mention/投递态），面板背景 rgb(255,255,255)、文字 rgb(15,17,21)（截图 08）；请求 tab 亦为亮色（截图 10）。
+- 窄屏 390x844：聊天视图无横向溢出（innerWidth=390、documentElement.scrollWidth=390、面板 clientWidth/scrollWidth=390/390）；返回按钮显示、聊天 composer 可见、消息/头部/tab 布局完整（截图 07）；点击返回进入房间列表（rows=2、房间区域 display=none、scrollWidth=390，截图 07b），再点房间回到聊天。
+- 官方壳回退：重启同隔离 profile 并设 DSH_BOTS_SIDEBAR_SHELL=official；`.dsh-bots-root` 不存在（官方壳保留），官方侧栏包含「Bots 看板」「群聊」入口（aria-label=群聊）；点击「群聊」打开 keyed main 面板 `[data-dsh-bots-groups-panel]`（2 房间），点击「产品讨论」显示 2 条消息；[data-slot-error]=0、console error/warning=0、pageerror=0；截图 12。
+
+核验摘要
+- 全程 [data-slot-error] 0；dark/light/narrow/official 所有页面 console error/warning 0、pageerror 0；DSH 日志仅 `dsh web:` 启动行与 DSH 内置 `[llm-deepseek-api-key] model listing ...`（模型列表探测，与 S7a/S7b 同），无 `dsh-bots` warning/error。
+- 真实 Typert Remote 严格调用通过：listGroupRooms()、getGroupRoom(roomId)、listGroupMessages({roomId,limit})、listGroupRequests({roomId})、createGroupRoom(request)、updateGroupRoom(request)、sendGroupMessage(request)、acknowledgeGroupRequest(request)；无参数/字段被 strict schema 拒绝的告警。
+- 磁盘核对（隔离 storages/dsh_bots）：group_messages seq 1/2、mentions alpha、outbox group-mention owed；group_requests req_s6ui_sent/unknown state=done rev=3；房间 rev=5、channelId 删除、settings replyMode=all/maxRequestDepth=6/chainBudgets={maxTokens:20000,maxToolCalls:15}、memberBotIds=[alpha,vela]。
+- 截图清单（plugins/dsh-bots/audit-evidence-2026-12-26-s6-ui/）：
+  - 02-create-room-dialog.png：新建群聊房间对话框（成员勾选、回复方式、可选 Matter 频道、高级预算，本地模式提示；侧栏空态已修复为纵向空态）
+  - 03-room-chat-empty.png：新房间空消息态与已选房间/侧栏房间行
+  - 04a-mention-picker.png：输入 `@` 的成员选择器（alpha/vela + 头像）
+  - 04-room-chat-mention.png：发送 `@alpha` 消息后的聊天（mention 高亮、待投递状态、侧栏预览）
+  - 04b-room-chat-two-messages.png：Enter 发送第二条消息
+  - 05-room-channel-binding.png：绑定 CHN-12 的房间（列表/头部芯片）
+  - 06-room-settings-local.png：房间设置（本地模式、初始护栏/预算/修订 1）
+  - 06b-room-settings-bound.png：保存后绑定 CHN-7、replyAll、depth 6、预算 20000/15、修订 2
+  - 06c-room-settings-local-after-unbind.png：解绑保存后本地模式恢复、修订 3
+  - 06d-room-settings-restored.png：成员移除再恢复后的设置状态（修订 5）
+  - 07-narrow-room-chat.png：390x844 窄屏房间聊天（返回、无横向溢出、发送框）
+  - 07b-narrow-room-list.png：390x844 窄屏房间列表（返回后的单列列表）
+  - 08-light-room-chat.png：亮色主题房间聊天（2 条消息）
+  - 09-requests-states-dark.png：深色 5 状态群聊请求列表（sending 进度条/unknown 文案/确认完成按钮）
+  - 10-requests-states-light.png：亮色请求列表
+  - 11-requests-after-ack.png：确认完成 sent/unknown 后按钮消失、状态 done
+  - 12-official-fallback-groups.png：官方壳回退下从官方侧栏「群聊」打开面板并进入房间
+- 边界/未验证：真实模型回合/真实 Matter 服务与频道映射/真实 Orca/多设备配对未测；group_requests 的 5 状态除 ack 外为隔离存储种子（用于展示全部状态）；英文 locale 真实页面未截图（由 zh/en 字典键一致性和无 CJK 单测覆盖）；macOS 桌面壳/Windows/触屏真机未测。

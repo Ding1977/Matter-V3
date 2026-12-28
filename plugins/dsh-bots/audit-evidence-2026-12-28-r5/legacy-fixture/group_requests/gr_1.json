@@ -1,0 +1,1 @@
+{"version": 1, "record": {"requestId": "gr_1", "roomId": "room_1", "fromBotId": "bot_1", "toBotId": "bot_2", "kind": "handoff", "state": "sending", "depth": 1, "chainId": "gr_1", "retries": 0, "createdAt": 1, "updatedAt": 1, "rev": 1}}

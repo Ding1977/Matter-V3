@@ -80,6 +80,7 @@ test('apply wires worker tools and real scheduler handlers into the Matter tool 
   try {
     provide(harness.ctx, 'storageDomain', harness.facility)
     const registered: string[] = []
+    const guarded: string[] = []
     for (const service of REQUIRED_STUB_SERVICES) {
       if (service === 'tools') {
         provide(harness.ctx, service, {
@@ -87,7 +88,8 @@ test('apply wires worker tools and real scheduler handlers into the Matter tool 
             registered.push(definition.name)
             return () => undefined
           },
-          guard() {
+          guard(callback: (exec: { readonly name?: string }) => unknown) {
+            guarded.push(typeof callback === 'function' ? 'callback' : 'invalid')
             return () => undefined
           },
         })
@@ -99,13 +101,21 @@ test('apply wires worker tools and real scheduler handlers into the Matter tool 
     }
     const fork = await harness.ctx.plugin(BotsPlugin as never, {} as never) as unknown as MountedFork
     await settle()
-    assert.deepEqual(registered.filter(name => name.startsWith('worker_')), [
-      'worker_start', 'worker_status', 'worker_stop', 'worker_send',
-    ])
-    assert.deepEqual(registered.filter(name => name.startsWith('bot_group_')), [
-      'bot_group_send', 'bot_group_ask', 'bot_group_handoff',
-    ])
-    assert.equal(registered.length, 17)
+    // R1: no plugin-root tool registration. The R1–R4 Bot tools live on the
+    // scoped toolkit and are installed per Bot Home agent by the preset row.
+    assert.deepEqual(registered, [])
+    assert.deepEqual(guarded, ['callback'])
+    const toolkit = harness.ctx.get('matterBotsToolkit') as unknown as {
+      readonly homeTools: readonly { readonly name: string }[]
+      readonly presetTools: readonly { readonly name: string }[]
+    }
+    assert.ok(toolkit)
+    assert.deepEqual(toolkit.presetTools, [])
+    // R5: dispatch_worker is the only Bot Home tool; bot_group_* tools are deleted.
+    assert.equal(toolkit.homeTools.length, 1)
+    assert.deepEqual(toolkit.homeTools.map(tool => tool.name), ['dispatch_worker'])
+    assert.equal(toolkit.homeTools.some(tool => tool.name.startsWith('worker_')), false)
+    assert.deepEqual(toolkit.homeTools.filter(tool => tool.name.startsWith('bot_group_')), [])
     const workers = harness.ctx.get('matterBotsWorkers')
     assert.ok(workers)
     const scheduler = harness.ctx.get('matterBotsScheduler') as unknown as {

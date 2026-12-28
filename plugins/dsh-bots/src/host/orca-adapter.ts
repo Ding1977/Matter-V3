@@ -9,7 +9,6 @@
  * `ctx.credentials` through `credentialRef`; tokens never enter logs or errors.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { BotActivity } from './activity.ts'
 import type { BotsLogger } from './metrics.ts'
 import type { Config } from './config.ts'
 import { resolveCredentialRef } from './credentials.ts'
@@ -48,7 +47,6 @@ export interface OrcaAdapterDeps {
   readonly fetch?: typeof globalThis.fetch
   readonly channelClient?: MatterChannelClient
   readonly orcadTransport?: OrcadRpcTransport
-  readonly activity?: Pick<BotActivity, 'link' | 'getSidecar' | 'appendUsage' | 'listUsage'>
   readonly now?: () => number
   readonly logger?: BotsLogger
 }
@@ -161,7 +159,6 @@ export class OrcaAdapter implements WorkerAdapter {
       ...(deps.resolveCredential === undefined ? {} : { resolveCredential: deps.resolveCredential }),
       ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
       ...(deps.channelClient === undefined ? {} : { client: deps.channelClient }),
-      ...(deps.activity === undefined ? {} : { activity: deps.activity }),
       now: this.now,
       ...(deps.logger === undefined ? {} : { logger: deps.logger }),
     })
@@ -171,9 +168,9 @@ export class OrcaAdapter implements WorkerAdapter {
     return this.deps.config.orca.mode
   }
 
-  private log(event: string, fields: { readonly workerRunId?: string; readonly activityId?: string; readonly dispatchId?: string; readonly code?: string }): void {
+  private log(event: string, fields: { readonly workerRunId?: string; readonly issueId?: string; readonly dispatchId?: string; readonly code?: string }): void {
     const parts = [`dsh-bots orca-orcad ${event}`]
-    for (const key of ['workerRunId', 'activityId', 'dispatchId', 'code'] as const) {
+    for (const key of ['workerRunId', 'issueId', 'dispatchId', 'code'] as const) {
       const value = fields[key]
       if (value !== undefined) parts.push(`${key}=${value}`)
     }
@@ -209,7 +206,7 @@ export class OrcaAdapter implements WorkerAdapter {
     return this.transport
   }
 
-  private mapOrcadError(error: unknown, context: { readonly workerRunId?: string; readonly activityId?: string; readonly dispatchId?: string } = {}): WorkerFailure {
+  private mapOrcadError(error: unknown, context: { readonly workerRunId?: string; readonly issueId?: string; readonly dispatchId?: string } = {}): WorkerFailure {
     if (error instanceof WorkerFailure) return error
     if (error instanceof OrcadRpcError) {
       const lower = error.code.toLowerCase()
@@ -305,18 +302,18 @@ export class OrcaAdapter implements WorkerAdapter {
           externalId: prior,
           dispatchId: prior,
           workerRunId,
-          activityId: spec.activityId,
+          ...(spec.issueId === undefined ? {} : { issueId: spec.issueId }),
           botId: ctx.botId,
           ...(shown.workspace === undefined ? {} : { worktree: shown.workspace }),
         }
       } catch (error) {
         if (!(error instanceof OrcadRpcError && /not_found|never_started/i.test(error.code))) {
-          throw this.mapOrcadError(error, { workerRunId, activityId: spec.activityId, dispatchId: prior })
+          throw this.mapOrcadError(error, { workerRunId, ...(spec.issueId === undefined ? {} : { issueId: spec.issueId }), dispatchId: prior })
         }
       }
     }
     const prompt = buildWorkerTaskPrompt(spec)
-    const taskTitle = truncate(`${revision.taskTitlePrefix || 'Matter Bot'} ${spec.activityId}`, 120)
+    const taskTitle = truncate(`${revision.taskTitlePrefix || 'Matter Bot'} ${spec.issueId ?? ''}`.trim(), 120)
     const name = truncate(`matter-bot-${workerRunId.replace(/[^a-zA-Z0-9-]/g, '').slice(-8)}`, 60)
     const terminal = (revision.terminalHandle ?? '').trim()
     const params: Record<string, unknown> = {
@@ -338,7 +335,7 @@ export class OrcaAdapter implements WorkerAdapter {
         timeoutMs: Math.max(revision.requestTimeoutMs, 60_000),
       })
     } catch (error) {
-      throw this.mapOrcadError(error, { workerRunId, activityId: spec.activityId })
+      throw this.mapOrcadError(error, { workerRunId, ...(spec.issueId === undefined ? {} : { issueId: spec.issueId }) })
     }
     if (!isRecord(raw)) {
       throw new WorkerFailure('orca_invalid_response', 'Orca workerStart returned a malformed response', false)
@@ -365,49 +362,14 @@ export class OrcaAdapter implements WorkerAdapter {
       externalId: dispatchId,
       dispatchId,
       workerRunId,
-      activityId: spec.activityId,
+      ...(spec.issueId === undefined ? {} : { issueId: spec.issueId }),
       botId: ctx.botId,
       ...(workspace === undefined ? {} : { worktree: workspace }),
       ...(sessionId === undefined ? {} : { sessionId }),
     }
-    await this.linkDispatch(spec.activityId, ctx.botId, dispatchId, taskTitle, workspace, workerRunId)
-    this.log('started', { workerRunId, activityId: spec.activityId, dispatchId })
+    this.log('started', { workerRunId, ...(spec.issueId === undefined ? {} : { issueId: spec.issueId }), dispatchId })
     void attempt
     return handle
-  }
-
-  private async linkDispatch(
-    activityId: string,
-    botId: string,
-    dispatchId: string,
-    taskTitle: string,
-    workspace: string | undefined,
-    workerRunId: string,
-  ): Promise<void> {
-    const activity = this.deps.activity
-    if (activity === undefined || activity.link === undefined) return
-    try {
-      await activity.link({
-        activityId,
-        kind: 'dispatch',
-        value: `dispatch:${dispatchId}`,
-        label: taskTitle,
-        createdBy: botId,
-        requestId: `worker:${workerRunId}:dispatch-link:${dispatchId}`,
-      })
-      if (workspace !== undefined && workspace.length > 0 && workspace.length <= 1024) {
-        await activity.link({
-          activityId,
-          kind: 'file',
-          value: workspace,
-          label: 'orca worktree',
-          createdBy: botId,
-          requestId: `worker:${workerRunId}:worktree-link:${dispatchId}`,
-        })
-      }
-    } catch (error) {
-      this.log('link-failed', { workerRunId, activityId, dispatchId, code: isRecord(error) && typeof error.code === 'string' ? error.code : 'link-failed' })
-    }
   }
 
   private dispatchIdOf(handle: WorkerHandle): string {
@@ -441,7 +403,7 @@ export class OrcaAdapter implements WorkerAdapter {
     try {
       raw = await transport.call('orchestration.workerShow', { dispatch: dispatchId }, { timeoutMs: this.deps.config.orca.requestTimeoutMs })
     } catch (error) {
-      throw this.mapOrcadError(error, { workerRunId: handle.workerRunId, activityId: handle.activityId, dispatchId })
+      throw this.mapOrcadError(error, { workerRunId: handle.workerRunId, ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }), dispatchId })
     }
     const shown = parseWorkerShow(raw)
     const state = shown.state
@@ -547,11 +509,11 @@ export class OrcaAdapter implements WorkerAdapter {
       await this.getTransport().call('orchestration.workerStop', { dispatch: dispatchId }, {
         timeoutMs: Math.max(this.deps.config.orca.requestTimeoutMs, 30_000),
       })
-      this.log('stopped', { workerRunId: handle.workerRunId, activityId: handle.activityId, dispatchId })
+      this.log('stopped', { workerRunId: handle.workerRunId, ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }), dispatchId })
     } catch (error) {
       if (error instanceof OrcadRpcError && /not_found/i.test(error.code)) return
-      const failure = this.mapOrcadError(error, { workerRunId: handle.workerRunId, activityId: handle.activityId, dispatchId })
-      this.log('stop-failed', { workerRunId: handle.workerRunId, activityId: handle.activityId, dispatchId, code: failure.code })
+      const failure = this.mapOrcadError(error, { workerRunId: handle.workerRunId, ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }), dispatchId })
+      this.log('stop-failed', { workerRunId: handle.workerRunId, ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }), dispatchId, code: failure.code })
       throw failure
     }
     void reason

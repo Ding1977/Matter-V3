@@ -68,6 +68,7 @@ async function click(element: Element | null | undefined): Promise<void> {
 describe("activity event descriptors and extension registry", () => {
   it("describes every local issue activity event type and falls back for unknown future events", () => {
     expect(Object.keys(ACTIVITY_EVENT_DESCRIPTORS).sort()).toEqual([
+      "bots/report", "bots/step",
       "document/changed", "document/content", "document/created", "document/deleted", "document/linked",
       "document/moved", "document/permission-granted", "document/permission-revoked", "document/rebuilt", "document/unlinked",
       "issue/assigned", "issue/changed", "issue/content", "issue/created", "issue/external-conflict",
@@ -85,6 +86,32 @@ describe("activity event descriptors and extension registry", () => {
     const unknown = describeActivityEvent(item(4, "issue/future-event", { secret: "never displayed" }), t)
     expect(unknown).toEqual({ summary: t("activityUnknown"), iconKey: "generic", tone: "neutral" })
     expect(JSON.stringify(unknown)).not.toContain("future-event")
+  })
+
+  it("describes bot timeline step and report events with bounded detail", () => {
+    const step = describeActivityEvent(item(1, "bots/step", {
+      sourceKind: "dsh-todo", sourceId: "s:1:0", content: "读代码", status: "active",
+      sessionId: "s", seq: 9, index: 0, at: 1_000, progress: { done: 1, total: 3 },
+    }), t)
+    expect(step).toMatchObject({ summary: t("activityBotStep"), tone: "business", detail: "读代码" })
+    expect(step.changes).toEqual([
+      { label: t("activityFieldStep"), to: t("activityBotStep_active"), kind: "plain" },
+      { label: t("activityFieldProgress"), to: "1/3", kind: "plain" },
+    ])
+    const done = describeActivityEvent(item(2, "bots/step", { content: "写测试", status: "done" }), t)
+    expect(done.tone).toBe("success")
+    const blocked = describeActivityEvent(item(3, "bots/step", { content: "等审批", status: "blocked" }), t)
+    expect(blocked.tone).toBe("warning")
+    const report = describeActivityEvent(item(4, "bots/report", {
+      sourceKind: "dsh-report", sourceId: "wr_1:3", summary: "done", status: "failed",
+      evidence: [{ kind: "file", ref: "a.ts" }], workerRunId: "wr_1", at: 1_100,
+    }), t)
+    expect(report).toMatchObject({ summary: t("activityBotReport"), tone: "danger", detail: "done", iconKey: "conflict" })
+    expect(report.changes?.[0]).toMatchObject({ label: t("activityFieldReport"), to: t("activityBotReport_failed") })
+    const succeeded = describeActivityEvent(item(5, "bots/report", { summary: "ok", status: "succeeded" }), t)
+    expect(succeeded.tone).toBe("success")
+    // Actor stays the agent badge for `dsh:` ids.
+    expect(activityActorOf(item(6, "bots/step", {}, { actorId: "dsh:sess-1" }), t)).toMatchObject({ agent: true, label: t("activityActorAgent") })
   })
 
   it("describes project activity events with localized field changes", () => {

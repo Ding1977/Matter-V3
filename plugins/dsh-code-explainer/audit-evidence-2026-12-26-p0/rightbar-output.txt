@@ -1,0 +1,21 @@
+OPEN_RIGHTBAR true
+CLICK_GUIDE true
+PANEL_IN_RIGHTBAR true {"variant":"sidebar","phase":"ready","root":"/Users/dylan/orca/workspaces/matter-v3/code-explainer","preview":true}
+RB_MAP_READY true 已扫描 135 个文件、14 个文件夹；发现 60 个核心/入口文件
+RB_HAS_REMOTE true
+CLICK_FILE_IN_SIDEBAR_PANEL true
+DOC_READY true
+DOC_INFO {"path":"/Users/dylan/orca/workspaces/matter-v3/code-explainer/plugins/dsh-bots/src/host/remote.ts","file":"remote.ts","one":"这是「host」的一份核心代码文件（remote.ts）：里面写了 34 个可重复使用的函数/类，是功能实现的主体。","model":"未接模型","degraded":"未接模型：配置为 modelMode=off，使用基于结构规则的讲解。","hasCodeViewer":true,"blocks":65,"glossary":29,"action":true,"activationTabs":[{"t":"一句话","sel":"true"},{"t":"打个比方","sel":"false"},{"t":"详细","sel":"false"}]}
+DOC_ANALOGY 可以把它想成一份岗位说明书：开头先把要用的工具放进工具箱（导入依赖），接着把一项项具体工作写成能反复照做的步骤（函数/类）。
+DOC_DETAIL 文件共 491 行，识别语言为 TypeScript（一种 JavaScript 语言）。分类依据：解析到 34 个函数/类等主要部分（第 127–490 行有定义）；导出：BotAdminServiceDeps、BotAdminService。
+
+第 9 行起导入了 16 项依赖：@deepseek-ai/cordis、@deepseek-ai/dsh-typert-protocol、../shared/error-codes.ts、
+DOC_BLOCK_CLICKED "类型约定\nBotAdminServiceDeps\n第 97–125 行"
+DOC_BLOCK_CARD {"name":"BotAdminServiceDeps","role":"类型/接口约定「BotAdminServiceDeps」：规定某类数据应该长什么样、有哪些字段（依据：第 97–125 行）。","evidence":"依据：第 97–125 行（点击跳到代码）","by":"规则生成"}
+DOC_HIGHLIGHT 1
+SELECTION_TEXT export class BotAdminService extends TypertRemoteService {
+SELECTION_CARD true {"text":"“export class BotAdminService extends TypertRemoteService {”","role":"类「BotAdminService」：一张“图纸”，按它可以在运行时造出对象来干活。里面解析到 32 个方法：constructor、getBotsSnapshot、getBot、getBoard 等。（依据：第 132–491 行）","evidence":"依据：第 132–491 行（点击跳到代码）","note":"选区落在「BotAdminService」的第 132–491 行范围内。"}
+ACTION_PANEL true
+ACTION_PANEL_INFO {"tab":"file","file":"/Users/dylan/orca/workspaces/matter-v3/code-explainer/plugins/dsh-bots/src/host/remote.ts","card":"remote.ts"}
+SLOTS_ERR 0
+ERRORS ["warning Measure loop restarted more than 5 times"]

@@ -9,6 +9,7 @@
  */
 
 import type {
+  AppendBotTimelineRequest,
   CreateIssuePropertyRequest,
   CreateLabelRequest,
   DeleteIssuePropertyRequest,
@@ -125,6 +126,23 @@ export const getIssueActivitySchema = object<GetIssueActivityRequest>({
   issueId: string(),
   limit: optional(number()),
   beforeSeq: optional(number()),
+})
+
+/** `matterIssues/appendBotTimeline` arguments; payload is an arbitrary JSON summary object checked by the domain. */
+export const appendBotTimelineSchema = object<AppendBotTimelineRequest>({
+  requestId: string(),
+  issueId: string(),
+  sourceKind: string(),
+  sourceId: string(),
+  event: string(),
+  actorId: optional(string()),
+  at: optional(number()),
+  payload: {
+    parse(value, path) {
+      if (!isRecord(value)) throw new ValidationError(path, "expected summary payload object")
+      return value as unknown as AppendBotTimelineRequest["payload"]
+    },
+  },
 })
 
 /** `matterIssues/create` arguments. */

@@ -1,0 +1,2 @@
+{"key":"auto_hook","record":{"automationId":"auto_hook","botId":"bot_1","name":"Old webhook rule","enabled":true,"trigger":{"kind":"webhook"},"webhookSubscriptionId":"WHK-7","webhookSecretHash":"<redacted>","recentRuns":[{"runId":"r2"}],"createdAt":1,"updatedAt":1,"rev":1}}
+{"key":"auto_sched","record":{"automationId":"auto_sched","botId":"bot_1","name":"Morning triage","title":"Morning triage","enabled":true,"trigger":{"kind":"schedule"},"scheduleId":"sched_old_1","targetSessionId":"legacy-home-1","recentRuns":[{"runId":"r1"}],"createdAt":1,"updatedAt":1,"rev":2}}

@@ -7,7 +7,7 @@ const idleStatus: MatterLauncherStatus = { dsh: 'stopped', tab: 'none', detail: 
 
 const openedResult: MatterOpenResult = {
   outcome: 'opened',
-  message: 'Matter v3 已在 Orca 内置浏览器中打开。',
+  message: 'Matter v3 已在 Orca 内置浏览器中打开（linmo 工作区（Home Chat 所在文件夹））。',
   status: { dsh: 'running', tab: 'open', detail: null }
 }
 
@@ -31,11 +31,12 @@ test('shows the idle launcher state and opens Matter v3 from the button', async 
   assert.ok(view.find({ text: '未启动' }))
   assert.ok(view.find({ text: '未打开' }))
   assert.ok(view.find({ text: '打开 Matter v3' }))
+  assert.ok(view.find({ text: /标签页固定开在 linmo 的 Home Chat 工作区/ }))
 
   await view.press({ text: '打开 Matter v3' })
   assert.equal(openCalls, 1)
   assert.ok(view.find({ text: '运行中' }))
-  assert.ok(view.find({ text: /Matter v3 已在 Orca 内置浏览器中打开/ }))
+  assert.ok(view.find({ text: /Matter v3 已在 Orca 内置浏览器中打开（linmo 工作区/ }))
   assert.equal(view.find({ text: '未启动' }), null)
   assert.ok(!JSON.stringify(view.tree()).includes('http'))
   assert.deepEqual(view.errors, [])

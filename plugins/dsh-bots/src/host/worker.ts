@@ -1,24 +1,32 @@
 /**
- * WorkerRun lifecycle service (§16.8): durable `worker_runs` rows, scheduler
+ * WorkerRun lifecycle service: durable `worker_runs` rows, scheduler
  * `worker_start`/`worker_retry` handlers, adapter orchestration with managed
- * worktrees, budget enforcement, failure classification/retry/dead-letter,
- * idempotent settlement with `activity_events` + outbox wake, and restart
+ * worktrees, budget enforcement from WorkerSpec caps plus the DSH usage
+ * projection, failure classification/retry/dead-letter, idempotent settlement
+ * with outbox wake + Matter Timeline report projection, and restart
  * reconciliation via `adapter.attach/status`.
+ *
+ * R3 removed the retired Activity sidecar/event/usage coupling: runs carry an
+ * optional Matter `issueId` and settle by writing `worker_runs`, enqueueing a
+ * `worker-settled` outbox digest, and firing the TaskProjection report write
+ * without blocking settlement.
  */
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import {
-  displayIdOf,
-  truncateSummaryBytes,
-  type ActivityEventRecord,
-  type ActivitySidecarRecord,
-  type ActivityUsageRecord,
-  type BotActivity,
-} from './activity.ts'
 import type { Config } from './config.ts'
 import type { DshBotsDomain } from './domain.ts'
+import {
+  ExecHostFailure,
+  createRemoteWorkspacePlaceholder,
+  execHostFailureToWorkerInfo,
+  mapExecHostFailure,
+  requireRemoteSessionServices,
+  resolveBotHost,
+  type SshResolvedHost,
+} from './exec-host.ts'
+import { LOCAL_HOST_ID, normalizeHostId } from '../shared/host-identity.ts'
 import { getHostService } from './home-session.ts'
 import type { BotRecord } from './registry.ts'
 import type { BotsLogger, BotsMetrics } from './metrics.ts'
@@ -36,6 +44,7 @@ import {
   WORKER_ERROR_CODES,
   WORKER_GOAL_MAX_BYTES,
   WORKER_INSTRUCTIONS_MAX_BYTES,
+  WORKER_SUMMARY_MAX_BYTES,
   normalizeEvidence,
   type WorkerAdapter,
   type WorkerAdapterKind,
@@ -43,6 +52,7 @@ import {
   type WorkerErrorInfo,
   type WorkerEvidence,
   type WorkerHandle,
+  type WorkerLink,
   type WorkerModelSpec,
   type WorkerPermissionSnapshot,
   type WorkerResult,
@@ -52,6 +62,9 @@ import {
   type WorkerWorktreeSpec,
 } from './worker-types.ts'
 import type { DshBotsUsageCollector } from './usage.ts'
+import type { BotsStore } from './store.ts'
+import { botOwnsIssue, type TaskProjection } from './task-projection.ts'
+import { truncateSummaryBytes } from './text.ts'
 
 /** Stable worker-run service error carrying a Remote/tool error code. */
 export class WorkerRunError extends Error {
@@ -69,11 +82,14 @@ export class WorkerRunError extends Error {
 /** Persisted worker run row. */
 export interface WorkerRunRecord {
   readonly workerRunId: string
-  readonly activityId: string
+  /** Matter issue this run executes, when bound; replaces the retired Activity id. */
+  readonly issueId?: string
   readonly botId: string
   readonly hostId: string
   readonly adapter: WorkerAdapterKind
   readonly state: WorkerState
+  /** §2.2 `status` mirror of `state`; kept on the row for projection consumers. */
+  readonly status?: WorkerState
   readonly attempt: number
   readonly maxAttempts: number
   readonly spec: WorkerSpec
@@ -91,7 +107,13 @@ export interface WorkerRunRecord {
   readonly updatedAt: number
   readonly sessionId?: string
   readonly worktree?: string
+  /** Which worktree path produced the worker cwd (`dsh-worktrees` native or `worktree-adapter` gap). */
+  readonly worktreeAdapter?: 'dsh-worktrees' | 'worktree-adapter'
   readonly worktreeId?: string
+  /** Bounded terminal summary (≤ WORKER_SUMMARY_MAX_BYTES) mirrored from `result.summary`. */
+  readonly summary?: string
+  /** First PR link reported by the terminal result. */
+  readonly prUrl?: string
   readonly jobId?: string
   readonly requestId?: string
   readonly replayCount?: number
@@ -100,7 +122,8 @@ export interface WorkerRunRecord {
 /** Input accepted by the tool/Host `startRun` service method. */
 export interface StartWorkerRunInput {
   readonly botId: string
-  readonly activityId?: string
+  /** Matter issue this run executes; omit to use the Bot's bound issue when any. */
+  readonly issueId?: string
   readonly goal: string
   readonly instructions?: string
   readonly acceptance?: string
@@ -120,14 +143,18 @@ export interface WorkerRunsDeps {
   readonly now: () => number
   readonly config: Config
   readonly queue: SerialQueue
-  readonly activity: BotActivity
+  readonly store: BotsStore
   readonly wake: BotWake
   readonly scheduler: BotScheduler
+  /** Timeline report projection; failures never block settlement. */
+  readonly projection?: Pick<TaskProjection, 'observeWorkerTerminal'>
   readonly metrics?: BotsMetrics
   readonly logger?: BotsLogger
   readonly worktree?: WorktreeManager
   readonly adapters: ReadonlyMap<WorkerAdapterKind, WorkerAdapter>
   readonly usage?: Pick<DshBotsUsageCollector, 'peek' | 'whenCaptured'>
+  /** Usage projection cache used for WorkerSpec budget checks. */
+  readonly usageProjection?: Pick<DshBotsUsageCollector, 'peek'>
   readonly graceMs?: number
 }
 
@@ -212,7 +239,7 @@ export class WorkerRuns {
   private disposed = false
 
   /**
-   * @param deps - domain, clock, config, shared queue, Activity/wake/scheduler, adapters, worktree.
+   * @param deps - domain, clock, config, shared queue, Bots store/wake/scheduler, projection, adapters, worktree.
    */
   constructor(private readonly deps: WorkerRunsDeps) {
     for (const [kind, adapter] of deps.adapters.entries()) this.adapters.set(kind, adapter)
@@ -284,7 +311,7 @@ export class WorkerRuns {
   }
 
   /** Resolve a worker run attribution for a live worker session (usage collector hook). */
-  async resolveWorkerSession(sessionId: string): Promise<{ readonly botId: string; readonly activityId: string; readonly workerRunId: string } | undefined> {
+  async resolveWorkerSession(sessionId: string): Promise<{ readonly botId: string; readonly issueId?: string; readonly workerRunId: string } | undefined> {
     if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined
     try {
       const domain = await this.deps.ready
@@ -294,11 +321,11 @@ export class WorkerRuns {
         const matches = run.sessionId === sessionId || run.handle?.sessionId === sessionId
         if (!matches) continue
         if (!isTerminalWorkerState(run.state)) {
-          return { botId: run.botId, activityId: run.activityId, workerRunId: run.workerRunId }
+          return { botId: run.botId, ...(run.issueId === undefined ? {} : { issueId: run.issueId }), workerRunId: run.workerRunId }
         }
         fallback = run
       }
-      return fallback === undefined ? undefined : { botId: fallback.botId, activityId: fallback.activityId, workerRunId: fallback.workerRunId }
+      return fallback === undefined ? undefined : { botId: fallback.botId, ...(fallback.issueId === undefined ? {} : { issueId: fallback.issueId }), workerRunId: fallback.workerRunId }
     } catch {
       return undefined
     }
@@ -309,7 +336,7 @@ export class WorkerRuns {
     if (typeof workerRunId !== 'string' || workerRunId.length === 0 || workerRunId.length > 200) {
       throw new WorkerRunError('bots/invalid', 'invalid workerRunId: invalid', { field: 'workerRunId', reason: 'invalid' })
     }
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     const domain = await this.deps.ready
     return domain.table('worker_runs').get(workerRunId) as unknown as WorkerRunRecord | undefined
   }
@@ -317,17 +344,17 @@ export class WorkerRuns {
   /** List worker runs sorted newest first. */
   async listRuns(filter?: {
     readonly botId?: string
-    readonly activityId?: string
+    readonly issueId?: string
     readonly state?: WorkerState
     readonly adapter?: WorkerAdapterKind
   }): Promise<WorkerRunRecord[]> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     const domain = await this.deps.ready
     const rows: WorkerRunRecord[] = []
     for (const [, row] of domain.table('worker_runs').entries()) {
       const run = row as unknown as WorkerRunRecord
       if (filter?.botId !== undefined && run.botId !== filter.botId) continue
-      if (filter?.activityId !== undefined && run.activityId !== filter.activityId) continue
+      if (filter?.issueId !== undefined && run.issueId !== filter.issueId) continue
       if (filter?.state !== undefined && run.state !== filter.state) continue
       if (filter?.adapter !== undefined && run.adapter !== filter.adapter) continue
       rows.push(run)
@@ -349,9 +376,9 @@ export class WorkerRuns {
   }
 
   /**
-   * Create a queued WorkerRun for one owned Activity and enqueue its
-   * `worker_start` scheduler job. Adapter availability is checked eagerly so
-   * callers get `agent_unavailable` without creating a run.
+   * Create a queued WorkerRun for one owned Matter issue (or the Bot's bound
+   * issue) and enqueue its `worker_start` scheduler job. Adapter availability
+   * is checked eagerly so callers get `agent_unavailable` without creating a run.
    */
   async startRun(input: StartWorkerRunInput): Promise<WorkerRunRecord> {
     if (!isRecord(input)) throw new WorkerRunError('bots/invalid', 'invalid worker input: must-be-object', { field: 'input', reason: 'must-be-object' })
@@ -375,28 +402,48 @@ export class WorkerRuns {
     const worktree = this.normalizeWorktree(input.worktree)
     const budgets = this.normalizeBudgets(input.budgets)
     const permissionMode = optionalBoundedString(input.permissionMode, 'permissionMode', 100)
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     const bot = await this.loadBot(botId)
     if (bot === undefined || bot.archivedAt !== undefined) {
       throw new WorkerRunError('bots/not-found', `bot "${botId}" does not exist`, { botId })
     }
-    let activityId = typeof input.activityId === 'string' && input.activityId.length > 0 ? input.activityId : undefined
-    if (activityId === undefined) {
-      // Pick the Bot's most recently updated non-terminal Activity.
-      const domain = await this.deps.ready
-      let best: ActivitySidecarRecord | undefined
-      for (const [, row] of domain.table('activity_sidecar').entries()) {
-        const sidecar = row as unknown as ActivitySidecarRecord
-        if (sidecar.botId !== botId) continue
-        if (sidecar.status === 'done' || sidecar.status === 'canceled' || sidecar.status === 'duplicate') continue
-        if (best === undefined || sidecar.updatedAt > best.updatedAt) best = sidecar
+    const hostId = normalizeHostId(bot.hostId)
+    if (hostId !== LOCAL_HOST_ID) {
+      try {
+        resolveBotHost(this.deps.ctx, this.deps.config, hostId)
+      } catch (error) {
+        const mapped = mapExecHostFailure(error)
+        if (mapped !== undefined) throw this.execHostRunError(mapped)
+        throw error
       }
-      if (best === undefined) {
-        throw new WorkerRunError('bots/not-found', 'no active Activity is available for this Bot', { botId })
+      if (adapterKind !== 'dsh-session') {
+        throw new WorkerRunError(
+          WORKER_ERROR_CODES.execHostUnsupported,
+          `worker adapter "${adapterKind}" does not support execution host "${hostId}"`,
+          { adapter: adapterKind, hostId, reason: 'adapter-host-unsupported' },
+        )
       }
-      activityId = best.activityId
+      try {
+        requireRemoteSessionServices(this.deps.ctx)
+      } catch (error) {
+        const mapped = mapExecHostFailure(error)
+        if (mapped !== undefined) throw this.execHostRunError(mapped)
+        throw error
+      }
     }
-    await this.deps.activity.requireOwnedSidecar(activityId, botId)
+    const domain = await this.deps.ready
+    let issueId = typeof input.issueId === 'string' && input.issueId.length > 0 ? input.issueId : undefined
+    if (issueId === undefined) {
+      // Use the Bot's most recently bound Matter issue from bot_links/worker_runs.
+      const bound = boundIssueOf(domain, botId)
+      if (bound === undefined) {
+        throw new WorkerRunError('bots/not-found', 'no Matter issue is bound to this Bot', { botId })
+      }
+      issueId = bound
+    }
+    if (!botOwnsIssue(domain, botId, issueId)) {
+      throw new WorkerRunError('bots/forbidden', 'issue is not bound to this Bot', { reason: 'issue-not-bound', issueId })
+    }
     const adapter = this.adapters.get(adapterKind)
     if (adapter === undefined) {
       throw new WorkerRunError(
@@ -419,7 +466,7 @@ export class WorkerRuns {
       )
     }
     const spec: WorkerSpec = {
-      activityId,
+      issueId,
       goal,
       ...(instructions === undefined ? {} : { instructions }),
       ...(acceptance === undefined ? {} : { acceptance }),
@@ -435,18 +482,15 @@ export class WorkerRuns {
     const maxAttempts = Math.max(1, this.deps.config.scheduler.maxAttempts)
     let run: WorkerRunRecord | undefined
     await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
-      const sidecar = domain.table('activity_sidecar').get(activityId as string) as unknown as ActivitySidecarRecord | undefined
-      if (sidecar === undefined || sidecar.botId !== botId) {
-        throw new WorkerRunError('bots/forbidden', 'activity belongs to another Bot', { reason: 'activity-owned-by-other-bot' })
-      }
+      const domain = await this.deps.store.openDomainForWrite()
       run = {
         workerRunId,
-        activityId: activityId as string,
+        issueId,
         botId,
-        hostId: bot.hostId ?? 'local',
+        hostId,
         adapter: adapterKind,
         state: 'queued',
+        status: 'queued',
         attempt: 0,
         maxAttempts,
         spec,
@@ -456,21 +500,21 @@ export class WorkerRuns {
         ...(typeof input.requestId === 'string' ? { requestId: input.requestId } : {}),
       }
       await domain.table('worker_runs').put(workerRunId, run as never)
-      await this.deps.activity.touchRevision(domain, { scope: 'worker', botId, activityId })
+      await this.deps.store.touchRevision(domain, { scope: 'worker', botId, issueId, workerRunId })
     })
     const created = run as unknown as WorkerRunRecord
     try {
       const submitted = await this.deps.scheduler.submitJob({
         kind: 'worker_start',
         botId,
-        activityId: created.activityId,
+        ...(created.issueId === undefined ? {} : { issueId: created.issueId }),
         workerRunId: created.workerRunId,
         idempotencyKey: `worker:${created.workerRunId}:start`,
         maxAttempts,
         payload: { workerRunId: created.workerRunId },
       })
       await this.deps.queue.run(async () => {
-        const domain = await this.deps.activity.openDomainForWrite()
+        const domain = await this.deps.store.openDomainForWrite()
         const current = domain.table('worker_runs').get(created.workerRunId) as unknown as WorkerRunRecord | undefined
         if (current === undefined) return
         await domain.table('worker_runs').put(created.workerRunId, { ...current, jobId: submitted.job.jobId, updatedAt: this.deps.now(), rev: current.rev + 1 } as never)
@@ -478,7 +522,7 @@ export class WorkerRuns {
     } catch (error) {
       this.log('warn', 'enqueue-failed', {
         botId,
-        activityId: created.activityId,
+        ...(created.issueId === undefined ? {} : { issueId: created.issueId }),
         workerRunId: created.workerRunId,
         code: isRecord(error) && typeof error.code === 'string' ? error.code : 'unknown',
       })
@@ -502,7 +546,7 @@ export class WorkerRuns {
       } catch (error) {
         this.log('warn', 'stop-failed', {
           botId,
-          activityId: run.activityId,
+          ...(run.issueId === undefined ? {} : { issueId: run.issueId }),
           workerRunId,
           code: isRecord(error) && typeof error.code === 'string' ? error.code : 'unknown',
         })
@@ -574,12 +618,13 @@ export class WorkerRuns {
     const now = this.deps.now()
     const maxAttempts = Math.max(1, this.deps.config.scheduler.maxAttempts)
     await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const current = domain.table('worker_runs').get(workerRunId) as unknown as WorkerRunRecord | undefined
       if (current === undefined) throw new WorkerRunError('bots/not-found', `worker run "${workerRunId}" does not exist`, { workerRunId })
       const next: WorkerRunRecord = {
         ...current,
         state: 'queued',
+        status: 'queued',
         attempt: 0,
         maxAttempts,
         error: undefined,
@@ -594,19 +639,19 @@ export class WorkerRuns {
         rev: current.rev + 1,
       }
       await domain.table('worker_runs').put(workerRunId, next as never)
-      await this.deps.activity.touchRevision(domain, { scope: 'worker', botId: next.botId, activityId: next.activityId })
+      await this.deps.store.touchRevision(domain, { scope: 'worker', botId: next.botId, ...(next.issueId === undefined ? {} : { issueId: next.issueId }), workerRunId: next.workerRunId })
     })
     const submitted = await this.deps.scheduler.submitJob({
       kind: 'worker_retry',
       botId: run.botId,
-      activityId: run.activityId,
+      ...(run.issueId === undefined ? {} : { issueId: run.issueId }),
       workerRunId,
       idempotencyKey: `worker:${workerRunId}:retry:${(run.replayCount ?? 0) + 1}`,
       maxAttempts,
       payload: { workerRunId },
     })
     await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const current = domain.table('worker_runs').get(workerRunId) as unknown as WorkerRunRecord | undefined
       if (current === undefined) return
       await domain.table('worker_runs').put(workerRunId, { ...current, jobId: submitted.job.jobId, updatedAt: this.deps.now(), rev: current.rev + 1 } as never)
@@ -621,7 +666,7 @@ export class WorkerRuns {
   async reconcile(): Promise<void> {
     if (this.reconciling !== undefined) return await this.reconciling
     this.reconciling = (async () => {
-      await this.deps.activity.ensureInitialized()
+      await this.deps.store.ensureInitialized()
       const domain = await this.deps.ready
       const runs = [...domain.table('worker_runs').entries()]
         .map(([, row]) => row as unknown as WorkerRunRecord)
@@ -632,7 +677,7 @@ export class WorkerRuns {
         } catch (error) {
           this.log('warn', 'reconcile-failed', {
             botId: run.botId,
-            activityId: run.activityId,
+            ...(run.issueId === undefined ? {} : { issueId: run.issueId }),
             workerRunId: run.workerRunId,
             code: isRecord(error) && typeof error.code === 'string' ? error.code : 'unknown',
           })
@@ -708,7 +753,7 @@ export class WorkerRuns {
         result: { ...result, status: 'succeeded' },
         eventKind: 'worker/settled',
         wakeKind: 'worker-settled',
-        requiredAction: 'Review the settled worker result and close or update the Activity with activity_settle.',
+        requiredAction: 'Review the settled worker result in Matter ISS/Timeline and update the issue or Timeline report.',
       })
       await this.deps.scheduler.settleWorkerJobs(run.workerRunId, 'done')
       return
@@ -719,7 +764,7 @@ export class WorkerRuns {
         error: { code: WORKER_ERROR_CODES.canceled, message: 'worker canceled', retryable: false },
         eventKind: 'worker/failed',
         wakeKind: 'worker-settled',
-        requiredAction: 'Inspect the canceled worker and decide the next step or settle the Activity.',
+        requiredAction: 'Inspect the canceled worker in Matter ISS/Timeline and decide the next step.',
       })
       await this.deps.scheduler.settleWorkerJobs(run.workerRunId, 'canceled', 'worker-canceled')
       return
@@ -732,7 +777,7 @@ export class WorkerRuns {
           error: { ...info, retryable: false, message: truncateSummaryBytes(info.message, 512) },
           eventKind: 'worker/dead',
           wakeKind: 'worker-settled',
-          requiredAction: 'Inspect the dead-lettered worker result with activity_get and decide the next step or settle the Activity.',
+          requiredAction: 'Inspect the dead-lettered worker result in Matter ISS/Timeline and decide the next step.',
         })
         await this.deps.scheduler.settleWorkerJobs(run.workerRunId, 'dead', info.code)
         return
@@ -760,7 +805,7 @@ export class WorkerRuns {
       error: { ...info, message: truncateSummaryBytes(info.message, 512) },
       eventKind: dead ? 'worker/dead' : 'worker/failed',
       wakeKind: 'worker-settled',
-      requiredAction: 'Inspect the failed worker result with activity_get and decide the next step or settle the Activity.',
+      requiredAction: 'Inspect the failed worker result in Matter ISS/Timeline and decide the next step.',
     })
     await this.deps.scheduler.settleWorkerJobs(run.workerRunId, 'dead', info.code)
   }
@@ -768,12 +813,13 @@ export class WorkerRuns {
   private async requeueRun(run: WorkerRunRecord, code: string): Promise<void> {
     const now = this.deps.now()
     await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const current = domain.table('worker_runs').get(run.workerRunId) as unknown as WorkerRunRecord | undefined
       if (current === undefined || isTerminalWorkerState(current.state)) return
       const next: WorkerRunRecord = {
         ...current,
         state: 'queued',
+        status: 'queued',
         error: { code, message: 'requeued after interruption', retryable: true },
         leaseOwner: undefined,
         leaseUntil: undefined,
@@ -781,14 +827,14 @@ export class WorkerRuns {
         rev: current.rev + 1,
       }
       await domain.table('worker_runs').put(run.workerRunId, next as never)
-      await this.deps.activity.touchRevision(domain, { scope: 'worker', botId: next.botId, activityId: next.activityId })
+      await this.deps.store.touchRevision(domain, { scope: 'worker', botId: next.botId, ...(next.issueId === undefined ? {} : { issueId: next.issueId }), workerRunId: next.workerRunId })
     })
     if (run.attempt >= run.maxAttempts) return
     const remaining = Math.max(1, run.maxAttempts - run.attempt)
     await this.deps.scheduler.submitJob({
       kind: 'worker_retry',
       botId: run.botId,
-      activityId: run.activityId,
+      ...(run.issueId === undefined ? {} : { issueId: run.issueId }),
       workerRunId: run.workerRunId,
       idempotencyKey: `worker:${run.workerRunId}:reconcile:${run.attempt}:${run.rev}`,
       maxAttempts: remaining,
@@ -806,6 +852,7 @@ export class WorkerRuns {
       const next: WorkerRunRecord = {
         ...run,
         state: 'canceled',
+        status: 'canceled',
         error: { code: 'bot-archived', message: 'bot archived', retryable: false },
         finishedAt: now,
         updatedAt: now,
@@ -837,12 +884,35 @@ export class WorkerRuns {
     }
     void this.deps.now()
     const attempt = Math.max(initial.attempt + 1, job.attempts)
+    const hostId = normalizeHostId(initial.hostId)
+    let remoteHost: SshResolvedHost | undefined
+    if (hostId !== LOCAL_HOST_ID) {
+      try {
+        const resolved = resolveBotHost(this.deps.ctx, this.deps.config, hostId)
+        if (resolved.kind !== 'ssh') throw new ExecHostFailure('invalid', 'unsupported-host', `unsupported execution host "${hostId}"`)
+        if (initial.adapter !== 'dsh-session') {
+          await this.failAttempt(initial, {
+            code: WORKER_ERROR_CODES.execHostUnsupported,
+            message: `worker adapter "${initial.adapter}" does not support execution host "${hostId}"`,
+            retryable: false,
+          }, job, attempt)
+          return
+        }
+        requireRemoteSessionServices(this.deps.ctx)
+        remoteHost = resolved
+      } catch (error) {
+        const mapped = mapExecHostFailure(error)
+        const info = mapped !== undefined ? execHostFailureToWorkerInfo(mapped) : toWorkerErrorInfo(error)
+        await this.failAttempt(initial, info, job, attempt)
+        return
+      }
+    }
     const adapter = this.adapters.get(initial.adapter)
     if (adapter === undefined) {
       await this.failAttempt(initial, { code: WORKER_ERROR_CODES.agentUnavailable, message: `worker adapter "${initial.adapter}" is unavailable`, retryable: false }, job, attempt)
       return
     }
-    // Pre-run budget check (sidecar Activity budget and WorkerSpec budgets).
+    // Pre-run budget check (WorkerSpec caps against the DSH usage projection).
     const preBudget = await this.checkBudgets(initial)
     if (preBudget.exceeded) {
       await this.settleBudgetExceeded(initial, preBudget, context, attempt)
@@ -872,34 +942,66 @@ export class WorkerRuns {
       await this.failAttempt(initial, { ...info, retryable: false }, job, attempt)
       return
     }
-    // Resolve or create the managed worktree cwd.
+    // Resolve the worker cwd. The local path prefers DSH native `ctx.worktrees`
+    // (created by the adapter on the worker session); the `WorktreeManager` gap
+    // adapter is used when the native service is absent, rejected, or for remote
+    // execution hosts. S5b adapters (Orca/Matter) hand worktree creation to their
+    // external surface; they never create a local worktree.
     let worktree = initial.worktree
     let worktreeId = initial.worktreeId
-    // S5b adapters (Orca/Matter) hand worktree creation to their external
-    // surface; they must not create a second local managed worktree.
+    let worktreeStrategy: 'dsh-worktrees' | 'worktree-adapter' | undefined
     const externalS5bAdapter = initial.adapter === 'orca-orcad' || initial.adapter === 'matter-channel'
+    const repo = initial.spec.repo
+    const wantsWorktree = repo !== undefined && this.deps.config.worktree.enabled && !externalS5bAdapter
     if (worktree === undefined && !externalS5bAdapter) {
+      if (wantsWorktree && remoteHost === undefined && initial.adapter === 'dsh-session' && this.hasNativeWorktrees()) {
+        // The worker session itself is created in the repository checkout and the
+        // adapter creates/enters the DSH worktree through `ctx.worktrees.create`.
+        worktreeStrategy = 'dsh-worktrees'
+      } else {
+        try {
+          const resolved = await this.prepareWorktree(initial, hostId)
+          worktree = resolved.path
+          worktreeId = resolved.worktreeId
+          if (wantsWorktree) worktreeStrategy = 'worktree-adapter'
+        } catch (error) {
+          const info = error instanceof WorktreeError
+            ? { code: error.code, message: error.message, retryable: error.code === 'worktree/locked' || error.code === 'worktree/host-unavailable' }
+            : toWorkerErrorInfo(error)
+          await this.failAttempt(initial, info, job, attempt)
+          return
+        }
+      }
+    }
+    let sessionCwd: string
+    let remoteCwd: string | undefined
+    if (remoteHost !== undefined) {
+      const targetRemoteDir = worktree ?? bot.homeDir
       try {
-        const resolved = await this.prepareWorktree(initial)
-        worktree = resolved.path
-        worktreeId = resolved.worktreeId
+        const prepared = await createRemoteWorkspacePlaceholder(this.deps.ctx, remoteHost, targetRemoteDir, context.signal)
+        sessionCwd = prepared.placeholderDir
+        remoteCwd = prepared.remoteCwd
       } catch (error) {
-        const info = error instanceof WorktreeError
-          ? { code: error.code, message: error.message, retryable: error.code === 'worktree/locked' }
-          : toWorkerErrorInfo(error)
+        const mapped = mapExecHostFailure(error)
+        const info = mapped !== undefined ? execHostFailureToWorkerInfo(mapped) : toWorkerErrorInfo(error)
         await this.failAttempt(initial, info, job, attempt)
         return
       }
+    } else if (worktreeStrategy === 'dsh-worktrees') {
+      sessionCwd = repo as string
+    } else {
+      sessionCwd = worktree ?? bot.homeDir
     }
     // Mark the run starting and emit worker/started for this attempt.
     const startingNow = this.deps.now()
     const started = await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const current = domain.table('worker_runs').get(workerRunId) as unknown as WorkerRunRecord | undefined
       if (current === undefined || isTerminalWorkerState(current.state)) return undefined
       const next: WorkerRunRecord = {
         ...current,
         state: 'starting',
+        status: 'starting',
         attempt,
         ...(worktree === undefined ? {} : { worktree }),
         ...(worktreeId === undefined ? {} : { worktreeId }),
@@ -912,40 +1014,60 @@ export class WorkerRuns {
         rev: current.rev + 1,
       }
       await domain.table('worker_runs').put(workerRunId, next as never)
-      const sidecar = domain.table('activity_sidecar').get(next.activityId) as unknown as ActivitySidecarRecord | undefined
-      await this.deps.activity.appendEvent(domain, {
-        activityId: next.activityId,
-        botId: next.botId,
-        at: startingNow,
-        kind: 'worker/started',
-        actor: { kind: 'system' },
-        ...(sidecar === undefined ? {} : { baseRev: sidecar.rev, rev: sidecar.rev }),
-        summary: `worker started run=${workerRunId} adapter=${next.adapter} attempt=${attempt}`,
-        mail: 'none',
-      })
-      await this.deps.activity.touchRevision(domain, { scope: 'worker', botId: next.botId, activityId: next.activityId })
+      await this.deps.store.touchRevision(domain, { scope: 'worker', botId: next.botId, ...(next.issueId === undefined ? {} : { issueId: next.issueId }), workerRunId: next.workerRunId })
       return next
     })
     if (started === undefined) return
     this.deps.metrics?.increment('worker_start_total', 1, { adapter: started.adapter })
-    const cwd = worktree ?? bot.homeDir
-    try {
-      await mkdir(cwd, { recursive: true, mode: 0o700 })
-    } catch {
-      // Adapter start reports cwd failures through its own error classification.
+    if (hostId === LOCAL_HOST_ID) {
+      try {
+        await mkdir(sessionCwd, { recursive: true, mode: 0o700 })
+      } catch {
+        // Adapter start reports cwd failures through its own error classification.
+      }
     }
     const startCtx = {
       workerRunId,
       botId: started.botId,
       signal: context.signal,
-      worktree: cwd,
+      worktree: sessionCwd,
+      ...(repo === undefined ? {} : { repo }),
+      ...(worktreeStrategy === undefined ? {} : { worktreeStrategy }),
+      hostId,
+      ...(remoteHost === undefined ? {} : { execHostHandle: remoteHost.handle, remoteCwd: remoteCwd ?? worktree ?? bot.homeDir }),
       attempt,
       ...(initial.handle === undefined ? {} : { previousHandle: initial.handle }),
       ...(permissionSnapshot === undefined ? {} : { permissionSnapshot }),
     }
     let handle: WorkerHandle
     try {
-      handle = await adapter.start(started.spec, startCtx)
+      try {
+        handle = await adapter.start(started.spec, startCtx)
+      } catch (error) {
+        const code = isRecord(error) && typeof error.code === 'string' ? error.code : undefined
+        if (worktreeStrategy === 'dsh-worktrees' && (code === 'worktree_native_rejected' || code === 'worktree_native_unavailable')) {
+          // §3.4 degradation: record the gap, then retry once through the gap adapter.
+          this.log('warn', 'worktree-native-fallback', {
+            botId: started.botId,
+            ...(started.issueId === undefined ? {} : { issueId: started.issueId }),
+            workerRunId: started.workerRunId,
+            code,
+          })
+          const fallback = await this.prepareWorktree(initial, hostId)
+          worktree = fallback.path
+          worktreeId = fallback.worktreeId
+          worktreeStrategy = 'worktree-adapter'
+          const retryCtx = {
+            ...startCtx,
+            worktree: fallback.path,
+            worktreeStrategy: 'worktree-adapter' as const,
+          }
+          handle = { ...(await adapter.start(started.spec, retryCtx)), worktreeAdapter: 'worktree-adapter' }
+          await this.persistWorktreeSelection(started.workerRunId, fallback.path, fallback.worktreeId, 'worktree-adapter')
+        } else {
+          throw error
+        }
+      }
     } catch (error) {
       if (context.budgetExceeded()) {
         const budget = await this.checkBudgets(started)
@@ -959,15 +1081,19 @@ export class WorkerRuns {
     const effectiveSnapshot = handle.permissionSnapshot ?? permissionSnapshot
     const runningNow = this.deps.now()
     const running = await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const current = domain.table('worker_runs').get(workerRunId) as unknown as WorkerRunRecord | undefined
       if (current === undefined || isTerminalWorkerState(current.state)) return undefined
       const next: WorkerRunRecord = {
         ...current,
         state: 'running',
+        status: 'running',
         handle,
         ...(handle.sessionId === undefined ? {} : { sessionId: handle.sessionId }),
-        ...(handle.worktree === undefined ? {} : { worktree: handle.worktree }),
+        ...(worktreeStrategy === 'dsh-worktrees' && handle.worktree !== undefined && handle.worktree !== repo ? { worktree: handle.worktree } : handle.worktree === undefined ? {} : { worktree: handle.worktree }),
+        ...(worktreeStrategy === 'worktree-adapter'
+          ? { worktreeAdapter: 'worktree-adapter' as const }
+          : (handle.worktreeAdapter === undefined ? {} : { worktreeAdapter: handle.worktreeAdapter })),
         ...(handle.worktreeId === undefined ? {} : { worktreeId: handle.worktreeId }),
         ...(effectiveSnapshot === undefined ? {} : { permissionSnapshot: effectiveSnapshot }),
         heartbeatAt: runningNow,
@@ -975,7 +1101,7 @@ export class WorkerRuns {
         rev: current.rev + 1,
       }
       await domain.table('worker_runs').put(workerRunId, next as never)
-      await this.deps.activity.touchRevision(domain, { scope: 'worker', botId: next.botId, activityId: next.activityId })
+      await this.deps.store.touchRevision(domain, { scope: 'worker', botId: next.botId, ...(next.issueId === undefined ? {} : { issueId: next.issueId }), workerRunId: next.workerRunId })
       return next
     })
     if (running === undefined) {
@@ -1025,7 +1151,7 @@ export class WorkerRuns {
         error: { code: WORKER_ERROR_CODES.canceled, message: truncateSummaryBytes(stopReason ?? 'worker canceled', 512), retryable: false },
         eventKind: 'worker/failed',
         wakeKind: 'worker-settled',
-        requiredAction: 'Inspect the canceled worker and decide the next step or settle the Activity.',
+        requiredAction: 'Inspect the canceled worker in Matter ISS/Timeline and decide the next step.',
       })
       if (canceled) await this.deps.scheduler.settleWorkerJobs(workerRunId, 'canceled', 'worker-canceled')
       return
@@ -1059,7 +1185,7 @@ export class WorkerRuns {
         result: { ...result, status: 'succeeded' },
         eventKind: 'worker/settled',
         wakeKind: 'worker-settled',
-        requiredAction: 'Review the worker result and close or update the Activity with activity_settle.',
+        requiredAction: 'Review the settled worker result in Matter ISS/Timeline and update the issue or Timeline report.',
       })
       return
     }
@@ -1069,7 +1195,7 @@ export class WorkerRuns {
         error: { code: WORKER_ERROR_CODES.canceled, message: 'worker canceled', retryable: false },
         eventKind: 'worker/failed',
         wakeKind: 'worker-settled',
-        requiredAction: 'Inspect the canceled worker and decide the next step or settle the Activity.',
+        requiredAction: 'Inspect the canceled worker in Matter ISS/Timeline and decide the next step.',
       })
       if (canceled) await this.deps.scheduler.settleWorkerJobs(workerRunId, 'canceled', 'worker-canceled')
       return
@@ -1095,7 +1221,7 @@ export class WorkerRuns {
         error: deadInfo,
         eventKind: 'worker/dead',
         wakeKind: 'worker-settled',
-        requiredAction: 'Inspect the dead-lettered worker result with activity_get and decide the next step or settle the Activity.',
+        requiredAction: 'Inspect the dead-lettered worker result in Matter ISS/Timeline and decide the next step.',
         attempt,
         jobId: job.jobId,
       })
@@ -1251,12 +1377,13 @@ export class WorkerRuns {
     if (canRetry) {
       const now = this.deps.now()
       await this.deps.queue.run(async () => {
-        const domain = await this.deps.activity.openDomainForWrite()
+        const domain = await this.deps.store.openDomainForWrite()
         const current = domain.table('worker_runs').get(run.workerRunId) as unknown as WorkerRunRecord | undefined
         if (current === undefined || isTerminalWorkerState(current.state)) return
         const next: WorkerRunRecord = {
           ...current,
           state: 'queued',
+          status: 'queued',
           attempt,
           error: safeInfo,
           leaseOwner: undefined,
@@ -1265,18 +1392,7 @@ export class WorkerRuns {
           rev: current.rev + 1,
         }
         await domain.table('worker_runs').put(run.workerRunId, next as never)
-        const sidecar = domain.table('activity_sidecar').get(next.activityId) as unknown as ActivitySidecarRecord | undefined
-        await this.deps.activity.appendEvent(domain, {
-          activityId: next.activityId,
-          botId: next.botId,
-          at: now,
-          kind: 'worker/failed',
-          actor: { kind: 'system' },
-          ...(sidecar === undefined ? {} : { baseRev: sidecar.rev, rev: sidecar.rev }),
-          summary: `worker attempt failed run=${next.workerRunId} attempt=${attempt} code=${safeInfo.code} retryable=true`,
-          mail: 'none',
-        })
-        await this.deps.activity.touchRevision(domain, { scope: 'worker', botId: next.botId, activityId: next.activityId })
+        await this.deps.store.touchRevision(domain, { scope: 'worker', botId: next.botId, ...(next.issueId === undefined ? {} : { issueId: next.issueId }), workerRunId: next.workerRunId })
       })
       throw new SchedulerJobError(safeInfo.code, safeInfo.message, true)
     }
@@ -1287,7 +1403,7 @@ export class WorkerRuns {
       ...(result === undefined ? {} : { result }),
       eventKind: dead ? 'worker/dead' : 'worker/failed',
       wakeKind: 'worker-settled',
-      requiredAction: 'Inspect the failed worker result with activity_get and decide the next step or settle the Activity.',
+      requiredAction: 'Inspect the failed worker result in Matter ISS/Timeline and decide the next step.',
       attempt,
       jobId: job.jobId,
     })
@@ -1300,7 +1416,7 @@ export class WorkerRuns {
       error: { code: WORKER_ERROR_CODES.canceled, message: truncateSummaryBytes(reason, 512), retryable: false },
       eventKind: 'worker/failed',
       wakeKind: 'worker-settled',
-      requiredAction: 'Inspect the canceled worker and decide the next step or settle the Activity.',
+      requiredAction: 'Inspect the canceled worker in Matter ISS/Timeline and decide the next step.',
     })
   }
 
@@ -1316,7 +1432,7 @@ export class WorkerRuns {
       error: { code: WORKER_ERROR_CODES.budgetExceeded, message: summary, retryable: false },
       eventKind: 'activity/budget-exceeded',
       wakeKind: 'worker-settled',
-      requiredAction: 'Review the Activity budget and settle or adjust it; the worker was stopped and the main status was not changed.',
+      requiredAction: 'Review the worker budget from the DSH usage projection and decide the next step.',
       attempt,
       eventSummaryOverride: summary,
     })
@@ -1327,7 +1443,7 @@ export class WorkerRuns {
 
   private fallbackBudget(run: WorkerRunRecord): BudgetState {
     return {
-      activityId: run.activityId,
+      ...(run.issueId === undefined ? {} : { issueId: run.issueId }),
       tokens: 0,
       costMicros: 0,
       ...(run.spec.budgets?.maxTokens === undefined ? {} : { maxTokens: run.spec.budgets.maxTokens }),
@@ -1350,15 +1466,22 @@ export class WorkerRuns {
   }): Promise<boolean> {
     const now = this.deps.now()
     const outcome = await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const current = domain.table('worker_runs').get(run.workerRunId) as unknown as WorkerRunRecord | undefined
       if (current === undefined) return undefined
       // Idempotent settlement: a terminal row is never rewritten.
       if (isTerminalWorkerState(current.state)) return undefined
+      const summaryValue = settle.result?.summary === undefined
+        ? undefined
+        : truncateSummaryBytes(settle.result.summary, WORKER_SUMMARY_MAX_BYTES)
+      const prLink = settle.result?.links?.find(link => link.kind === 'pr')?.value
       const next: WorkerRunRecord = {
         ...current,
         state: settle.state,
+        status: settle.state,
         ...(settle.result === undefined ? {} : { result: settle.result }),
+        ...(summaryValue === undefined ? {} : { summary: summaryValue }),
+        ...(prLink === undefined ? {} : { prUrl: truncateSummaryBytes(prLink, 1024) }),
         error: settle.error,
         finishedAt: now,
         leaseOwner: undefined,
@@ -1368,7 +1491,6 @@ export class WorkerRuns {
         ...(settle.attempt === undefined ? {} : { attempt: settle.attempt }),
       }
       await domain.table('worker_runs').put(current.workerRunId, next as never)
-      const sidecar = domain.table('activity_sidecar').get(next.activityId) as unknown as ActivitySidecarRecord | undefined
       const evidence = normalizeEvidence(next.result?.evidence) ?? []
       const evidenceRefs = evidence.slice(0, 5).map(item => truncateSummaryBytes(`${item.kind}:${item.ref}${item.note === undefined ? '' : ` (${item.note})`}`, 1024))
       const summaryText = settle.eventSummaryOverride ?? (() => {
@@ -1379,31 +1501,20 @@ export class WorkerRuns {
         if (next.result !== undefined && next.result.summary.length > 0) parts.push(`summary=${truncateSummaryBytes(next.result.summary, 512)}`)
         return parts.join(' ')
       })()
-      const event: ActivityEventRecord = await this.deps.activity.appendEvent(domain, {
-        activityId: next.activityId,
-        botId: next.botId,
-        at: now,
-        kind: settle.eventKind,
-        actor: { kind: 'system' },
-        ...(sidecar === undefined ? {} : { baseRev: sidecar.rev, rev: sidecar.rev }),
-        requestId: `activity:${next.activityId}:worker:${next.workerRunId}:settle`,
-        summary: truncateSummaryBytes(summaryText, 4096),
-        mail: 'none',
-      })
-      await this.deps.activity.touchRevision(domain, { scope: 'worker', botId: next.botId, activityId: next.activityId })
+      await this.deps.store.touchRevision(domain, { scope: 'worker', botId: next.botId, ...(next.issueId === undefined ? {} : { issueId: next.issueId }), workerRunId: next.workerRunId })
       this.deps.metrics?.increment('worker_settle_total', 1, { adapter: next.adapter, status: next.state })
       this.log('info', 'settled', {
         botId: next.botId,
-        activityId: next.activityId,
+        ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
         workerRunId: next.workerRunId,
         adapter: next.adapter,
         code: next.error?.code,
         durationMs: next.startedAt === undefined ? undefined : Math.max(0, now - next.startedAt),
       })
-      return { next, sidecar, event, evidenceRefs }
+      return { next, evidenceRefs, summaryText }
     })
     if (outcome === undefined) return false
-    const { next, sidecar, event, evidenceRefs } = outcome
+    const { next, evidenceRefs, summaryText } = outcome
     const factSource = settle.eventSummaryOverride
       ?? (next.result?.summary !== undefined && next.result.summary.length > 0
         ? next.result.summary
@@ -1413,23 +1524,45 @@ export class WorkerRuns {
     try {
       await this.deps.wake.enqueue({
         botId: next.botId,
-        activityId: next.activityId,
+        ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
+        workerRunId: next.workerRunId,
         kind: settle.wakeKind,
-        idempotencyKey: `activity:${next.activityId}:worker:${next.workerRunId}:settle`,
+        idempotencyKey: `worker:${next.workerRunId}:settle`,
         digestItem: {
-          activityId: next.activityId,
-          displayId: displayIdOf(sidecar ?? { activityId: next.activityId }),
+          ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
+          workerRunId: next.workerRunId,
           kind: settle.eventKind,
           fact: truncateSummaryBytes(factSource, 280),
           requiredAction: settle.requiredAction,
           ...(evidenceRefs.length === 0 ? {} : { completedSteps: evidenceRefs }),
         },
-        sourceEventId: event.eventId,
       })
     } catch (error) {
       this.log('warn', 'wake-enqueue-failed', {
         botId: next.botId,
-        activityId: next.activityId,
+        ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
+        workerRunId: next.workerRunId,
+        code: isRecord(error) && typeof error.code === 'string' ? error.code : 'unknown',
+      })
+    }
+    // Task projection is fire-and-forget: a Matter failure keeps its retry
+    // intent in matter_intents and never blocks settlement or BotWake.
+    try {
+      await this.deps.projection?.observeWorkerTerminal({
+        workerRunId: next.workerRunId,
+        botId: next.botId,
+        ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
+        ...(next.sessionId === undefined && next.handle?.sessionId === undefined ? {} : { sessionId: next.sessionId ?? next.handle?.sessionId }),
+        status: next.state === 'succeeded' ? 'succeeded' : next.state === 'canceled' ? 'canceled' : next.state === 'dead' ? 'dead' : 'failed',
+        summary: next.result?.summary ?? truncateSummaryBytes(summaryText, 4096),
+        ...(next.result?.evidence === undefined ? {} : { evidence: next.result.evidence }),
+        ...(next.result?.links === undefined ? {} : { links: next.result.links }),
+        at: now,
+      })
+    } catch (error) {
+      this.log('warn', 'projection-failed', {
+        botId: next.botId,
+        ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
         workerRunId: next.workerRunId,
         code: isRecord(error) && typeof error.code === 'string' ? error.code : 'unknown',
       })
@@ -1437,7 +1570,35 @@ export class WorkerRuns {
     return true
   }
 
-  private async prepareWorktree(run: WorkerRunRecord): Promise<{ readonly path: string; readonly worktreeId?: string }> {
+  /** Whether DSH native `ctx.worktrees` is mounted and exposes `create`. */
+  private hasNativeWorktrees(): boolean {
+    const worktrees = getHostService<{ readonly create?: unknown }>(this.deps.ctx, 'worktrees')
+    return worktrees !== undefined && typeof worktrees.create === 'function'
+  }
+
+  /** Persist the worktree path selected by a native fallback retry on the starting run row. */
+  private async persistWorktreeSelection(
+    workerRunId: string,
+    path: string,
+    worktreeId: string | undefined,
+    adapter: 'dsh-worktrees' | 'worktree-adapter',
+  ): Promise<void> {
+    await this.deps.queue.run(async () => {
+      const domain = await this.deps.store.openDomainForWrite()
+      const current = domain.table('worker_runs').get(workerRunId) as unknown as WorkerRunRecord | undefined
+      if (current === undefined || isTerminalWorkerState(current.state)) return
+      await domain.table('worker_runs').put(workerRunId, {
+        ...current,
+        worktree: path,
+        ...(worktreeId === undefined ? {} : { worktreeId }),
+        worktreeAdapter: adapter,
+        updatedAt: this.deps.now(),
+        rev: current.rev + 1,
+      } as never)
+    })
+  }
+
+  private async prepareWorktree(run: WorkerRunRecord, hostId: string): Promise<{ readonly path: string; readonly worktreeId?: string }> {
     const bot = await this.loadBot(run.botId)
     const repo = run.spec.repo
     if (repo === undefined) {
@@ -1452,12 +1613,26 @@ export class WorkerRuns {
       ...(run.spec.worktree?.base === undefined ? {} : { baseBranch: run.spec.worktree.base }),
       ...(run.spec.worktree?.branch === undefined ? {} : { branch: run.spec.worktree.branch }),
       ownerBotId: run.botId,
-      ownerActivityId: run.activityId,
+      ...(run.issueId === undefined ? {} : { ownerIssueId: run.issueId }),
       workerRunId: run.workerRunId,
-      hostId: run.hostId,
+      hostId,
       name: `worker-${run.workerRunId.slice(3, 11)}`,
     })
     return { path: created.path, worktreeId: created.worktreeId }
+  }
+
+  private execHostRunError(error: ExecHostFailure): WorkerRunError {
+    if (error.kind === 'upstream-unavailable') {
+      return new WorkerRunError('bots/upstream-unavailable', error.message, { causeCode: error.reason, reason: error.message, field: 'hostId' })
+    }
+    if (error.kind === 'not-ready') {
+      return new WorkerRunError('bots/not-ready', error.message, {
+        service: typeof error.details.service === 'string' ? error.details.service : 'execHosts',
+        reason: error.reason,
+        field: 'hostId',
+      })
+    }
+    return new WorkerRunError('bots/invalid', error.message, { field: 'hostId', reason: error.reason })
   }
 
   private async loadBot(botId: string): Promise<BotRecord | undefined> {
@@ -1502,47 +1677,35 @@ export class WorkerRuns {
     }
   }
 
+  /**
+   * Check WorkerSpec budget caps against the DSH usage projection of the
+   * worker's session. The retired `activity_usage` ledger no longer feeds
+   * budgets; the usage collector's cached projection state is the token source
+   * (cost is unavailable, so only token caps can trip).
+   */
   private async checkBudgets(run: WorkerRunRecord): Promise<BudgetState> {
-    await this.deps.activity.ensureInitialized()
-    return await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
-      const sidecar = domain.table('activity_sidecar').get(run.activityId) as unknown as ActivitySidecarRecord | undefined
-      const caps = [
-        sidecar?.budget?.maxTokens,
-        run.spec.budgets?.maxTokens,
-      ].filter((value): value is number => typeof value === 'number')
-      const costCaps = [
-        sidecar?.budget?.maxCostMicros,
-        run.spec.budgets?.maxCostMicros,
-      ].filter((value): value is number => typeof value === 'number')
-      const maxTokens = caps.length === 0 ? undefined : Math.min(...caps)
-      const maxCostMicros = costCaps.length === 0 ? undefined : Math.min(...costCaps)
-      if (maxTokens === undefined && maxCostMicros === undefined) {
-        return { activityId: run.activityId, tokens: 0, costMicros: 0, exceeded: false }
-      }
-      let tokens = 0
-      let costMicros = 0
-      for (const [, row] of domain.table('activity_usage').entries()) {
-        const usage = row as unknown as ActivityUsageRecord
-        const matches = usage.activityId === run.activityId || usage.workerRunId === run.workerRunId
-        if (!matches) continue
-        tokens += (usage.input ?? 0) + (usage.output ?? 0) + (usage.reasoning ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0)
-        costMicros += usage.costMicros ?? 0
-      }
-      const tokenExceeded = maxTokens !== undefined && tokens > maxTokens
-      const costExceeded = maxCostMicros !== undefined && costMicros > maxCostMicros
-      return {
-        activityId: run.activityId,
-        tokens,
-        costMicros,
-        ...(maxTokens === undefined ? {} : { maxTokens }),
-        ...(maxCostMicros === undefined ? {} : { maxCostMicros }),
-        exceeded: tokenExceeded || costExceeded,
-        ...(tokenExceeded || costExceeded
-          ? { reason: tokenExceeded && costExceeded ? 'tokens+cost' : tokenExceeded ? 'tokens' : 'cost' }
-          : {}),
-      }
-    })
+    const maxTokens = run.spec.budgets?.maxTokens
+    const maxCostMicros = run.spec.budgets?.maxCostMicros
+    if (maxTokens === undefined && maxCostMicros === undefined) {
+      return { ...(run.issueId === undefined ? {} : { issueId: run.issueId }), tokens: 0, costMicros: 0, exceeded: false }
+    }
+    const sessionId = run.sessionId ?? run.handle?.sessionId
+    const state = sessionId === undefined ? undefined : this.deps.usageProjection?.peek(sessionId)?.state
+    const tokens = state === undefined ? 0 : state.inputTokens + state.outputTokens + state.cacheRead + state.cacheWrite
+    const costMicros = 0
+    const tokenExceeded = maxTokens !== undefined && tokens > maxTokens
+    const costExceeded = maxCostMicros !== undefined && costMicros > maxCostMicros
+    return {
+      ...(run.issueId === undefined ? {} : { issueId: run.issueId }),
+      tokens,
+      costMicros,
+      ...(maxTokens === undefined ? {} : { maxTokens }),
+      ...(maxCostMicros === undefined ? {} : { maxCostMicros }),
+      exceeded: tokenExceeded || costExceeded,
+      ...(tokenExceeded || costExceeded
+        ? { reason: tokenExceeded && costExceeded ? 'tokens+cost' : tokenExceeded ? 'tokens' : 'cost' }
+        : {}),
+    }
   }
 
   private normalizeAdapter(value: unknown): WorkerAdapterKind {
@@ -1605,6 +1768,23 @@ export class WorkerRuns {
   }
 }
 
+/** Latest Matter issue bound to a Bot through `bot_links` or its worker runs. */
+function boundIssueOf(domain: DshBotsDomain, botId: string): string | undefined {
+  let best: { readonly at: number; readonly issueId: string } | undefined
+  for (const [, row] of domain.table('bot_links').entries()) {
+    if (row.botId !== botId || typeof row.issueId !== 'string' || row.issueId.length === 0) continue
+    const at = typeof row.createdAt === 'number' ? row.createdAt : 0
+    if (best === undefined || at > best.at) best = { at, issueId: row.issueId }
+  }
+  if (best !== undefined) return best.issueId
+  for (const [, row] of domain.table('worker_runs').entries()) {
+    if (row.botId !== botId || typeof row.issueId !== 'string' || row.issueId.length === 0) continue
+    const at = typeof row.updatedAt === 'number' ? row.updatedAt : 0
+    if (best === undefined || at > best.at) best = { at, issueId: row.issueId }
+  }
+  return best?.issueId
+}
+
 function isTerminalWorkerStatus(status: WorkerStatus): boolean {
   return status.state === 'succeeded' || status.state === 'failed' || status.state === 'canceled' || status.state === 'dead'
 }
@@ -1612,18 +1792,21 @@ function isTerminalWorkerStatus(status: WorkerStatus): boolean {
 /** Convert a worker run row to the bounded Remote/tool DTO. */
 export function workerRunDto(run: WorkerRunRecord): {
   readonly workerRunId: string
-  readonly activityId: string
+  readonly issueId?: string
   readonly botId: string
   readonly hostId?: string
   readonly adapter: WorkerAdapterKind
   readonly status: WorkerState
   readonly sessionId?: string
   readonly worktree?: string
+  readonly worktreeAdapter?: 'dsh-worktrees' | 'worktree-adapter'
   readonly attempt: number
   readonly maxAttempts?: number
   readonly startedAt?: number
   readonly finishedAt?: number
   readonly summary?: string
+  readonly evidence?: readonly WorkerEvidence[]
+  readonly links?: readonly WorkerLink[]
   readonly error?: WorkerErrorInfo
   readonly updatedAt?: number
 } {
@@ -1631,18 +1814,26 @@ export function workerRunDto(run: WorkerRunRecord): {
   const worktree = run.worktree ?? run.handle?.worktree
   return {
     workerRunId: run.workerRunId,
-    activityId: run.activityId,
+    ...(run.issueId === undefined ? {} : { issueId: run.issueId }),
     botId: run.botId,
     ...(run.hostId === undefined ? {} : { hostId: run.hostId }),
     adapter: run.adapter,
-    status: run.state,
+    status: run.status ?? run.state,
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(worktree === undefined ? {} : { worktree }),
+    ...(run.worktreeAdapter === undefined ? {} : { worktreeAdapter: run.worktreeAdapter }),
+    ...(run.prUrl === undefined ? {} : { prUrl: run.prUrl }),
     attempt: run.attempt,
     maxAttempts: run.maxAttempts,
     ...(run.startedAt === undefined ? {} : { startedAt: run.startedAt }),
     ...(run.finishedAt === undefined ? {} : { finishedAt: run.finishedAt }),
     ...(run.result?.summary === undefined ? {} : { summary: truncateSummaryBytes(run.result.summary, 1024) }),
+    ...(run.result?.evidence === undefined ? {} : { evidence: run.result.evidence.slice(0, 10).map(item => ({
+      kind: item.kind,
+      ref: truncateSummaryBytes(item.ref, 512),
+      ...(item.note === undefined ? {} : { note: truncateSummaryBytes(item.note, 1024) }),
+    })) }),
+    ...(run.result?.links === undefined ? {} : { links: run.result.links.slice(0, 10).map(item => ({ kind: item.kind, value: truncateSummaryBytes(item.value, 1024) })) }),
     ...(run.error === undefined ? {} : { error: { ...run.error, message: truncateSummaryBytes(run.error.message, 512) } }),
     updatedAt: run.updatedAt,
   }

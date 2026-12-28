@@ -1,0 +1,64 @@
+{
+  "startedAt": "2026-12-27T06:07:15.450Z",
+  "checks": {
+    "createBotWroteDurable": true,
+    "getBotMatchesCreate": true,
+    "searchStreamPresent": true,
+    "legacySearchRemoved": true,
+    "searchStreamDoneFrame": true,
+    "remotesRespond": true
+  },
+  "createdBot": {
+    "id": "bot_0a908210-5f52-4136-8f76-e528c338df3c",
+    "name": "RC1 Probe Bot",
+    "folder": "rc1-probe-bot",
+    "homeDir": "/private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/rc1-r2base-8TR7bZ/home/.dsh/bots/rc1-probe-bot",
+    "agentPreset": "matter-bot",
+    "homeSessionId": "session-efbcb7ef-7703-4c44-9c75-7e6cdf08c033",
+    "homeSessionState": "ready"
+  },
+  "snapshotAfterCreate": {
+    "revision": 2,
+    "botIds": [
+      "bot_0a908210-5f52-4136-8f76-e528c338df3c"
+    ],
+    "names": [
+      "RC1 Probe Bot"
+    ]
+  },
+  "detail": {
+    "id": "bot_0a908210-5f52-4136-8f76-e528c338df3c",
+    "name": "RC1 Probe Bot",
+    "folder": "rc1-probe-bot",
+    "rev": 2,
+    "homeSessionAvailable": true
+  },
+  "getBotMatchesCreate": true,
+  "searchSurface": {
+    "hasSearchStream": true,
+    "hasClientSessionsSearchStream": false,
+    "hasLegacySearch": false,
+    "hasSessionControllerSearch": false
+  },
+  "searchStream": {
+    "frameTypes": [
+      "done"
+    ],
+    "done": {
+      "type": "done",
+      "hasMore": false,
+      "available": true,
+      "complete": true
+    },
+    "matchCount": 0,
+    "error": null
+  },
+  "searchStreamFrameShape": true,
+  "remotes": {
+    "getBoardOk": true,
+    "listAutomationsOk": true,
+    "listWorkerRunsOk": true
+  },
+  "ok": true,
+  "finishedAt": "2026-12-27T06:07:15.593Z"
+}

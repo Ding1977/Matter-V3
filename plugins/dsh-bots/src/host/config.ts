@@ -6,6 +6,7 @@
  */
 import type { Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
+import { isValidSshAlias } from '../shared/host-identity.ts'
 
 /**
  * Worker adapter identifiers supported by the S5a surface.
@@ -26,16 +27,19 @@ export type WorkerAdapterName = (typeof WORKER_ADAPTER_NAMES)[number]
 /** Orchestrator mode for the optional Orca bridge. */
 export type OrcaMode = 'disabled' | 'matter-handoff' | 'orcad'
 
-/** Sidebar shell selection for the S7a UI switch. */
-export type SidebarShellMode = 'dsh-bots' | 'official'
+/** Sidebar shell selection (R6): two-column fork default or official one-column fallback. */
+export type SidebarShellMode = 'two-column' | 'official'
 
 /**
- * Deployment default for `Config.ui.sidebarShell`: the Matter shell unless the
- * isolation/deployment environment opts into the official fallback.
+ * Deployment default for `Config.ui.sidebarShell`: the bundled two-column fork
+ * (`@matter/ui-sidebar-two-column`) is the default; `DSH_BOTS_SIDEBAR_SHELL=official`
+ * selects the official one-column `ui-sidebar` fallback. The same environment
+ * variable drives the bundle patch that disables the official row and disables
+ * the fork row, so Host and Client stay aligned.
  * @param env - process environment (injectable for tests).
  */
 export function sidebarShellDefault(env: Readonly<Record<string, string | undefined>> = process.env): SidebarShellMode {
-  return env['DSH_BOTS_SIDEBAR_SHELL'] === 'official' ? 'official' : 'dsh-bots'
+  return env['DSH_BOTS_SIDEBAR_SHELL'] === 'official' ? 'official' : 'two-column'
 }
 
 /** Worker execution and output defaults. */
@@ -110,14 +114,6 @@ export interface OrcaConfig {
   maxPollErrors: number
 }
 
-/** Automation webhook endpoint configuration. */
-export interface AutomationsConfig {
-  /** DSH webServer path prefix for inbound automation webhook events. */
-  webhookPath: string
-  /** Credential reference for the inbound webhook bearer token; never the token itself. */
-  webhookCredentialRef: string
-}
-
 /** Managed worktree settings. */
 export interface WorktreeConfig {
   enabled: boolean
@@ -131,6 +127,29 @@ export interface WorktreeConfig {
 export interface ExecHostConfig {
   enabled: boolean
   aliases?: string[]
+}
+
+/**
+ * Validate the execution-host preflight configuration.
+ * @param execHost - resolved Config.execHost.
+ * @returns list of human-readable configuration problems; empty when valid.
+ */
+export function validateExecHostConfig(execHost: ExecHostConfig): readonly string[] {
+  const problems: string[] = []
+  const aliases = execHost.aliases ?? []
+  const seen = new Set<string>()
+  for (const raw of aliases) {
+    if (typeof raw !== 'string' || !isValidSshAlias(raw)) {
+      problems.push(`invalid SSH alias ${JSON.stringify(raw)}; use a concrete alias without whitespace or leading dash`)
+      continue
+    }
+    if (seen.has(raw)) {
+      problems.push(`duplicate SSH alias ${JSON.stringify(raw)} in execHost.aliases`)
+      continue
+    }
+    seen.add(raw)
+  }
+  return problems
 }
 
 /** Group chat guardrails. */
@@ -174,7 +193,6 @@ export interface Config {
   scheduler: SchedulerConfig
   matter: MatterConfig
   orca: OrcaConfig
-  automations: AutomationsConfig
   worktree: WorktreeConfig
   execHost: ExecHostConfig
   groups: GroupsConfig
@@ -184,7 +202,7 @@ export interface Config {
 
 const workerAdapterSchema = Schema.union([...WORKER_ADAPTER_NAMES] as const)
 const orcaModeSchema = Schema.union(['disabled', 'matter-handoff', 'orcad'] as const)
-const sidebarShellSchema = Schema.union(['dsh-bots', 'official'] as const)
+const sidebarShellSchema = Schema.union(['two-column', 'official'] as const)
 
 /** Schemastery schema applied by the Cordis loader before `apply`. */
 export const Config: Schema<Config> = Schema.object({
@@ -192,7 +210,7 @@ export const Config: Schema<Config> = Schema.object({
     .description('Master switch for the Matter Bots host plugin.'),
   botsRoot: Schema.string().default('~/.dsh/bots')
     .description('Root of Bot home directories; point at ~/.orca/bots to share assets with Orca.'),
-  agentPreset: Schema.string().default('matter')
+  agentPreset: Schema.string().default('matter-bot')
     .description('Agent preset used for Bot Home sessions.'),
   workerPreset: Schema.string().default('matter-worker')
     .description('Agent preset used for Worker sessions and subagents.'),
@@ -271,12 +289,6 @@ export const Config: Schema<Config> = Schema.object({
     requestTimeoutMs: Schema.natural().min(1).default(15000),
     maxPollErrors: Schema.natural().min(1).default(5),
   }),
-  automations: Schema.object({
-    webhookPath: Schema.string().default('/api/dsh-bots/automations/events')
-      .description('DSH webServer path for inbound automation webhook events.'),
-    webhookCredentialRef: Schema.string().default('DSH_BOTS_WEBHOOK_TOKEN')
-      .description('Credential reference for the inbound automation webhook bearer token.'),
-  }),
   worktree: Schema.object({
     enabled: Schema.boolean().default(true),
     basePath: Schema.string().default('~/.dsh/bots/worktrees'),
@@ -285,8 +297,10 @@ export const Config: Schema<Config> = Schema.object({
     lockTtlMs: Schema.natural().min(1).default(300000),
   }),
   execHost: Schema.object({
-    enabled: Schema.boolean().default(false),
-    aliases: Schema.array(Schema.string()).default([]),
+    enabled: Schema.boolean().default(false)
+      .description('Allow Bot/Worker execution on DSH SSH execution hosts; requires the DSH exec-host bundle and SSH profile setup.'),
+    aliases: Schema.array(Schema.string()).default([])
+      .description('Optional allowlist of concrete SSH aliases from ~/.ssh/config; empty allows any registered SSH host handle.'),
   }),
   groups: Schema.object({
     replyMode: Schema.union(['mentions', 'all'] as const).default('mentions'),
@@ -306,7 +320,7 @@ export const Config: Schema<Config> = Schema.object({
   }),
   ui: Schema.object({
     sidebarShell: sidebarShellSchema.default(sidebarShellDefault())
-      .description('Sidebar shell selection; the official shell remains the fallback.'),
+      .description('Sidebar shell selection (two-column fork or the official one-column fallback); the bundle patch owns which sidebar row loads.'),
   }).volatile()
-    .description('Browser-synced UI switches; the Client face reads sidebarShell to choose the shell.'),
+    .description('Browser-synced UI switches; sidebarShell mirrors DSH_BOTS_SIDEBAR_SHELL and the bundle patch owns the actual sidebar rows.'),
 })

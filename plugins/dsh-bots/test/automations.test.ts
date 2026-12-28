@@ -1,16 +1,20 @@
+/**
+ * R5 Automations tests: `automations` stores rules and references only;
+ * `ctx.schedule` owns task timing/delivery history (one ledger); the
+ * experimental `ctx.webhookRuntime` rule and Matter Agent Channel SSE frames
+ * are the two thin event entries; repeated events never trigger twice; the
+ * legacy `POST /api/dsh-bots/automations/events` route is removed.
+ */
 import assert from 'node:assert/strict'
-import { Readable } from 'node:stream'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
-import { BotAutomations, installAutomationWebhookRoute, type AutomationWebServerLike, type ScheduleServiceLike } from '../src/host/automations.ts'
+import { BotAutomations, type ScheduleServiceLike, type WebhookRuntimeLike } from '../src/host/automations.ts'
+import { AUTOMATION_CHANNEL_CURSOR_PREFIX, AUTOMATION_WEBHOOK_KIND } from '../src/shared/constants.ts'
 import { BotAdminService } from '../src/host/remote.ts'
-import { BotTransition } from '../src/host/transition.ts'
-import type { ActivitySidecarRecord } from '../src/host/activity.ts'
 import { createWakeEnv, type WakeEnv } from './wake-support.ts'
-import { provide, settle } from './support.ts'
-
-const WEBHOOK_TOKEN = 'fake-webhook-token-DO-NOT-LEAK'
+import { provide } from './support.ts'
 
 interface FakeScheduleTask {
   id: string
@@ -145,7 +149,7 @@ interface AutomationEnv {
   dispose(): Promise<void>
 }
 
-async function createAutomationEnv(options: { readonly schedule?: boolean; readonly webhookToken?: string | undefined } = {}): Promise<AutomationEnv> {
+async function createAutomationEnv(options: { readonly schedule?: boolean } = {}): Promise<AutomationEnv> {
   const env = await createWakeEnv({ withSchedule: false })
   const schedule = new FakeSchedule()
   if (options.schedule !== false) provide(env.ctx, 'schedule', schedule)
@@ -156,14 +160,10 @@ async function createAutomationEnv(options: { readonly schedule?: boolean; reado
     now: () => env.clock.value,
     config: env.config,
     queue: env.queue,
-    activity: env.activity,
+    store: env.store,
     wake: env.wake,
     scheduler: env.scheduler,
     enableCleanupTimer: false,
-    resolveCredential: async (ref: string) => {
-      if (ref !== env.config.automations.webhookCredentialRef) return undefined
-      return 'webhookToken' in options ? options.webhookToken : WEBHOOK_TOKEN
-    },
     getBot: async (botId: string) => {
       const row = env.domain.table('bots').get(botId)
       if (row === undefined) return undefined
@@ -188,54 +188,7 @@ async function createAutomationEnv(options: { readonly schedule?: boolean; reado
   }
 }
 
-function request(method: string, headers: Record<string, string | undefined>, body?: string): IncomingMessage {
-  const stream = Readable.from(body === undefined ? [] : [Buffer.from(body, 'utf8')])
-  return Object.assign(stream, { method, headers, url: '/api/dsh-bots/automations/events' }) as unknown as IncomingMessage
-}
-
-function response(): { readonly res: ServerResponse; readonly result: () => { readonly status: number; readonly body: Record<string, unknown> } } {
-  let status = 0
-  let bodyText = ''
-  let resolveDone!: () => void
-  const done = new Promise<void>((resolve) => { resolveDone = resolve })
-  const res = {
-    setHeader() { return res },
-    writeHead(nextStatus: number) { status = nextStatus; return res },
-    end(chunk?: string | Buffer) {
-      bodyText += chunk === undefined ? '' : String(chunk)
-      resolveDone()
-      return res
-    },
-  } as unknown as ServerResponse
-  return {
-    res,
-    result: () => {
-      void done
-      return { status, body: bodyText.length > 0 ? JSON.parse(bodyText) as Record<string, unknown> : {} }
-    },
-  }
-}
-
-async function postRoute(handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>, headers: Record<string, string | undefined>, body: string): Promise<{ status: number; body: Record<string, unknown> }> {
-  let status = 0
-  let bodyText = ''
-  let resolveDone!: () => void
-  const done = new Promise<void>((resolve) => { resolveDone = resolve })
-  const res = {
-    setHeader() { return res },
-    writeHead(nextStatus: number) { status = nextStatus; return res },
-    end(chunk?: string | Buffer) {
-      bodyText += chunk === undefined ? '' : String(chunk)
-      resolveDone()
-      return res
-    },
-  } as unknown as ServerResponse
-  await handler(request('POST', headers, body), res)
-  await done
-  return { status, body: bodyText.length > 0 ? JSON.parse(bodyText) as Record<string, unknown> : {} }
-}
-
-test('Automations schedule lifecycle: create registers ctx.schedule, idempotency, rev lock, runs, sync and delete', async () => {
+test('Automations schedule rules: ctx.schedule is the one ledger; idempotency, rev lock, read-through prompt, run receipt and delete', async () => {
   const { env, automations, schedule, dispose } = await createAutomationEnv()
   try {
     const sessionId = await env.seedBot('bot_1')
@@ -256,6 +209,12 @@ test('Automations schedule lifecycle: create registers ctx.schedule, idempotency
     assert.equal(created.scheduleAvailable, true)
     assert.equal(created.degradedReason, undefined)
     assert.equal(created.rev, 1)
+    // `prompt` is read through from ctx.schedule, not stored on the automation row.
+    assert.equal(created.prompt, 'Review open issues and summarize blockers')
+    const row = env.domain.table('automations').get(created.automationId) as unknown as Record<string, unknown>
+    assert.equal('prompt' in row, false)
+    assert.equal('recentRuns' in row, false)
+    assert.equal('webhookSecretHash' in row, false)
     const createCall = schedule.calls.find(call => call.method === 'create')
     assert.deepEqual(createCall?.request, {
       title: 'Morning triage',
@@ -285,6 +244,8 @@ test('Automations schedule lifecycle: create registers ctx.schedule, idempotency
     assert.equal(pauseEdit?.request.action, 'update')
     assert.equal((pauseEdit?.request.patch as { active?: boolean }).active, false)
     assert.equal((pauseEdit?.request.patch as { title?: string }).title, 'Morning triage v2')
+    // Title/active edits never resend the prompt when the patch omits it.
+    assert.equal('prompt' in (pauseEdit?.request.patch as Record<string, unknown>), false)
 
     await assert.rejects(automations.updateAutomation({
       requestId: 'auto-pause-stale',
@@ -315,23 +276,17 @@ test('Automations schedule lifecycle: create registers ctx.schedule, idempotency
     assert.equal(manualReplay.runId, manualRun.runId)
     assert.equal(schedule.calls.filter(call => call.method === 'run').length, 1)
 
-    // A Host schedule delivery is recorded once even when history is read repeatedly.
+    // Delivery history is read from ctx.schedule.history (manual run + scheduled delivery), not mirrored into the automation row.
     schedule.deliver(created.scheduleId as string)
-    const runs = await automations.listAutomationRuns({ automationId: created.automationId })
-    assert.equal(runs.length, 2)
-    assert.equal(runs[0]?.trigger, 'schedule')
-    assert.equal(runs[0]?.status, 'delivered')
-    assert.ok(runs[0]?.scheduleMessageId?.startsWith('msg-'))
-    assert.equal(runs.some(run => run.runId === manualRun.runId), true)
-    const repeated = await automations.listAutomationRuns({ automationId: created.automationId })
-    assert.equal(repeated.length, 2)
+    const history = await schedule.history!({ id: created.scheduleId })
+    assert.equal((history as { records: unknown[] }).records.length, 2)
+    const detail = await automations.getAutomation(created.automationId)
+    assert.equal('recentRuns' in detail, false)
+    assert.equal('lastRunAt' in detail, false)
+    assert.equal(JSON.stringify(detail).includes('Review open issues and summarize blockers'), true, 'owner DTO carries the schedule prompt read-through')
     const listed = await automations.listAutomations({ botId: 'bot_1' })
     assert.equal(listed.length, 1)
-    assert.equal(listed[0]?.lastRunStatus, 'delivered')
-
-    const detail = await automations.getAutomation(created.automationId)
-    assert.equal(detail.recentRuns?.length, 2)
-    assert.equal(JSON.stringify(detail).includes('Review open issues and summarize blockers'), true, 'owner DTO carries the configured prompt')
+    assert.equal(listed[0]?.scheduleId, 'schedule-1')
 
     const deleted = await automations.deleteAutomation({
       requestId: 'auto-delete-1',
@@ -350,32 +305,50 @@ test('Automations schedule lifecycle: create registers ctx.schedule, idempotency
   }
 })
 
-test('Automations degrade cleanly when ctx.schedule is unavailable or the Home session is missing', async () => {
+test('Automations schedule rules are read-only without ctx.schedule; existing rows still list with a clear reason', async () => {
   const { env, automations, dispose } = await createAutomationEnv({ schedule: false })
   try {
-    await env.seedBot('bot_1')
-    const created = await automations.createAutomation({
+    const sessionId = await env.seedBot('bot_1')
+    // Without ctx.schedule new schedule rules refuse creation with an explicit reason.
+    await assert.rejects(automations.createAutomation({
       requestId: 'degraded-create',
       botId: 'bot_1',
       title: 'Degraded schedule',
       prompt: 'Run later',
       trigger: { kind: 'schedule', timing: { kind: 'at', at: '2026-12-27T09:00:00.000Z' } },
-    })
-    assert.equal(created.scheduleId, undefined)
-    assert.equal(created.scheduleAvailable, false)
-    assert.equal(created.degradedReason, 'schedule-unavailable')
-    assert.equal(created.enabled, true)
-    await assert.rejects(automations.runAutomation({ requestId: 'degraded-run', automationId: created.automationId }), (error: unknown) => {
+    }), (error: unknown) => {
       assert.equal((error as { code?: unknown }).code, 'bots/not-ready')
       assert.equal((error as { details?: { reason?: string } }).details?.reason, 'schedule-unavailable')
       return true
     })
+    // A persisted schedule rule stays readable and reports the degraded reason.
+    await env.domain.table('automations').put('aut_existing', {
+      automationId: 'aut_existing', botId: 'bot_1', name: 'Existing rule', enabled: true,
+      trigger: { kind: 'schedule', timing: { kind: 'at', at: '2026-12-27T09:00:00.000Z' } },
+      scheduleId: 'schedule-9', targetSessionId: sessionId, rev: 2, createdAt: 1, updatedAt: 1,
+    } as never)
     const listed = await automations.listAutomations()
+    assert.equal(listed.length, 1)
+    assert.equal(listed[0]?.automationId, 'aut_existing')
+    assert.equal(listed[0]?.scheduleAvailable, false)
     assert.equal(listed[0]?.degradedReason, 'schedule-unavailable')
-    const deleted = await automations.deleteAutomation({ requestId: 'degraded-delete', automationId: created.automationId })
-    assert.equal(deleted.deleted, true)
+    // Editing, running, and deleting a schedule rule require the schedule service.
+    await assert.rejects(automations.updateAutomation({ requestId: 'degraded-edit', automationId: 'aut_existing', expectedRev: 2, patch: { enabled: false } }), (error: unknown) => {
+      assert.equal((error as { code?: unknown }).code, 'bots/not-ready')
+      assert.equal((error as { details?: { reason?: string } }).details?.reason, 'schedule-unavailable')
+      return true
+    })
+    await assert.rejects(automations.runAutomation({ requestId: 'degraded-run', automationId: 'aut_existing' }), (error: unknown) => {
+      assert.equal((error as { code?: unknown }).code, 'bots/not-ready')
+      assert.equal((error as { details?: { reason?: string } }).details?.reason, 'schedule-unavailable')
+      return true
+    })
+    await assert.rejects(automations.deleteAutomation({ requestId: 'degraded-delete', automationId: 'aut_existing' }), (error: unknown) => {
+      assert.equal((error as { code?: unknown }).code, 'bots/not-ready')
+      return true
+    })
 
-    // Bot without a ready Home session is refused explicitly for scheduled automations.
+    // Bot without a ready Home session is refused explicitly for schedule rules.
     const { env: env2, automations: automations2, dispose: dispose2 } = await createAutomationEnv({ schedule: true })
     try {
       await env2.seedBot('bot_no_home', { homeSessionId: null as never })
@@ -400,83 +373,70 @@ test('Automations degrade cleanly when ctx.schedule is unavailable or the Home s
   }
 })
 
-test('Automations webhook lifecycle: WHK subscription, activity link, HTTP auth/filter, idempotent ingress and run-now', async () => {
-  const { env, automations, logs, dispose } = await createAutomationEnv({ webhookToken: WEBHOOK_TOKEN })
-  let route: Parameters<AutomationWebServerLike['register']>[0] | undefined
+test('Automations webhook rules: experimental webhookRuntime rule receives bounded deliveries and repeated events trigger once', async () => {
+  const { env, automations, dispose } = await createAutomationEnv()
+  const rules: Array<Parameters<WebhookRuntimeLike['register']>[0]> = []
   try {
-    provide(env.ctx, 'webServer', {
-      register(definition: Parameters<AutomationWebServerLike['register']>[0]) {
-        route = definition
-        return () => { route = undefined }
+    provide(env.ctx, 'webhookRuntime', {
+      register(rule: Parameters<WebhookRuntimeLike['register']>[0]) {
+        rules.push(rule)
+        return async () => {}
       },
-    } satisfies AutomationWebServerLike)
+    } satisfies WebhookRuntimeLike)
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity({ title: 'Webhook target' }, 'bot_1')
-    installAutomationWebhookRoute(env.ctx, automations)
-    await settle()
-    assert.equal(route?.kind, 'exact')
-    assert.equal(route?.path, '/api/dsh-bots/automations/events')
-    assert.equal(route?.auth, 'anonymous')
-
     const created = await automations.createAutomation({
       requestId: 'hook-create',
       botId: 'bot_1',
       title: 'Issue hook',
       prompt: 'Inspect the created issue summary and update the Activity',
       trigger: { kind: 'webhook', events: ['issue/created'] },
-      activityId: activity.activityId,
+      issueId: 'ISS-1',
+      channelId: 'CHN-7',
     })
     assert.equal(created.trigger.kind, 'webhook')
-    assert.equal(created.webhookSubscriptionId, 'WHK-1')
-    assert.equal(created.webhookEndpoint, '/api/dsh-bots/automations/events')
+    assert.equal(created.channelId, 'CHN-7')
+    assert.equal(created.webhookRuntimeAvailable, true)
     assert.equal(created.degradedReason, undefined)
-    const links = await env.activity.listLinks(activity.activityId)
-    assert.ok(links.some(link => link.kind === 'automation' && link.value === `automation:${created.automationId}`))
+    assert.equal(created.issueId, 'ISS-1')
+    // No webhook endpoint is advertised anymore and no Bots-owned subscription id is minted.
+    assert.equal('webhookEndpoint' in created, false)
+    assert.equal(created.webhookSubscriptionId, undefined)
 
-    const unauthorized = await postRoute(route!.handler, {}, JSON.stringify({ subscriptionId: 'WHK-1', eventSeq: '1' }))
-    assert.equal(unauthorized.status, 401)
-    const wrongToken = await postRoute(route!.handler, { authorization: 'Bearer wrong' }, JSON.stringify({ subscriptionId: 'WHK-1', eventSeq: '1' }))
-    assert.equal(wrongToken.status, 401)
-    const invalidJson = await postRoute(route!.handler, { authorization: `Bearer ${WEBHOOK_TOKEN}` }, 'not-json')
-    assert.equal(invalidJson.status, 400)
-    const badMethod = await postRoute(route!.handler, { authorization: `Bearer ${WEBHOOK_TOKEN}` }, '')
-    void badMethod
+    automations.start()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.equal(rules.length, 1)
+    assert.equal(rules[0]?.id, 'dsh-bots-automations')
+    assert.equal(rules[0]?.kind, AUTOMATION_WEBHOOK_KIND)
 
-    const eventBody = JSON.stringify({ subscriptionId: 'WHK-1', eventSeq: '7', eventType: 'issue/created', summary: 'Issue ISS-12 created' })
-    const first = await postRoute(route!.handler, { authorization: `Bearer ${WEBHOOK_TOKEN}` }, eventBody)
-    assert.equal(first.status, 200)
-    assert.equal(first.body.ok, true)
-    const run = first.body.run as Record<string, unknown>
-    assert.equal(run.trigger, 'webhook')
-    assert.equal(run.status, 'triggered')
-    assert.equal(run.subscriptionId, 'WHK-1')
-    assert.equal(run.eventSeq, '7')
-    assert.equal(JSON.stringify(run).includes('Inspect the created issue summary'), false, 'run history never carries the prompt/body')
+    const delivery = {
+      kind: AUTOMATION_WEBHOOK_KIND,
+      source: 'matter',
+      deliveryId: 'evt-7',
+      event: { eventType: 'issue/created', channelId: 'CHN-7', summary: 'Issue ISS-12 created' },
+      receivedAt: 1,
+    }
+    assert.equal(await rules[0]?.run(delivery, new AbortController().signal), null)
     const outboxAfterFirst = env.outbox()
     assert.equal(outboxAfterFirst.length, 1)
-    assert.equal(outboxAfterFirst[0]?.idempotencyKey, 'WHK-1:7')
-    assert.equal(outboxAfterFirst[0]?.digestItem.idempotencyKey, 'WHK-1:7')
-    assert.equal(outboxAfterFirst[0]?.digestItem.fact.includes('Issue ISS-12 created'), true)
-    assert.equal(outboxAfterFirst[0]?.digestItem.fact.includes(WEBHOOK_TOKEN), false)
+    assert.equal(outboxAfterFirst[0]?.idempotencyKey, `automation:${created.automationId}:event:matter:evt-7`)
+    assert.equal(outboxAfterFirst[0]?.channelId, 'CHN-7')
+    assert.equal(outboxAfterFirst[0]?.digestItem.fact.includes('issue/created'), true)
+    assert.equal(outboxAfterFirst[0]?.digestItem.fact.includes('Inspect the created issue summary'), false, 'digest fact never copies the stored prompt')
 
-    const replay = await postRoute(route!.handler, { authorization: `Bearer ${WEBHOOK_TOKEN}` }, eventBody)
-    assert.equal(replay.status, 200)
-    assert.equal((replay.body.run as Record<string, unknown>).runId, run.runId)
-    assert.equal(env.outbox().length, 1, 'duplicate <subscriptionId>:<eventSeq> is idempotent')
+    // Repeated delivery of the same source event never triggers a second wake.
+    assert.equal(await rules[0]?.run(delivery, new AbortController().signal), null)
+    assert.equal(env.outbox().length, 1, 'duplicate source event is idempotent in the wake outbox')
 
-    const filtered = await postRoute(route!.handler, {
-      authorization: `Bearer ${WEBHOOK_TOKEN}`,
-    }, JSON.stringify({ subscriptionId: 'WHK-1', eventSeq: '8', eventType: 'comment/created', summary: 'ignored' }))
-    assert.equal(filtered.status, 200)
-    assert.equal((filtered.body.run as Record<string, unknown>).status, 'skipped')
-    assert.equal(env.outbox().length, 1, 'unsubscribed event type does not enqueue wake')
+    // Unsubscribed event type matches no rule and enqueues no wake.
+    const filtered = await automations.handleWebhookDelivery({ ...delivery, deliveryId: 'evt-8', event: { eventType: 'comment/created', channelId: 'CHN-7' } })
+    assert.deepEqual(filtered, { matched: 0, triggered: 0, skipped: 0 })
+    assert.equal(env.outbox().length, 1)
 
-    const unknownSubscription = await postRoute(route!.handler, {
-      authorization: `Bearer ${WEBHOOK_TOKEN}`,
-    }, JSON.stringify({ subscriptionId: 'WHK-404', eventSeq: '1' }))
-    assert.equal(unknownSubscription.status, 404)
+    // Another channel does not match a channel-bound rule.
+    const other = await automations.handleWebhookDelivery({ ...delivery, deliveryId: 'evt-9', event: { eventType: 'issue/created', channelId: 'CHN-8' } })
+    assert.equal(other?.matched, 0)
 
-    // Paused webhook records a skipped run without a wake.
+    // Paused rules match but skip without a wake.
     const paused = await automations.updateAutomation({
       requestId: 'hook-pause',
       automationId: created.automationId,
@@ -484,8 +444,8 @@ test('Automations webhook lifecycle: WHK subscription, activity link, HTTP auth/
       patch: { enabled: false },
     })
     assert.equal(paused.enabled, false)
-    const skipped = await automations.handleWebhookEvent({ subscriptionId: 'WHK-1', eventSeq: '9', eventType: 'issue/created', summary: 'paused' })
-    assert.equal(skipped.status, 'skipped')
+    const skipped = await automations.handleWebhookDelivery({ ...delivery, deliveryId: 'evt-10', event: { eventType: 'issue/created', channelId: 'CHN-7' } })
+    assert.deepEqual(skipped, { matched: 1, triggered: 0, skipped: 1 })
     assert.equal(env.outbox().length, 1)
 
     // Manual run-now for a webhook automation enqueues one bounded wake idempotently.
@@ -499,141 +459,129 @@ test('Automations webhook lifecycle: WHK subscription, activity link, HTTP auth/
 
     const deleted = await automations.deleteAutomation({ requestId: 'hook-delete', automationId: created.automationId, expectedRev: paused.rev })
     assert.equal(deleted.deleted, true)
-    assert.equal((await env.activity.listLinks(activity.activityId)).some(link => link.kind === 'automation'), false)
-    assert.equal(logs.some(line => line.includes(WEBHOOK_TOKEN)), false)
   } finally {
     await dispose()
   }
 })
 
-test('Automations webhook route degrades when the webhook credential is missing', async () => {
-  const { env, automations, dispose } = await createAutomationEnv({ webhookToken: undefined })
-  try {
-    await env.seedBot('bot_1')
-    await automations.createAutomation({
-      requestId: 'hook-no-cred',
-      botId: 'bot_1',
-      title: 'No credential hook',
-      prompt: 'Handle event',
-      trigger: { kind: 'webhook' },
-    })
-    const responseRef = response()
-    await automations.handleWebhookHttp(
-      request('POST', { authorization: 'Bearer anything' }, JSON.stringify({ subscriptionId: 'WHK-1', eventSeq: '1' })),
-      responseRef.res,
-    )
-    assert.equal(responseRef.result().status, 503)
-    assert.equal((responseRef.result().body.error as Record<string, unknown>)?.code, 'webhook-not-ready')
-  } finally {
-    await dispose()
-  }
-})
-
-test('Automations settle guard blocks done while an active Automation is linked and force+reason overrides with audit', async () => {
+test('Automations degrade to Matter Channel events when webhookRuntime is absent; legacy webhook route is gone', async () => {
   const { env, automations, dispose } = await createAutomationEnv()
   try {
     await env.seedBot('bot_1')
-    const activity = await env.registerActivity({ title: 'Guarded activity' }, 'bot_1')
+    // No webhookRuntime is mounted: the rule stays creatable for the Matter Channel source and reports the degraded reason.
+    const created = await automations.createAutomation({
+      requestId: 'channel-create',
+      botId: 'bot_1',
+      title: 'Channel event hook',
+      trigger: { kind: 'webhook', events: ['channel/message'] },
+      channelId: 'CHN-3',
+    })
+    assert.equal(created.webhookRuntimeAvailable, false)
+    assert.equal(created.degradedReason, 'webhook-runtime-unavailable')
+    assert.equal(created.channelId, 'CHN-3')
+
+    // Thin entry from the Matter `channel/*` SSE frame: matched by channelId + event type; cursor persisted in event_cursors.
+    const frame = {
+      seq: 41, type: 'channel/message', entityKind: 'message', entityId: 'MSG-41',
+      fields: { channelId: { to: 'CHN-3' }, messageId: { to: 'MSG-41' }, senderId: { to: 'USR-9' } },
+    }
+    const first = await automations.handleChannelFrame(frame)
+    assert.deepEqual(first, { matched: 1, triggered: 1, skipped: 0 })
+    assert.equal(env.outbox().length, 1)
+    assert.equal(env.outbox()[0]?.idempotencyKey, `automation:${created.automationId}:event:channel:41`)
+    assert.equal(env.outbox()[0]?.channelId, 'CHN-3')
+    assert.equal(await automations.eventCursor(`${AUTOMATION_CHANNEL_CURSOR_PREFIX}CHN-3`), 41)
+
+    // Replaying the same frame (duplicate SSE) never triggers a second wake.
+    const replay = await automations.handleChannelFrame(frame)
+    assert.deepEqual(replay, { matched: 1, triggered: 1, skipped: 0 })
+    assert.equal(env.outbox().length, 1, 'repeated frame does not duplicate the wake')
+
+    // A channel/webhook-delivery frame matches a rule bound by subscriptionId (no channelId needed).
+    const bySubscription = await automations.createAutomation({
+      requestId: 'sub-create',
+      botId: 'bot_1',
+      title: 'Subscription hook',
+      trigger: { kind: 'webhook', subscriptionId: 'WHK-12', events: ['channel/webhook-delivery'] },
+    })
+    assert.equal(bySubscription.webhookSubscriptionId, 'WHK-12')
+    const deliveryFrame = {
+      seq: 42, type: 'channel/webhook-delivery', entityKind: 'channel', entityId: 'CHN-3',
+      fields: { channelId: { to: 'CHN-3' }, webhookId: { to: 'WHK-12' }, status: { to: 'dead' } },
+    }
+    const delivered = await automations.handleChannelFrame(deliveryFrame)
+    assert.deepEqual(delivered, { matched: 1, triggered: 1, skipped: 0 })
+    assert.equal(env.outbox().length, 2)
+
+    // Legacy URL removal (W1): the route installer and HTTP handler are gone and no webServer route is registered.
+    const registered: unknown[] = []
+    provide(env.ctx, 'webServer', {
+      register(definition: unknown) {
+        registered.push(definition)
+        return () => {}
+      },
+    })
+    automations.start()
+    const mod = await import('../src/host/automations.ts') as Record<string, unknown>
+    assert.equal('installAutomationWebhookRoute' in mod, false)
+    assert.equal(typeof (automations as unknown as Record<string, unknown>)['handleWebhookHttp'], 'undefined')
+    assert.equal(typeof (automations as unknown as Record<string, unknown>)['handleWebhookEvent'], 'undefined')
+    assert.equal(registered.length, 0, 'no /api/dsh-bots/automations/events route is installed')
+  } finally {
+    await dispose()
+  }
+})
+
+test('Automations active-for-issue guard reports enabled linked automations per Matter issue', async () => {
+  const { env, automations, dispose } = await createAutomationEnv()
+  try {
+    await env.seedBot('bot_1')
     const automation = await automations.createAutomation({
       requestId: 'guard-create',
       botId: 'bot_1',
       title: 'Wait for webhook',
       prompt: 'Handle event',
       trigger: { kind: 'webhook' },
-      activityId: activity.activityId,
+      channelId: 'CHN-1',
+      issueId: 'ISS-1',
     })
-    const activity2 = await env.registerActivity({ title: 'Guarded activity 2' }, 'bot_1')
-    const automation2 = await automations.createAutomation({
+    await automations.createAutomation({
       requestId: 'guard-create-2',
       botId: 'bot_1',
       title: 'Second wait',
       prompt: 'Handle event 2',
       trigger: { kind: 'webhook' },
-      activityId: activity2.activityId,
+      channelId: 'CHN-1',
+      issueId: 'ISS-2',
     })
-    assert.equal(await automations.hasActiveForActivity(activity.activityId), true)
-    const transition = new BotTransition(env.activity, undefined, undefined, {
-      hasActiveForActivity: activityId => automations.hasActiveForActivity(activityId),
-    })
-    const current = env.domain.table('activity_sidecar').get(activity.activityId) as unknown as ActivitySidecarRecord
-    await assert.rejects(transition.settle({
-      activityId: activity.activityId,
-      expectedRev: current.rev,
-      outcome: 'done',
-      evidence: 'all done',
-    }), (error: unknown) => {
-      assert.equal((error as { code?: unknown }).code, 'bots/locked')
-      assert.equal((error as { details?: { reason?: string } }).details?.reason, 'active-automation-wait')
-      return true
-    })
-    await assert.rejects(transition.settle({
-      activityId: activity.activityId,
-      expectedRev: current.rev,
-      outcome: 'done',
-      evidence: 'all done',
-      force: true,
-    }), (error: unknown) => {
-      assert.equal((error as { code?: unknown }).code, 'bots/invalid')
-      assert.equal((error as { details?: { field?: string } }).details?.field, 'forceReason')
-      return true
-    })
-    const forced = await transition.settle({
-      activityId: activity.activityId,
-      expectedRev: current.rev,
-      outcome: 'done',
-      evidence: 'all done',
-      force: true,
-      forceReason: 'owner accepted partial delivery',
-    })
-    assert.equal(forced.status, 'done')
-    const settleEvent = [...env.domain.table('activity_events').entries()]
-      .map(([, row]) => row as unknown as Record<string, unknown>)
-      .find(event => event.activityId === activity.activityId && event.kind === 'activity/settled')
-    assert.match(String(settleEvent?.summary), /forced: owner accepted partial delivery/)
+    assert.equal(await automations.hasActiveForIssue('ISS-1'), true)
+    assert.equal(await automations.hasActiveForIssue('ISS-2'), true)
+    assert.equal(await automations.hasActiveForIssue('ISS-3'), false)
 
-    // Pausing/removing the linked Automation clears the guard without force.
-    await automations.updateAutomation({ requestId: 'guard-pause', automationId: automation2.automationId, expectedRev: 1, patch: { enabled: false } })
-    assert.equal(await automations.hasActiveForActivity(activity2.activityId), false)
-    const current2 = env.domain.table('activity_sidecar').get(activity2.activityId) as unknown as ActivitySidecarRecord
-    const unguarded = await transition.settle({
-      activityId: activity2.activityId,
-      expectedRev: current2.rev,
-      outcome: 'done',
-      evidence: 'finished normally',
-    })
-    assert.equal(unguarded.status, 'done')
-    assert.equal(automation.automationId.length > 0, true)
+    // Pausing/removing the linked Automation clears the guard for its issue.
+    await automations.updateAutomation({ requestId: 'guard-pause', automationId: automation.automationId, expectedRev: 1, patch: { enabled: false } })
+    assert.equal(await automations.hasActiveForIssue('ISS-1'), false)
+    assert.equal(await automations.hasActiveForIssue('ISS-2'), true)
   } finally {
     await dispose()
   }
 })
 
-test('Automations retention cleanup prunes runs/idempotency/outbox/worker runs/events and keeps active activity events', async () => {
+test('Automations retention cleanup prunes idempotency/outbox/worker runs and leaves frozen legacy directories untouched', async () => {
   const { env, automations, dispose } = await createAutomationEnv()
   try {
     env.clock.value = 1_800_000_000_000
     await env.seedBot('bot_1')
-    const active = await env.registerActivity({ title: 'Active activity' }, 'bot_1')
-    const terminal = await env.registerActivity({ title: 'Terminal activity' }, 'bot_1')
-    const terminalRow = env.domain.table('activity_sidecar').get(terminal.activityId) as unknown as ActivitySidecarRecord
-    await env.domain.table('activity_sidecar').put(terminal.activityId, { ...terminalRow, status: 'done' } as never)
     const automation = await automations.createAutomation({
       requestId: 'cleanup-create',
       botId: 'bot_1',
       title: 'Old automation',
       prompt: 'Run',
       trigger: { kind: 'webhook' },
+      channelId: 'CHN-1',
     })
     const day = 86_400_000
     const old = env.clock.value - 100 * day
-    const row = env.domain.table('automations').get(automation.automationId) as unknown as Record<string, unknown>
-    await env.domain.table('automations').put(automation.automationId, {
-      ...row,
-      recentRuns: [
-        { runId: 'run_old', automationId: automation.automationId, trigger: 'webhook', status: 'delivered', at: old, subscriptionId: 'WHK-1', eventSeq: '1' },
-        { runId: 'run_new', automationId: automation.automationId, trigger: 'webhook', status: 'delivered', at: env.clock.value, subscriptionId: 'WHK-1', eventSeq: '2' },
-      ],
-    } as never)
     await env.domain.table('idempotency_keys').put('expired_key', {
       scope: 'automation:webhook', requestId: 'old', createdAt: old, expiresAt: old + 1000,
     } as never)
@@ -648,46 +596,42 @@ test('Automations retention cleanup prunes runs/idempotency/outbox/worker runs/e
       }, state: 'dead', attempts: 1, nextAttemptAt: old, createdAt: old, updatedAt: old,
     } as never)
     await env.domain.table('worker_runs').put('wr_old', {
-      workerRunId: 'wr_old', activityId: active.activityId, botId: 'bot_1', adapter: 'dsh-session', state: 'succeeded',
+      workerRunId: 'wr_old', issueId: 'ISS-1', botId: 'bot_1', adapter: 'dsh-session', state: 'succeeded',
       attempt: 1, createdAt: old, updatedAt: old, finishedAt: old, rev: 1,
     } as never)
-    await env.domain.table('activity_events').put('evt_old_active', {
-      eventId: 'evt_old_active', activityId: active.activityId, botId: 'bot_1', at: old, kind: 'activity/note',
-      actor: { kind: 'system' }, summary: 'old active', mail: 'none',
+    // Old bot_events audit row (R6 cleanup applies retention.eventsDays); a fresh row stays.
+    await env.domain.table('bot_events').put('be_old', {
+      eventId: 'be_old', botId: 'bot_1', kind: 'bot/updated', at: old, actor: 'owner',
     } as never)
-    await env.domain.table('activity_events').put('evt_old_terminal', {
-      eventId: 'evt_old_terminal', activityId: terminal.activityId, botId: 'bot_1', at: old, kind: 'activity/note',
-      actor: { kind: 'system' }, summary: 'old terminal', mail: 'none',
+    await env.domain.table('bot_events').put('be_new', {
+      eventId: 'be_new', botId: 'bot_1', kind: 'bot/updated', at: env.clock.value, actor: 'owner',
     } as never)
-    await env.domain.table('group_messages').put('gm_old', {
-      messageId: 'gm_old', roomId: 'rm_1', seq: 1, author: { kind: 'owner', id: 'owner' }, text: 'old group message',
-      mentions: [], followUps: 'queue', deliveredTo: [], createdAt: env.clock.value - 200 * day,
-    } as never)
-    await env.domain.table('group_messages').put('gm_new', {
-      messageId: 'gm_new', roomId: 'rm_1', seq: 2, author: { kind: 'owner', id: 'owner' }, text: 'new group message',
-      mentions: [], followUps: 'queue', deliveredTo: [], createdAt: env.clock.value - 10 * day,
-    } as never)
+    // Frozen legacy directory from an older build (#186 removed its declaration): cleanup must not touch it.
+    const legacyDir = join(env.harness.dir, 'dsh_bots', 'group_messages')
+    mkdirSync(legacyDir, { recursive: true })
+    const legacyText = JSON.stringify({
+      version: 5,
+      record: {
+        messageId: 'gm_old', roomId: 'rm_1', seq: 1, author: { kind: 'owner', id: 'owner' }, text: 'old group message',
+        mentions: [], followUps: 'queue', deliveredTo: [], createdAt: env.clock.value - 200 * day,
+      },
+    }) + '\n'
+    writeFileSync(join(legacyDir, 'gm_old.json'), legacyText)
 
     const result = await automations.runCleanup()
-    assert.equal(result.automationRowsUpdated, 1)
-    assert.equal(result.runsPruned, 1)
     assert.equal(result.idempotencyKeysDeleted, 1)
     assert.equal(result.outboxDeleted, 2)
     assert.equal(result.workerRunsDeleted, 1)
-    assert.equal(result.activityEventsDeleted, 1)
-    assert.equal(result.groupMessagesDeleted, 1)
-    assert.equal(env.domain.table('group_messages').get('gm_old'), undefined)
-    assert.ok(env.domain.table('group_messages').get('gm_new'))
-    const kept = env.domain.table('automations').get(automation.automationId)
-    assert.ok(kept)
-    const keptRuns = kept.recentRuns as Array<{ readonly runId: string }>
-    assert.deepEqual(keptRuns.map(run => run.runId), ['run_new'])
+    assert.equal(result.botEventsDeleted, 1)
+    assert.equal(env.domain.table('bot_events').get('be_old'), undefined)
+    assert.ok(env.domain.table('bot_events').get('be_new'), 'recent bot_events row is kept')
+    assert.equal(readFileSync(join(legacyDir, 'gm_old.json'), 'utf8'), legacyText, 'frozen group_messages legacy document is left untouched')
+    assert.throws(() => env.domain.table('group_messages' as never), /declares no table/)
+    assert.ok(env.domain.table('automations').get(automation.automationId), 'rule rows are kept')
     assert.equal(env.domain.table('idempotency_keys').get('expired_key'), undefined)
     assert.equal(env.domain.table('mail_outbox').get('outbox_old_sent'), undefined)
     assert.equal(env.domain.table('mail_outbox').get('outbox_old_dead'), undefined)
     assert.equal(env.domain.table('worker_runs').get('wr_old'), undefined)
-    assert.equal(env.domain.table('activity_events').get('evt_old_active')?.eventId, 'evt_old_active')
-    assert.equal(env.domain.table('activity_events').get('evt_old_terminal'), undefined)
     assert.equal(env.domain.global.get().lastCleanupAt, env.clock.value)
 
     // The scheduler cleanup handler is registered by start() and runs the same cleanup.
@@ -703,7 +647,7 @@ test('Automations retention cleanup prunes runs/idempotency/outbox/worker runs/e
   }
 })
 
-test('Automations Remote methods are owner-only', async () => {
+test('Automations Remote methods are owner-only and removed history/ingest methods are gone', async () => {
   const { env, automations, dispose } = await createAutomationEnv()
   try {
     const invocation = {
@@ -719,19 +663,17 @@ test('Automations Remote methods are owner-only', async () => {
       now: () => env.clock.value,
       config: env.config,
       optionalServices: { isAvailable: () => false },
-      activity: env.activity,
+      store: env.store,
       wake: env.wake,
       automations,
     })
     const calls: Array<() => Promise<unknown>> = [
       () => service.listAutomations(),
       () => service.getAutomation('aut_missing'),
-      () => service.createAutomation({ requestId: 'r', botId: 'b', title: 't', prompt: 'p', trigger: { kind: 'webhook' } }),
+      () => service.createAutomation({ requestId: 'r', botId: 'b', title: 't', prompt: 'p', trigger: { kind: 'webhook' }, channelId: 'CHN-1' }),
       () => service.updateAutomation({ requestId: 'r', automationId: 'a', patch: { enabled: false } }),
       () => service.deleteAutomation({ requestId: 'r', automationId: 'a' }),
       () => service.runAutomation({ requestId: 'r', automationId: 'a' }),
-      () => service.listAutomationRuns(),
-      () => service.ingestAutomationEvent({ subscriptionId: 'WHK-1', eventSeq: '1' }),
     ]
     for (const call of calls) {
       await assert.rejects(call(), (error: unknown) => {
@@ -739,6 +681,11 @@ test('Automations Remote methods are owner-only', async () => {
         return true
       })
     }
+    const proto = BotAdminService.prototype as unknown as Record<string, unknown>
+    for (const removed of ['listAutomationRuns', 'ingestAutomationEvent', 'listGroupRooms', 'getGroupRoom', 'createGroupRoom', 'updateGroupRoom', 'listGroupMessages', 'sendGroupMessage', 'listGroupRequests', 'acknowledgeGroupRequest']) {
+      assert.equal(removed in proto, false, `${removed} is removed from dshBots`)
+    }
+    assert.equal('listChannelLinks' in proto, true)
   } finally {
     await dispose()
   }

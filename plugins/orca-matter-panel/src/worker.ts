@@ -55,6 +55,7 @@ const LAUNCHCTL = '/bin/launchctl'
 const LAUNCHCTL_TIMEOUT_MS = 2_000
 const MATTER_TITLE = /matter[\s-]*v3/i
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
+export const DEFAULT_TARGET_BOT = 'linmo'
 
 export interface MatterTokenSources {
   env: Record<string, string | undefined>
@@ -329,6 +330,7 @@ export const WEB_BUNDLE_ALLOWLIST = new Set([
   '@matter/dsh-calendar',
   '@local/dsh-mail',
   '@matter/ui-workspace-hub',
+  '@matter/dsh-bots',
   '@matter/ui-matter',
   '@matter/ui-gateway'
 ])
@@ -740,6 +742,12 @@ export interface WorktreeTarget {
   selector: string | null
   workspaceId?: string
   error?: string
+  /** Where the selector came from: fixed env config, discovered bot Home Chat, or focused fallback. */
+  source?: 'configured' | 'bot-home' | 'focused'
+  /** Display name for user-facing copy, such as `linmo 工作区（Home Chat 所在文件夹）`. */
+  label?: string
+  /** Chinese notice when the fixed target cannot be resolved and the focused workspace is used. */
+  notice?: string
 }
 
 export interface SyncOutcome {
@@ -1175,12 +1183,29 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     }
   }
 
-  async function focusTab(pageId: string): Promise<void> {
-    const result = await deps.runCli(
+  function tabMatchesTarget(tab: TabInfo, target: WorktreeTarget): boolean {
+    if (!tab.worktreeId) return false
+    if (target.workspaceId && tab.worktreeId === target.workspaceId) return true
+    if (tab.worktreeId === target.selector) return true
+    const tabSelector = selectorFromWorktreeId(tab.worktreeId)
+    return tabSelector !== null && tabSelector === target.selector
+  }
+
+  async function focusTab(pageId: string, targetSelector: string): Promise<{ inTarget: boolean }> {
+    const scoped = await deps.runCli(
+      ['tab', 'switch', '--page', pageId, '--focus', '--worktree', targetSelector, '--json'],
+      CLI_TIMEOUT_MS
+    )
+    if (scoped.ok) return { inTarget: true }
+    // Page ids are global; `--worktree` only validates the tab's owning worktree. When the
+    // reused tab lives elsewhere the scoped switch fails with browser_tab_not_found, so fall
+    // back to a global switch that still focuses the existing tab in its own worktree.
+    const global = await deps.runCli(
       ['tab', 'switch', '--page', pageId, '--focus', '--json'],
       CLI_TIMEOUT_MS
     )
-    if (!result.ok) throw new Error(`无法聚焦 Matter v3 标签页：${result.error ?? '未知错误'}`)
+    if (global.ok) return { inTarget: false }
+    throw new Error(`无法聚焦 Matter v3 标签页：${global.error ?? scoped.error ?? '未知错误'}`)
   }
 
   async function openTabAt(selector: string, url: string): Promise<string> {
@@ -1202,8 +1227,31 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     } catch (error) {
       target = { selector: null, error: sanitizeError(error) }
     }
+    const fallbackNotice = target.notice?.trim() || null
     if (!target.selector) {
-      return recordFailure(target.error ?? '当前没有聚焦的 Orca 工作区；请先打开一个工作区再试。')
+      const base = target.error ?? '当前没有聚焦的 Orca 工作区；请先打开一个工作区再试。'
+      return recordFailure(fallbackNotice ? `${base}（${fallbackNotice}）` : base)
+    }
+    const targetLabel = target.label?.trim() || '目标工作区'
+    const detailForOpen = (): string | null => {
+      const parts = [warning, fallbackNotice].filter((part): part is string => Boolean(part))
+      return parts.length ? redactSecrets(parts.join('；')) : null
+    }
+    const withNotice = (message: string): string =>
+      fallbackNotice ? `${message} ${fallbackNotice}` : message
+    const reusedMessage = (existing: TabInfo, focus: { inTarget: boolean }, reloaded: boolean): string => {
+      const inTarget = focus.inTarget || tabMatchesTarget(existing, target)
+      if (!inTarget) {
+        const base = reloaded
+          ? `已复用并聚焦原有工作区的 Matter v3 标签页（不在 ${targetLabel}）；关闭该标签页后再次点击会在 ${targetLabel} 重新打开。`
+          : `已复用并聚焦原有工作区的 Matter v3 标签页（不在 ${targetLabel}）；关闭该标签页后再次点击会在 ${targetLabel} 新开。`
+        return withNotice(base)
+      }
+      return withNotice(
+        reloaded
+          ? `已复用 ${targetLabel} 的 Matter v3 标签页并重新载入页面。`
+          : `已复用并聚焦 ${targetLabel} 的 Matter v3 标签页。`
+      )
     }
     try {
       const listedBefore = await listTabs()
@@ -1231,24 +1279,24 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
             rt.openedOnce = true
             currentTabId = existing.pageId
             tabState = 'open'
-            detail = warning
-            await focusTab(existing.pageId)
+            detail = detailForOpen()
+            const focus = await focusTab(existing.pageId, target.selector)
             publishStatusBar()
             return {
               outcome: 'reused',
-              message: '已复用 Matter v3 标签页并重新载入页面。',
+              message: reusedMessage(existing, focus, true),
               status: await getStatus(false)
             }
           }
         } else {
           currentTabId = existing.pageId
           tabState = 'open'
-          detail = warning
-          await focusTab(existing.pageId)
+          detail = detailForOpen()
+          const focus = await focusTab(existing.pageId, target.selector)
           publishStatusBar()
           return {
             outcome: 'reused',
-            message: '已复用已打开的 Matter v3 标签页。',
+            message: reusedMessage(existing, focus, false),
             status: await getStatus(false)
           }
         }
@@ -1260,13 +1308,15 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
       rt.openedOnce = true
       currentTabId = pageId
       tabState = 'open'
-      detail = warning
+      detail = detailForOpen()
       publishStatusBar()
       return {
         outcome: 'opened',
-        message: reopeningWithSession
-          ? 'Matter v3 已在 Orca 内置浏览器的新标签页中打开。'
-          : 'Matter v3 已在 Orca 内置浏览器中打开。',
+        message: withNotice(
+          reopeningWithSession
+            ? `Matter v3 已在 Orca 内置浏览器的新标签页中打开（${targetLabel}）。`
+            : `Matter v3 已在 Orca 内置浏览器中打开（${targetLabel}）。`
+        ),
         status: await getStatus(false)
       }
     } catch (error) {
@@ -1382,31 +1432,173 @@ export async function resolveFocusedWorktree(orca: OrcaWorkerApi): Promise<Workt
   }
 }
 
-function statusBarText(status: MatterLauncherStatus): string {
+export function selectorFromWorktreeId(worktreeId: string): string | null {
+  const id = worktreeId.trim()
+  if (!id) return null
+  if (/^(?:folder|id|path):/.test(id)) return id
+  if (id.includes('::')) return `id:${id}`
+  if (id.startsWith('/') || id.startsWith('~')) return `path:${id}`
+  return null
+}
+
+export function normalizeConfiguredSelector(raw: string): string | null {
+  const value = raw.trim()
+  if (!value) return null
+  if (/^(?:folder|id|path|name|branch|issue|identity):/.test(value)) return value
+  if (value === 'active' || value === 'current') return value
+  if (value.startsWith('/') || value.startsWith('~')) return `path:${value}`
+  return null
+}
+
+function findHomeChat(data: Record<string, unknown> | undefined): Record<string, unknown> | null {
+  const raw = data && Array.isArray(data.chats) ? data.chats : []
+  const homes = raw.filter(
+    (item): item is Record<string, unknown> =>
+      isRecord(item) && item.home === true && typeof item.id === 'string' && item.id.length > 0
+  )
+  if (homes.length === 0) return null
+  return (
+    homes.find((item) => item.homeOf === 'owner' && item.closed === false) ??
+    homes.find((item) => item.closed === false) ??
+    homes.find((item) => item.homeOf === 'owner') ??
+    homes[0]
+  )
+}
+
+async function discoverBotHomeWorktree(
+  bot: string,
+  runCli: (args: string[], timeoutMs?: number) => Promise<CliResult>
+): Promise<{ selector: string; worktreeId: string } | null> {
+  const chatsResult = await runCli(['bot', 'chats', '--bot', bot, '--json'], CLI_TIMEOUT_MS)
+  if (!chatsResult.ok) {
+    throw new Error(`无法查询 ${bot} 的聊天列表：${chatsResult.error ?? '未知错误'}`)
+  }
+  let home = findHomeChat(chatsResult.data)
+  if (!home) {
+    const allChats = await runCli(['bot', 'chats', '--bot', bot, '--all', '--json'], CLI_TIMEOUT_MS)
+    if (allChats.ok) home = findHomeChat(allChats.data)
+  }
+  if (!home) {
+    throw new Error(`未找到 ${bot} 的 Home Chat`)
+  }
+  const chatId = home.id as string
+  const agentsResult = await runCli(['agent', 'list', '--json'], CLI_TIMEOUT_MS)
+  if (!agentsResult.ok) {
+    throw new Error(`无法查询 Orca agent 列表：${agentsResult.error ?? '未知错误'}`)
+  }
+  const rawAgents = agentsResult.data && Array.isArray(agentsResult.data.agents)
+    ? agentsResult.data.agents
+    : []
+  const agent = rawAgents.find((item) => isRecord(item) && item.orcaSessionId === chatId)
+  const worktreeId =
+    agent && typeof agent.worktreeId === 'string' ? agent.worktreeId.trim() : ''
+  const selector = selectorFromWorktreeId(worktreeId)
+  if (!selector) {
+    throw new Error(`未在 Orca agent 列表中找到 ${bot} 的 Home Chat 工作区`)
+  }
+  return { selector, worktreeId }
+}
+
+export interface ResolveTargetOptions {
+  env: Record<string, string | undefined>
+  runCli: (args: string[], timeoutMs?: number) => Promise<CliResult>
+}
+
+/**
+ * Resolves the fixed worktree where new Matter v3 tabs open:
+ * 1. `MATTER_PANEL_WORKTREE` (an explicit Orca selector or absolute path),
+ * 2. the Home Chat worktree of `MATTER_PANEL_BOT` (default `linmo`), discovered through
+ *    `orca bot chats --bot <bot> --json` and `orca agent list --json`,
+ * 3. the currently focused worktree, with a Chinese notice explaining the fallback.
+ */
+export async function resolveTargetWorktree(
+  orca: OrcaWorkerApi,
+  options: ResolveTargetOptions
+): Promise<WorktreeTarget> {
+  const env = options.env
+  const bot = env.MATTER_PANEL_BOT?.trim() || DEFAULT_TARGET_BOT
+  const configuredRaw = env.MATTER_PANEL_WORKTREE?.trim()
+  if (configuredRaw) {
+    const selector = normalizeConfiguredSelector(configuredRaw)
+    if (selector) {
+      return {
+        selector,
+        workspaceId: selector,
+        source: 'configured',
+        label: '固定工作区（MATTER_PANEL_WORKTREE 指定）'
+      }
+    }
+    const fallback = await resolveFocusedWorktree(orca)
+    const notice = 'MATTER_PANEL_WORKTREE 不是有效的 Orca 工作区选择器（示例：folder:<id>、id:<repo>::<path>、path:/abs/path）；已回退到当前聚焦工作区打开 Matter v3。'
+    if (!fallback.selector) {
+      return {
+        ...fallback,
+        source: 'focused',
+        notice
+      }
+    }
+    return { ...fallback, source: 'focused', label: '当前聚焦工作区', notice }
+  }
+
+  let discoveryError = ''
+  try {
+    const discovered = await discoverBotHomeWorktree(bot, options.runCli)
+    if (discovered) {
+      return {
+        selector: discovered.selector,
+        workspaceId: discovered.worktreeId,
+        source: 'bot-home',
+        label: `${bot} 工作区（Home Chat 所在文件夹）`
+      }
+    }
+  } catch (error) {
+    discoveryError = sanitizeError(error)
+  }
+  const fallback = await resolveFocusedWorktree(orca)
+  const detail = discoveryError || `未找到 ${bot} 的 Home Chat 工作区`
+  const hint = '可在环境变量 MATTER_PANEL_WORKTREE 中配置固定工作区选择器。'
+  if (!fallback.selector) {
+    return {
+      ...fallback,
+      source: 'focused',
+      notice: `无法定位 ${bot} 的固定工作区（Home Chat）：${detail}；${hint}`
+    }
+  }
+  return {
+    ...fallback,
+    source: 'focused',
+    label: '当前聚焦工作区',
+    notice: `无法定位 ${bot} 的固定工作区（Home Chat）：${detail}；已回退到当前聚焦工作区打开 Matter v3。${hint}`
+  }
+}
+
+function statusBarText(status: MatterLauncherStatus, bot = DEFAULT_TARGET_BOT): string {
   if (status.dsh === 'starting') return 'Matter v3 · 启动中…'
   if (status.dsh === 'error') return 'Matter v3 · 启动失败'
-  if (status.dsh === 'running' && status.tab === 'open') return 'Matter v3 · 已打开'
+  if (status.dsh === 'running' && status.tab === 'open') return `Matter v3 · 已打开（${bot} 工作区）`
   return 'Matter v3'
 }
 
 function createWorkerDeps(orca: OrcaWorkerApi): ServiceDeps {
   const env = process.env
+  const bot = env.MATTER_PANEL_BOT?.trim() || DEFAULT_TARGET_BOT
+  const runCli = async (args: string[], timeoutMs?: number): Promise<CliResult> => {
+    const cli = resolveOrcaCli(env)
+    if (!cli) {
+      return {
+        ok: false,
+        error: '找不到 Orca CLI，无法打开内置浏览器标签页。请确认 Orca 已安装或设置 ORCA_CLI_COMMAND。'
+      }
+    }
+    return execOrcaCli(cli, args, { timeoutMs, env })
+  }
   return {
     env,
     home: homedir(),
     now: () => Date.now(),
     spawnDsh: spawnDshProcess,
-    runCli: async (args, timeoutMs) => {
-      const cli = resolveOrcaCli(env)
-      if (!cli) {
-        return {
-          ok: false,
-          error: '找不到 Orca CLI，无法打开内置浏览器标签页。请确认 Orca 已安装或设置 ORCA_CLI_COMMAND。'
-        }
-      }
-      return execOrcaCli(cli, args, { timeoutMs, env })
-    },
-    getWorktree: () => resolveFocusedWorktree(orca),
+    runCli,
+    getWorktree: () => resolveTargetWorktree(orca, { env, runCli }),
     syncProfile: async (config) => {
       if (!config.syncProfile) return {}
       try {
@@ -1434,12 +1626,12 @@ function createWorkerDeps(orca: OrcaWorkerApi): ServiceDeps {
               : 'neutral'
       const tooltip = status.detail
         ? `Matter v3：${truncateText(status.detail, 120)}`
-        : '打开 Matter v3（DSH Web）'
+        : `打开 Matter v3（DSH Web，固定开在 ${bot} 工作区）`
       try {
         void orca.host
           .call('statusBar.update', {
             id: STATUS_BAR_ID,
-            text: statusBarText(status),
+            text: statusBarText(status, bot),
             tone,
             tooltip
           })

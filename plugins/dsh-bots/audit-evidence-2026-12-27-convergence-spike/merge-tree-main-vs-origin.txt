@@ -1,0 +1,309 @@
+# git merge-tree --write-tree --name-only --messages main origin/main
+# run 2026-12-27 in worktree salmon
+bfbaae1fd96d166be89b024cf727f72e718e32d0
+.agents/specs/2026-12-24-dsh-orchestration-bot-plugin-design.md
+.agents/specs/2026-12-25-matter-issue-start-agent-session.md
+.github/workflows/ci.yml
+docs/cookbook/deploy-llm-gateway.md
+packages/agent/agent-channel-worker/README.md
+packages/agent/agent-channel-worker/scripts/live-remote-retry-smoke.ts
+packages/agent/agent-channel-worker/src/acp-runtime.ts
+packages/agent/agent-channel-worker/src/daemon.ts
+packages/agent/agent-channel-worker/src/index.ts
+packages/agent/agent-channel-worker/src/opencode-cli.ts
+packages/agent/agent-channel-worker/src/remote-client.ts
+packages/agent/agent-channel-worker/tests/daemon.spec.ts
+packages/agent/agent-channel-worker/tests/dsh-acp.spec.ts
+packages/agent/agent-channel-worker/tests/opencode-cli.spec.ts
+packages/agent/agent-channel-worker/tests/remote-client.spec.ts
+packages/agent/agent-channel-worker/tests/worker.spec.ts
+packages/agent/agent-channel/README.md
+packages/agent/agent-channel/src/index.ts
+packages/agent/agent-channel/src/webhooks.ts
+packages/agent/agent-channel/tests/approval.spec.ts
+packages/agent/agent-channel/tests/channel.spec.ts
+packages/agent/agent-channel/tests/webhook.spec.ts
+packages/agent/mcp/src/handler.ts
+packages/agent/mcp/src/http.ts
+packages/agent/mcp/tests/http.spec.ts
+packages/agent/tool-project/src/operations.ts
+packages/agent/tool-project/tests/project-tool.spec.ts
+packages/api/agent-channel-controller/README.md
+packages/api/agent-channel-controller/src/host.ts
+packages/api/agent-channel-controller/src/remote.ts
+packages/api/agent-channel-controller/tests/remote.spec.ts
+packages/api/realtime-controller/README.md
+packages/api/realtime-controller/src/remote.ts
+packages/client/ui-agent-channel/README.md
+packages/client/ui-agent-channel/src/client/AgentChannel.module.css
+packages/client/ui-agent-channel/src/client/ChannelPanel.tsx
+packages/client/ui-agent-channel/src/client/ChannelPolicyEditor.tsx
+packages/client/ui-agent-channel/src/client/DispatcherHealth.tsx
+packages/client/ui-agent-channel/src/client/UsageLedger.tsx
+packages/client/ui-agent-channel/src/client/WebhookManagement.tsx
+packages/client/ui-agent-channel/src/client/channel-stream.ts
+packages/client/ui-agent-channel/src/client/index.ts
+packages/client/ui-agent-channel/src/client/ui-copy.ts
+packages/client/ui-agent-channel/src/index.ts
+packages/client/ui-agent-channel/tests/apply.spec.ts
+packages/client/ui-agent-channel/tests/channel-stream.spec.ts
+packages/client/ui-agent-channel/tests/runtime-approval.spec.tsx
+packages/client/ui-agent-channel/tests/ui-conformance.spec.ts
+packages/client/ui-matter/README.md
+packages/client/ui-matter/src/client/detail/ProjectOverviewEditor.tsx
+packages/client/ui-matter/src/client/detail/activity/ActivityMarkdown.tsx
+packages/client/ui-matter/src/client/detail/activity/activity.module.css
+packages/client/ui-matter/src/client/detail/project-overview.module.css
+packages/client/ui-matter/src/client/editor/BlockBodyEditor.tsx
+packages/client/ui-matter/src/client/editor/IssueBodyEditor.tsx
+packages/client/ui-matter/src/client/editor/ReadonlyHostBlocks.tsx
+packages/client/ui-matter/src/client/locale.ts
+packages/client/ui-matter/src/client/views/DocumentDeleteDialog.tsx
+packages/client/ui-matter/src/client/views/MatterCentralPage.tsx
+packages/client/ui-matter/src/client/views/members/MemberRow.tsx
+packages/client/ui-matter/tests/block-body-editor.spec.tsx
+packages/client/ui-matter/tests/central-page.interactive.spec.tsx
+packages/client/ui-matter/tests/project-overview.interactive.spec.tsx
+packages/identity/auth-host/src/oidc.ts
+packages/identity/auth-host/tests/oidc.spec.ts
+packages/llm/llm-balance/README.md
+packages/llm/llm-gateway/package.json
+packages/llm/llm-gateway/tests/admin.spec.ts
+packages/pm/project/README.md
+packages/pm/project/src/index.ts
+packages/pm/project/src/updates.ts
+packages/storage/storage-sqlite/src/channel.ts
+packages/storage/storage-sqlite/src/saved-views.ts
+packages/storage/storage/src/types.ts
+packages/storage/storage/tests/contract.spec.ts
+plugins/dsh-bots/README.md
+plugins/dsh-bots/cordis.patch.yml
+plugins/dsh-bots/locale/en.json
+plugins/dsh-bots/locale/zh.json
+plugins/dsh-bots/package-lock.json
+plugins/dsh-bots/package.json
+plugins/dsh-bots/scripts/generate-typert.mjs
+plugins/dsh-bots/src/client/bots-store.ts
+plugins/dsh-bots/src/client/index.tsx
+plugins/dsh-bots/src/client/locales.ts
+plugins/dsh-bots/src/client/panel.ts
+plugins/dsh-bots/src/client/primitives/Menu.tsx
+plugins/dsh-bots/src/client/primitives/icons.tsx
+plugins/dsh-bots/src/client/primitives/platform.ts
+plugins/dsh-bots/src/client/shell/BotsGroup.tsx
+plugins/dsh-bots/src/client/shell/SidebarRoot.tsx
+plugins/dsh-bots/src/client/shell/types.ts
+plugins/dsh-bots/src/client/sidebar.css
+plugins/dsh-bots/src/client/workspace/BoardPanel.tsx
+plugins/dsh-bots/src/client/workspace/BotDetail.tsx
+plugins/dsh-bots/src/host/config.ts
+plugins/dsh-bots/src/host/domain.ts
+plugins/dsh-bots/src/host/group-tools.ts
+plugins/dsh-bots/src/host/groups.ts
+plugins/dsh-bots/src/host/home-dir.ts
+plugins/dsh-bots/src/host/home-session.ts
+plugins/dsh-bots/src/host/index.ts
+plugins/dsh-bots/src/host/registry.ts
+plugins/dsh-bots/src/host/remote.ts
+plugins/dsh-bots/src/host/tools.ts
+plugins/dsh-bots/src/host/worker-dsh.ts
+plugins/dsh-bots/src/host/worker-tools.ts
+plugins/dsh-bots/src/host/worker-types.ts
+plugins/dsh-bots/src/host/worker.ts
+plugins/dsh-bots/src/host/worktree.ts
+plugins/dsh-bots/src/shared/constants.ts
+plugins/dsh-bots/src/shared/remote-types.ts
+plugins/dsh-bots/test/apply.test.ts
+plugins/dsh-bots/test/client-bots.test.tsx
+plugins/dsh-bots/test/client-build.test.ts
+plugins/dsh-bots/test/client-entry.test.ts
+plugins/dsh-bots/test/client-harness.tsx
+plugins/dsh-bots/test/client-shell.test.tsx
+plugins/dsh-bots/test/client-store.test.ts
+plugins/dsh-bots/test/config.test.ts
+plugins/dsh-bots/test/domain.test.ts
+plugins/dsh-bots/test/group-support.ts
+plugins/dsh-bots/test/group-tools.test.ts
+plugins/dsh-bots/test/groups.test.ts
+plugins/dsh-bots/test/guardrails.test.ts
+plugins/dsh-bots/test/presets.test.ts
+plugins/dsh-bots/test/projection.test.ts
+plugins/dsh-bots/test/registry.test.ts
+plugins/dsh-bots/test/tools.test.ts
+plugins/dsh-bots/test/worker-support.ts
+plugins/dsh-bots/test/worker-tools.test.ts
+plugins/dsh-calendar/package.json
+plugins/dsh-mail/package-lock.json
+plugins/dsh-mail/package.json
+plugins/dsh-mail/test/package-manifest.test.ts
+plugins/orca-matter-panel/README.md
+plugins/orca-matter-panel/orca-plugin.json
+plugins/orca-matter-panel/src/helpers.test.ts
+plugins/orca-matter-panel/src/launcher.test.ts
+plugins/orca-matter-panel/src/panel.check.ts
+plugins/orca-matter-panel/src/panel.test.tsx
+plugins/orca-matter-panel/src/panel.tsx
+plugins/orca-matter-panel/src/worker.ts
+scripts/agent-channel/host.ts
+scripts/agent-channel/rotate-worker-pat-batch.ts
+scripts/agent-channel/rotate-worker-pat.ts
+scripts/agent-channel/worker-pat-batch.spec.ts
+scripts/agent-channel/worker-pat-batch.ts
+scripts/coverage-exemptions.json
+scripts/llm-gateway-dsh-project.spec.ts
+scripts/llm-gateway-dsh-project.ts
+scripts/llm-gateway-dsh-shadow.ts
+
+# conflict messages
+CONFLICT (add/add): Merge conflict in .agents/specs/2026-12-24-dsh-orchestration-bot-plugin-design.md
+CONFLICT (add/add): Merge conflict in .agents/specs/2026-12-25-matter-issue-start-agent-session.md
+CONFLICT (content): Merge conflict in .github/workflows/ci.yml
+CONFLICT (add/add): Merge conflict in docs/cookbook/deploy-llm-gateway.md
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/README.md
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/scripts/live-remote-retry-smoke.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/src/acp-runtime.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/src/daemon.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/src/index.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/src/opencode-cli.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/src/remote-client.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/tests/daemon.spec.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/tests/dsh-acp.spec.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/tests/opencode-cli.spec.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/tests/remote-client.spec.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel-worker/tests/worker.spec.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel/README.md
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel/src/index.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel/src/webhooks.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel/tests/approval.spec.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel/tests/channel.spec.ts
+CONFLICT (add/add): Merge conflict in packages/agent/agent-channel/tests/webhook.spec.ts
+CONFLICT (content): Merge conflict in packages/agent/mcp/src/handler.ts
+CONFLICT (content): Merge conflict in packages/agent/mcp/src/http.ts
+CONFLICT (content): Merge conflict in packages/agent/mcp/tests/http.spec.ts
+CONFLICT (add/add): Merge conflict in packages/agent/tool-project/src/operations.ts
+CONFLICT (add/add): Merge conflict in packages/agent/tool-project/tests/project-tool.spec.ts
+CONFLICT (add/add): Merge conflict in packages/api/agent-channel-controller/README.md
+CONFLICT (add/add): Merge conflict in packages/api/agent-channel-controller/src/host.ts
+CONFLICT (add/add): Merge conflict in packages/api/agent-channel-controller/src/remote.ts
+CONFLICT (add/add): Merge conflict in packages/api/agent-channel-controller/tests/remote.spec.ts
+CONFLICT (content): Merge conflict in packages/api/realtime-controller/README.md
+CONFLICT (content): Merge conflict in packages/api/realtime-controller/src/remote.ts
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/README.md
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/src/client/AgentChannel.module.css
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/src/client/ChannelPanel.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/src/client/ChannelPolicyEditor.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/src/client/DispatcherHealth.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/src/client/UsageLedger.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/src/client/WebhookManagement.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/src/client/channel-stream.ts
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/src/client/index.ts
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/src/client/ui-copy.ts
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/src/index.ts
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/tests/apply.spec.ts
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/tests/channel-stream.spec.ts
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/tests/runtime-approval.spec.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-agent-channel/tests/ui-conformance.spec.ts
+CONFLICT (content): Merge conflict in packages/client/ui-matter/README.md
+CONFLICT (add/add): Merge conflict in packages/client/ui-matter/src/client/detail/ProjectOverviewEditor.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-matter/src/client/detail/activity/ActivityMarkdown.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-matter/src/client/detail/activity/activity.module.css
+CONFLICT (add/add): Merge conflict in packages/client/ui-matter/src/client/detail/project-overview.module.css
+CONFLICT (content): Merge conflict in packages/client/ui-matter/src/client/editor/BlockBodyEditor.tsx
+CONFLICT (content): Merge conflict in packages/client/ui-matter/src/client/editor/IssueBodyEditor.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-matter/src/client/editor/ReadonlyHostBlocks.tsx
+CONFLICT (content): Merge conflict in packages/client/ui-matter/src/client/locale.ts
+CONFLICT (add/add): Merge conflict in packages/client/ui-matter/src/client/views/DocumentDeleteDialog.tsx
+CONFLICT (content): Merge conflict in packages/client/ui-matter/src/client/views/MatterCentralPage.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-matter/src/client/views/members/MemberRow.tsx
+CONFLICT (content): Merge conflict in packages/client/ui-matter/tests/block-body-editor.spec.tsx
+CONFLICT (content): Merge conflict in packages/client/ui-matter/tests/central-page.interactive.spec.tsx
+CONFLICT (add/add): Merge conflict in packages/client/ui-matter/tests/project-overview.interactive.spec.tsx
+CONFLICT (add/add): Merge conflict in packages/identity/auth-host/src/oidc.ts
+CONFLICT (add/add): Merge conflict in packages/identity/auth-host/tests/oidc.spec.ts
+CONFLICT (content): Merge conflict in packages/llm/llm-balance/README.md
+CONFLICT (add/add): Merge conflict in packages/llm/llm-gateway/package.json
+CONFLICT (add/add): Merge conflict in packages/llm/llm-gateway/tests/admin.spec.ts
+CONFLICT (content): Merge conflict in packages/pm/project/README.md
+CONFLICT (content): Merge conflict in packages/pm/project/src/index.ts
+CONFLICT (content): Merge conflict in packages/pm/project/src/updates.ts
+CONFLICT (add/add): Merge conflict in packages/storage/storage-sqlite/src/channel.ts
+CONFLICT (add/add): Merge conflict in packages/storage/storage-sqlite/src/saved-views.ts
+CONFLICT (content): Merge conflict in packages/storage/storage/src/types.ts
+CONFLICT (content): Merge conflict in packages/storage/storage/tests/contract.spec.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/README.md
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/cordis.patch.yml
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/locale/en.json
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/locale/zh.json
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/package-lock.json
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/package.json
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/scripts/generate-typert.mjs
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/bots-store.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/index.tsx
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/locales.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/panel.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/primitives/Menu.tsx
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/primitives/icons.tsx
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/primitives/platform.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/shell/BotsGroup.tsx
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/shell/SidebarRoot.tsx
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/shell/types.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/sidebar.css
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/workspace/BoardPanel.tsx
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/client/workspace/BotDetail.tsx
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/config.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/domain.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/group-tools.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/groups.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/home-dir.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/home-session.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/index.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/registry.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/remote.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/tools.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/worker-dsh.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/worker-tools.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/worker-types.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/worker.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/host/worktree.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/shared/constants.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/src/shared/remote-types.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/apply.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/client-bots.test.tsx
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/client-build.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/client-entry.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/client-harness.tsx
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/client-shell.test.tsx
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/client-store.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/config.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/domain.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/group-support.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/group-tools.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/groups.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/guardrails.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/presets.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/projection.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/registry.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/tools.test.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/worker-support.ts
+CONFLICT (add/add): Merge conflict in plugins/dsh-bots/test/worker-tools.test.ts
+CONFLICT (content): Merge conflict in plugins/dsh-calendar/package.json
+CONFLICT (content): Merge conflict in plugins/dsh-mail/package-lock.json
+CONFLICT (content): Merge conflict in plugins/dsh-mail/package.json
+CONFLICT (content): Merge conflict in plugins/dsh-mail/test/package-manifest.test.ts
+CONFLICT (add/add): Merge conflict in plugins/orca-matter-panel/README.md
+CONFLICT (add/add): Merge conflict in plugins/orca-matter-panel/orca-plugin.json
+CONFLICT (add/add): Merge conflict in plugins/orca-matter-panel/src/helpers.test.ts
+CONFLICT (add/add): Merge conflict in plugins/orca-matter-panel/src/launcher.test.ts
+CONFLICT (add/add): Merge conflict in plugins/orca-matter-panel/src/panel.check.ts
+CONFLICT (add/add): Merge conflict in plugins/orca-matter-panel/src/panel.test.tsx
+CONFLICT (add/add): Merge conflict in plugins/orca-matter-panel/src/panel.tsx
+CONFLICT (add/add): Merge conflict in plugins/orca-matter-panel/src/worker.ts
+CONFLICT (add/add): Merge conflict in scripts/agent-channel/host.ts
+CONFLICT (add/add): Merge conflict in scripts/agent-channel/rotate-worker-pat-batch.ts
+CONFLICT (add/add): Merge conflict in scripts/agent-channel/rotate-worker-pat.ts
+CONFLICT (add/add): Merge conflict in scripts/agent-channel/worker-pat-batch.spec.ts
+CONFLICT (add/add): Merge conflict in scripts/agent-channel/worker-pat-batch.ts
+CONFLICT (content): Merge conflict in scripts/coverage-exemptions.json
+CONFLICT (add/add): Merge conflict in scripts/llm-gateway-dsh-project.spec.ts
+CONFLICT (add/add): Merge conflict in scripts/llm-gateway-dsh-project.ts
+CONFLICT (add/add): Merge conflict in scripts/llm-gateway-dsh-shadow.ts

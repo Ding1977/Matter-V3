@@ -1,17 +1,34 @@
 /**
- * DshAdapter (`dsh-session`): first-phase worker execution through an
- * independent top-level DSH session using the configured worker preset
- * (default `matter-worker`), cwd = managed worktree, permission snapshot
- * narrowed through `permissionPresets`, bounded task delivery via
- * `agent.followup`, steering/stop, durable `turn/end` settlement, and
- * restart reconciliation through `sessionId` + `attach/status`.
+ * DshAdapter (`dsh-session`): worker execution through an independent
+ * top-level DSH session using the configured worker preset (default
+ * `matter-worker`), cwd = managed worktree (or a DSH native worktree created
+ * through `ctx.worktrees`), permission snapshot narrowed through
+ * `permissionPresets`, bounded task delivery via `agent.followup`,
+ * steering/stop, and restart reconciliation through `sessionId` +
+ * `attach/status`.
+ *
+ * R4 removed the adapter's self-maintained WorkerRecord / session-event state
+ * machine: the worker session's running/idle/terminal phase and last turn-end
+ * reason are derived by the host-only `dsh-bots-worker` session projection
+ * (see `worker-projection.ts`), read through `handle.stateOf(session)`.
+ * `status`/`wait` only wait for the turn/end notification and translate the
+ * projected state into a WorkerStatus (summary/evidence/links from the DSH
+ * usage projection and the worktree diff). When `sessionProjections` is
+ * unavailable the adapter falls back to a minimal last-turn-end observation
+ * and reports `projection:degraded` from `detect()`.
  */
 import { spawn } from 'node:child_process'
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage, type ContextFormed } from '@deepseek-ai/dsh-llm'
-import { truncateSummaryBytes, type ActivityUsageRecord } from './activity.ts'
+import { truncateSummaryBytes } from './text.ts'
 import type { Config } from './config.ts'
+import { execHostFailureToWorkerInfo, mapExecHostFailure, applyRemoteSessionPlacement } from './exec-host.ts'
 import { getHostService } from './home-session.ts'
+import {
+  registerDshBotsWorkerProjection,
+  type DshBotsWorkerState,
+  type WorkerProjectionHandle,
+} from './worker-projection.ts'
 import {
   buildWorkerTaskPrompt,
   normalizeWorkerResult,
@@ -27,9 +44,7 @@ import {
   type WorkerHandle,
   type WorkerLink,
   type WorkerPermissionSnapshot,
-  type WorkerResult,
   type WorkerSpec,
-  type WorkerState,
   type WorkerStatus,
   type WorkerWaitOptions,
 } from './worker-types.ts'
@@ -61,15 +76,16 @@ export interface DshAgentLike {
   cancel?(cause: unknown, options?: { readonly keepInbox?: boolean }): void
 }
 
-/** Structural sessionController surface (installed DSH 0.4.0-alpha.1). */
+/** Structural `sessionController` surface (installed DSH 0.4.0-rc.1). */
 interface DshSessionControllerLike {
   create?(request: {
-    readonly cwd: string
+    readonly cwd?: string
+    readonly workspaceId?: string
     readonly agentPreset?: string
     readonly sessionId?: string
   }): Promise<unknown> | unknown
   createSession?(request: {
-    readonly cwd: string
+    readonly cwd?: string
     readonly agentPreset?: string
     readonly sessionId?: string
     readonly reusable?: (sessionId: string) => boolean
@@ -81,6 +97,17 @@ interface DshSessionControllerLike {
     readonly model: string
     readonly reasoningEffort?: string
   }): Promise<unknown> | unknown
+  list?(request?: unknown, signal?: AbortSignal): Promise<unknown> | unknown
+}
+
+/** Structural `ctx.worktrees` (`@deepseek-ai/dsh-experimental-worktree`) surface. */
+export interface DshWorktreesLike {
+  create?(
+    agent: unknown,
+    request?: { readonly name?: string; readonly from?: string; readonly fetch?: boolean },
+    signal?: AbortSignal,
+  ): Promise<{ readonly path: string; readonly branch: string; readonly baseCommit?: string; readonly repositoryRoot?: string }> | { readonly path: string; readonly branch: string; readonly baseCommit?: string; readonly repositoryRoot?: string }
+  sessionState?(session: unknown): { readonly created?: { readonly path?: string } | null } | undefined
 }
 
 interface DshAgentPresetsLike {
@@ -117,23 +144,46 @@ export interface DshAdapterDeps {
   readonly botPermission?: (botId: string) => Promise<string | undefined>
   /** Awaited usage projection snapshot for a worker session. */
   readonly readUsageState?: (sessionId: string) => Promise<DshUsageStateLike | undefined>
+  /** TaskProjection Timeline adapter: observes `todo/write` and worker terminal reports. */
+  readonly projection?: {
+    observeTodoWrite(input: {
+      readonly sessionId: string
+      readonly todos: readonly { readonly content: string; readonly status: string }[]
+      readonly seq: number
+      readonly turn?: number
+      readonly at?: number
+      readonly botId?: string
+      readonly workerRunId?: string
+      readonly issueId?: string
+    }): Promise<void>
+    observeWorkerTerminal(input: {
+      readonly workerRunId: string
+      readonly botId: string
+      readonly issueId?: string
+      readonly sessionId?: string
+      readonly status: 'succeeded' | 'failed' | 'dead' | 'canceled'
+      readonly summary: string
+      readonly evidence?: readonly WorkerEvidence[]
+      readonly links?: readonly WorkerLink[]
+      readonly at?: number
+    }): Promise<void>
+  }
+  /**
+   * Shared host-only `dsh-bots-worker` projection registration. Omitted
+   * registers a private handle from `ctx` (tests, standalone use); the plugin
+   * entry passes the plugin-owned registration.
+   */
+  readonly workerProjection?: Promise<WorkerProjectionHandle | undefined>
   /** Override for `git diff --stat` evidence capture in tests. */
   readonly gitDiffStat?: (worktree: string) => Promise<string | undefined>
   readonly nowMs?: () => number
 }
 
-interface WorkerRecord {
-  readonly handle: WorkerHandle
-  readonly sessionId: string
-  state: WorkerState
-  detail?: string
-  result?: WorkerResult
-  error?: WorkerStatus['error']
-  stopReason?: string
-  finishing: boolean
-  readonly waiters: Array<(status: WorkerStatus) => void>
-  promise: Promise<WorkerStatus>
-  resolve: (status: WorkerStatus) => void
+/** Native worktree fallback codes the orchestrator retries through the gap adapter. */
+export const WORKTREE_NATIVE_FALLBACK_CODES = ['worktree_native_rejected', 'worktree_native_unavailable'] as const
+
+interface WaitWaiter {
+  resolve(status: WorkerStatus): void
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -167,6 +217,13 @@ function errorCodeOf(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined
 }
 
+function sessionIdOfSession(value: unknown): string | undefined {
+  if (!isRecord(value)) return undefined
+  if (typeof value.id === 'string' && value.id.length > 0) return value.id
+  if (isRecord(value.header) && typeof value.header.id === 'string' && value.header.id.length > 0) return value.header.id
+  return undefined
+}
+
 const SANDBOX_RANK: Record<string, number> = {
   'read-only': 0,
   'workspace-write': 1,
@@ -190,8 +247,8 @@ function nowDefault(): number {
   return Date.now()
 }
 
-function isTerminalState(state: WorkerState): boolean {
-  return state === 'succeeded' || state === 'failed' || state === 'canceled' || state === 'dead'
+function isTerminalStatus(status: WorkerStatus): boolean {
+  return status.state === 'succeeded' || status.state === 'failed' || status.state === 'canceled' || status.state === 'dead'
 }
 
 async function gitDiffStat(worktree: string): Promise<string | undefined> {
@@ -267,19 +324,64 @@ function classifyTurnError(reason: Record<string, unknown>): { readonly code: st
   return { code: rawCode, message: truncateSummaryBytes(message, 512), retryable: true }
 }
 
+function syntheticStopStatus(reason: string): WorkerStatus {
+  if (reason === 'timeout') {
+    return {
+      state: 'failed',
+      error: { code: WORKER_ERROR_CODES.timeout, message: 'worker timed out', retryable: true },
+    }
+  }
+  if (reason === 'budget-exceeded') {
+    return {
+      state: 'failed',
+      error: { code: WORKER_ERROR_CODES.budgetExceeded, message: 'worker stopped: budget exceeded', retryable: false },
+    }
+  }
+  return { state: 'canceled', detail: truncateSummaryBytes(reason, 200) }
+}
+
+function branchNameFor(spec: WorkerSpec, ctx: WorkerAdapterStartContext): string | undefined {
+  const explicit = spec.worktree?.branch
+  if (typeof explicit === 'string' && explicit.trim().length > 0) return explicit.trim()
+  const short = ctx.workerRunId.replace(/^wr_/, '').slice(0, 8)
+  return short.length > 0 ? `worker-${short}` : undefined
+}
+
 /** DSH internal top-level worker session adapter (`dsh-session`). */
 export class DshAdapter implements WorkerAdapter {
   readonly kind: WorkerAdapterKind = 'dsh-session'
-  private readonly records = new Map<string, WorkerRecord>()
+  private readonly handleReady: Promise<WorkerProjectionHandle | undefined>
+  private readonly ownsRegistration: boolean
+  private readonly waiters = new Map<string, Set<WaitWaiter>>()
+  private readonly stopReasons = new Map<string, string>()
+  /** Terminal outcome decided by `stop()` (cancel/timeout/budget) until the turn/end commits. */
+  private readonly stopOutcomes = new Map<string, WorkerStatus>()
+  private readonly remoteSessions = new Map<string, boolean>()
+  private readonly todoSeq = new Map<string, number>()
+  /** Degraded fallback (no `sessionProjections`): last observed turn/end reason per session. */
+  private readonly lastTurnEnd = new Map<string, Record<string, unknown>>()
+  /** Degraded fallback: sessions started in this adapter lifetime and not yet ended. */
+  private readonly degradedActive = new Set<string>()
   private readonly offSessionEvent: (() => void) | undefined
+  private disposed = false
 
   /**
-   * @param deps - plugin context, config, bot permission/usage lookups.
+   * @param deps - plugin context, config, bot permission/usage lookups, optional projection registration.
    */
   constructor(private readonly deps: DshAdapterDeps) {
     void deps.now
     void deps.nowMs
     void nowDefault
+    if (deps.workerProjection !== undefined) {
+      this.ownsRegistration = false
+      this.handleReady = Promise.resolve(deps.workerProjection).then(
+        handle => handle,
+        () => undefined,
+      )
+    } else {
+      this.ownsRegistration = true
+      this.handleReady = registerDshBotsWorkerProjection(deps.ctx)
+    }
     const on = (deps.ctx as unknown as {
       readonly on?: (name: string, listener: (...args: unknown[]) => unknown, options?: unknown) => (() => void) | undefined
     }).on
@@ -294,21 +396,29 @@ export class DshAdapter implements WorkerAdapter {
     }
   }
 
-  /** Release the session event subscription. */
+  /** Release the session event subscription, waiters, and a privately owned projection registration. */
   dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
     try {
       this.offSessionEvent?.()
     } catch {
       // Disposal continues.
     }
-    for (const record of this.records.values()) {
-      if (record.state !== 'succeeded' && record.state !== 'failed' && record.state !== 'canceled' && record.state !== 'dead') {
-        record.state = 'canceled'
-        record.detail = 'disposed'
-        record.resolve({ state: 'canceled', detail: 'disposed' })
-        for (const waiter of record.waiters) waiter({ state: 'canceled', detail: 'disposed' })
-        record.waiters.length = 0
-      }
+    for (const sessionId of [...this.waiters.keys()]) {
+      this.resolveWaiters(sessionId, { state: 'canceled', detail: 'disposed' })
+    }
+    if (this.ownsRegistration) {
+      void this.handleReady.then((handle) => {
+        try {
+          const result = handle?.dispose?.()
+          if (result !== undefined && typeof (result as PromiseLike<unknown>).then === 'function') {
+            void Promise.resolve(result).catch(() => undefined)
+          }
+        } catch {
+          // Disposal continues.
+        }
+      })
     }
   }
 
@@ -343,7 +453,12 @@ export class DshAdapter implements WorkerAdapter {
       const code = errorCodeOf(error)
       return { available: false, detail: code === 'agent-preset/not-found' ? `preset-missing:${presetId}` : `preset-unavailable:${presetId}` }
     }
-    return { available: true, command: 'sessionController', detail: `preset:${presetId}` }
+    const projection = await this.handleReady
+    return {
+      available: true,
+      command: 'sessionController',
+      detail: projection === undefined ? `preset:${presetId} projection:degraded` : `preset:${presetId}`,
+    }
   }
 
   async start(spec: WorkerSpec, ctx: WorkerAdapterStartContext): Promise<WorkerHandle> {
@@ -351,9 +466,24 @@ export class DshAdapter implements WorkerAdapter {
     if (controller === undefined) {
       throw new WorkerFailure(WORKER_ERROR_CODES.agentUnavailable, 'sessionController is unavailable', false)
     }
-    const cwd = ctx.worktree
-    if (cwd === undefined || cwd.length === 0) {
-      throw new WorkerFailure(WORKER_ERROR_CODES.invalidArgs, 'worker session cwd is required', false)
+    const remoteHostId = ctx.hostId ?? 'local'
+    const nativeStrategy = ctx.worktreeStrategy === 'dsh-worktrees'
+    let worktreePath = ctx.worktree
+    const worktrees = nativeStrategy ? getHostService<DshWorktreesLike>(this.deps.ctx, 'worktrees') : undefined
+    if (nativeStrategy && (worktrees === undefined || typeof worktrees.create !== 'function')) {
+      throw new WorkerFailure('worktree_native_unavailable', 'ctx.worktrees.create is unavailable', false)
+    }
+    let cwd: string
+    if (nativeStrategy) {
+      if (ctx.repo === undefined || ctx.repo.length === 0) {
+        throw new WorkerFailure(WORKER_ERROR_CODES.invalidArgs, 'native worktree requires a repository path', false)
+      }
+      cwd = ctx.repo
+    } else {
+      cwd = ctx.worktree ?? ''
+      if (cwd.length === 0) {
+        throw new WorkerFailure(WORKER_ERROR_CODES.invalidArgs, 'worker session cwd is required', false)
+      }
     }
     const workerPreset = this.deps.config.workerPreset
     let created: unknown
@@ -382,6 +512,53 @@ export class DshAdapter implements WorkerAdapter {
       throw new WorkerFailure(WORKER_ERROR_CODES.agentUnavailable, `worker session "${sessionId}" could not be resolved`, false)
     }
     const agent = resolved.agent
+    let worktreeAdapter: WorkerHandle['worktreeAdapter']
+    if (nativeStrategy) {
+      const name = branchNameFor(spec, ctx)
+      try {
+        const createdWorktree = await Promise.resolve(worktrees?.create?.(agent, {
+          ...(name === undefined ? {} : { name }),
+          ...(spec.worktree?.base === undefined ? {} : { from: spec.worktree.base }),
+        }, ctx.signal))
+        const path = createdWorktree !== undefined && typeof createdWorktree.path === 'string' && createdWorktree.path.length > 0
+          ? createdWorktree.path
+          : undefined
+        if (path === undefined) throw new WorkerFailure('worktree_native_rejected', 'ctx.worktrees.create returned no path', false)
+        worktreePath = path
+        worktreeAdapter = 'dsh-worktrees'
+      } catch (error) {
+        if (error instanceof WorkerFailure) throw error
+        const code = errorCodeOf(error)
+        throw new WorkerFailure(
+          'worktree_native_rejected',
+          `ctx.worktrees.create failed: ${code ?? 'unknown'}`,
+          false,
+          { worktreeErrorCode: code ?? 'unknown' },
+        )
+      }
+    } else if (ctx.repo !== undefined && ctx.worktreeStrategy === 'worktree-adapter') {
+      worktreeAdapter = 'worktree-adapter'
+    }
+    if (remoteHostId !== 'local') {
+      if (ctx.execHostHandle === undefined || ctx.remoteCwd === undefined) {
+        throw new WorkerFailure(
+          WORKER_ERROR_CODES.execHostUnavailable,
+          'remote worker session requires an execution-host handle and remote workspace directory',
+          false,
+        )
+      }
+      try {
+        await applyRemoteSessionPlacement(this.deps.ctx, agent, ctx.execHostHandle, ctx.remoteCwd, ctx.signal)
+      } catch (error) {
+        const mapped = mapExecHostFailure(error)
+        if (mapped !== undefined) {
+          const info = execHostFailureToWorkerInfo(mapped)
+          throw new WorkerFailure(info.code, info.message, info.retryable)
+        }
+        const code = errorCodeOf(error) ?? WORKER_ERROR_CODES.execHostUnavailable
+        throw new WorkerFailure(code, `remote worker session placement failed: ${error instanceof Error ? error.message : 'unknown'}`, false)
+      }
+    }
     if (spec.model !== undefined) {
       await this.applyModel(spec, controller, sessionId, agent)
     }
@@ -394,18 +571,32 @@ export class DshAdapter implements WorkerAdapter {
     if (typeof agent.followup !== 'function') {
       throw new WorkerFailure(WORKER_ERROR_CODES.agentUnavailable, 'worker agent does not support followup', false)
     }
+    const effectiveWorktree = remoteHostId !== 'local'
+      ? (ctx.remoteCwd ?? worktreePath ?? cwd)
+      : (worktreePath ?? cwd)
     const handle: WorkerHandle = {
       externalId: sessionId,
       sessionId,
-      worktree: cwd,
+      workerRunId: ctx.workerRunId,
+      botId: ctx.botId,
+      ...(spec.issueId === undefined ? {} : { issueId: spec.issueId }),
+      worktree: effectiveWorktree,
+      ...(worktreeAdapter === undefined ? {} : { worktreeAdapter }),
       ...(permissionSnapshot === undefined ? {} : { permissionSnapshot }),
     }
-    const record = this.createRecord(handle, sessionId)
+    this.remoteSessions.set(sessionId, remoteHostId !== 'local')
+    this.degradedActive.add(sessionId)
+    this.worktrees.set(sessionId, effectiveWorktree)
+    this.identities.set(sessionId, {
+      botId: ctx.botId,
+      ...(handle.workerRunId === undefined ? {} : { workerRunId: handle.workerRunId }),
+      ...(handle.issueId === undefined ? {} : { issueId: handle.issueId }),
+    })
     try {
       await Promise.resolve(agent.followup(message))
     } catch (error) {
       const info = toWorkerErrorInfo(error)
-      this.finish(record, 'failed', { error: { ...info, message: truncateSummaryBytes(info.message, 512) } })
+      this.resolveWaiters(sessionId, { state: 'failed', error: { ...info, message: truncateSummaryBytes(info.message, 512) } })
       throw new WorkerFailure(info.code, info.message, info.retryable)
     }
     return handle
@@ -436,20 +627,13 @@ export class DshAdapter implements WorkerAdapter {
       const info = toWorkerErrorInfo(error)
       throw new WorkerFailure(info.code, info.message, info.retryable)
     }
-    const record = this.records.get(sessionId)
-    if (record !== undefined && (record.state === 'succeeded' || record.state === 'failed' || record.state === 'canceled' || record.state === 'dead')) {
-      // A followup on an idle worker opens a new turn; track it as running again.
-      if (resolved.agent.status !== 'running') {
-        const next = this.createRecord(handle, sessionId)
-        void next
-      }
-    }
   }
 
   async stop(handle: WorkerHandle, reason: string): Promise<void> {
     const sessionId = handle.sessionId ?? handle.externalId
-    const record = this.records.get(sessionId)
-    if (record !== undefined) record.stopReason = reason
+    this.stopReasons.set(sessionId, reason)
+    const outcome = syntheticStopStatus(reason)
+    this.stopOutcomes.set(sessionId, outcome)
     const controller = getHostService<DshSessionControllerLike>(this.deps.ctx, 'sessionController')
     const resolved = await this.resolveLive(controller, sessionId, undefined)
     if (resolved.agent !== undefined && typeof resolved.agent.cancel === 'function') {
@@ -457,61 +641,24 @@ export class DshAdapter implements WorkerAdapter {
       try {
         await Promise.resolve(resolved.agent.cancel(cause))
       } catch (error) {
-        if (record !== undefined) {
-          const info = toWorkerErrorInfo(error)
-          this.finish(record, 'failed', { error: { ...info, message: truncateSummaryBytes(info.message, 512) } })
-        }
+        const info = toWorkerErrorInfo(error)
+        this.resolveWaiters(sessionId, { state: 'failed', error: { ...info, message: truncateSummaryBytes(info.message, 512) } })
         return
       }
     }
-    if (record !== undefined && !record.finishing && record.state !== 'succeeded' && record.state !== 'failed' && record.state !== 'canceled' && record.state !== 'dead') {
-      const status = this.syntheticStopStatus(reason)
-      this.finish(record, status.state, {
-        ...(status.error === undefined ? {} : { error: status.error }),
-        ...(status.result === undefined ? {} : { result: status.result }),
-      })
-    }
+    this.degradedActive.delete(sessionId)
+    // Waiters that were awaiting this turn settle with the stop classification
+    // (the later turn/end notification is ignored once no waiter remains).
+    this.resolveWaiters(sessionId, outcome)
   }
 
   async status(handle: WorkerHandle): Promise<WorkerStatus> {
     const sessionId = handle.sessionId ?? handle.externalId
-    const record = this.records.get(sessionId)
-    if (record !== undefined) {
-      if (record.state === 'succeeded' || record.state === 'failed' || record.state === 'canceled' || record.state === 'dead') {
-        return this.statusOfRecord(record)
-      }
-      return { state: record.state, ...(record.detail === undefined ? {} : { detail: record.detail }) }
-    }
-    // Restart reconciliation: inspect the persisted/live session and its usage projection.
     const agents = getHostService<DshAgentsRegistryLike>(this.deps.ctx, 'agents')
     const live = agents?.get?.(sessionId)
     const controller = getHostService<DshSessionControllerLike>(this.deps.ctx, 'sessionController')
     const resolved = await this.resolveLive(controller, sessionId, agentFromValue(live))
-    if (resolved.agent === undefined) {
-      return {
-        state: 'failed',
-        error: { code: 'worker_session_lost', message: 'worker session is not available', retryable: true },
-      }
-    }
-    const usage = await this.deps.readUsageState?.(sessionId)
-    if (usage !== undefined && usage.turns > 0) {
-      const summary = usage.lastAssistantText !== undefined && usage.lastAssistantText.trim().length > 0
-        ? truncateSummaryBytes(usage.lastAssistantText.trim(), WORKER_SUMMARY_MAX_BYTES)
-        : ''
-      if (summary.length > 0) {
-        return {
-          state: 'succeeded',
-          detail: 'reconciled',
-          result: normalizeWorkerResult({ status: 'succeeded', summary }),
-        }
-      }
-      return {
-        state: 'failed',
-        detail: 'reconciled',
-        error: { code: WORKER_ERROR_CODES.interrupted, message: 'worker turn ended without assistant output', retryable: true },
-      }
-    }
-    return { state: resolved.agent.status === 'running' ? 'running' : 'waiting', detail: 'reconciled' }
+    return await this.statusFromObservation(sessionId, resolved.agent)
   }
 
   async attach(ref: { readonly sessionId?: string; readonly workerId?: string }): Promise<WorkerHandle | undefined> {
@@ -543,214 +690,318 @@ export class DshAdapter implements WorkerAdapter {
 
   async wait(handle: WorkerHandle, options: WorkerWaitOptions): Promise<WorkerStatus> {
     const sessionId = handle.sessionId ?? handle.externalId
-    let record = this.records.get(sessionId)
-    if (record === undefined) {
-      // Recreated after restart: derive status and wrap in a record for later stop/send.
-      const status = await this.status(handle)
-      if (status.state === 'succeeded' || status.state === 'failed' || status.state === 'canceled' || status.state === 'dead') {
-        return status
-      }
-      record = this.createRecord(handle, sessionId)
-      record.state = status.state
-      if (status.detail !== undefined) record.detail = status.detail
-    }
-    if (record.state === 'succeeded' || record.state === 'failed' || record.state === 'canceled' || record.state === 'dead') {
-      return this.statusOfRecord(record)
-    }
-    if (options.signal.aborted) {
-      return await this.onWaitAborted(record, options)
-    }
-    return await new Promise<WorkerStatus>((resolve) => {
-      const onAbort = (): void => {
-        void this.onWaitAborted(record, options).then((status) => {
-          cleanup()
-          resolve(status)
-        })
-      }
-      const cleanup = (): void => {
-        options.signal.removeEventListener('abort', onAbort)
-      }
-      options.signal.addEventListener('abort', onAbort, { once: true })
-      void record.promise.then((status) => {
-        cleanup()
+    const current = await this.status(handle)
+    if (isTerminalStatus(current)) return current
+    if (options.signal.aborted) return await this.onWaitAborted(handle, options)
+    let settled = false
+    let resolveOnce!: (status: WorkerStatus) => void
+    const promise = new Promise<WorkerStatus>((resolve) => {
+      resolveOnce = (status) => {
+        if (settled) return
+        settled = true
         resolve(status)
-      })
+      }
     })
+    const waiter: WaitWaiter = { resolve: (status) => { cleanup(); resolveOnce(status) } }
+    let set = this.waiters.get(sessionId)
+    if (set === undefined) {
+      set = new Set()
+      this.waiters.set(sessionId, set)
+    }
+    set.add(waiter)
+    const onAbort = (): void => {
+      void this.onWaitAborted(handle, options).then((status) => { waiter.resolve(status) })
+    }
+    const cleanup = (): void => {
+      options.signal.removeEventListener('abort', onAbort)
+      const currentSet = this.waiters.get(sessionId)
+      if (currentSet !== undefined) {
+        currentSet.delete(waiter)
+        if (currentSet.size === 0) this.waiters.delete(sessionId)
+      }
+    }
+    options.signal.addEventListener('abort', onAbort, { once: true })
+    // The turn may have ended between the first status read and registration.
+    void (async () => {
+      try {
+        const again = await this.status(handle)
+        if (isTerminalStatus(again)) waiter.resolve(again)
+      } catch {
+        // Re-check failure leaves the waiter to the next turn/end or abort.
+      }
+    })()
+    return await promise
   }
 
-  private async onWaitAborted(record: WorkerRecord, _options: WorkerWaitOptions): Promise<WorkerStatus> {
-    if (record.state === 'succeeded' || record.state === 'failed' || record.state === 'canceled' || record.state === 'dead') {
-      return this.statusOfRecord(record)
-    }
-    // Give the in-flight turn/end a microtask window before synthesizing.
-    await Promise.resolve()
-    if (isTerminalState(record.state)) {
-      return this.statusOfRecord(record)
-    }
-    const status = this.syntheticStopStatus(record.stopReason ?? 'aborted')
-    this.finish(record, status.state, {
-      ...(status.error === undefined ? {} : { error: status.error }),
-      ...(status.result === undefined ? {} : { result: status.result }),
-    })
+  private async onWaitAborted(handle: WorkerHandle, _options: WorkerWaitOptions): Promise<WorkerStatus> {
+    const sessionId = handle.sessionId ?? handle.externalId
+    const current = await this.status(handle)
+    if (isTerminalStatus(current)) return current
+    const status = syntheticStopStatus(this.stopReasons.get(sessionId) ?? 'aborted')
+    this.resolveWaiters(sessionId, status)
     return status
   }
 
-  private syntheticStopStatus(reason: string): WorkerStatus {
-    if (reason === 'timeout') {
-      return {
-        state: 'failed',
-        error: { code: WORKER_ERROR_CODES.timeout, message: 'worker timed out', retryable: true },
-      }
-    }
-    if (reason === 'budget-exceeded') {
-      return {
-        state: 'failed',
-        error: { code: WORKER_ERROR_CODES.budgetExceeded, message: 'worker stopped: budget exceeded', retryable: false },
-      }
-    }
-    return { state: 'canceled', detail: truncateSummaryBytes(reason, 200) }
-  }
-
-  private createRecord(handle: WorkerHandle, sessionId: string): WorkerRecord {
-    let resolve!: (status: WorkerStatus) => void
-    const promise = new Promise<WorkerStatus>((res) => { resolve = res })
-    const record: WorkerRecord = {
-      handle,
-      sessionId,
-      state: 'running',
-      finishing: false,
-      waiters: [],
-      promise,
-      resolve,
-    }
-    this.records.set(sessionId, record)
-    return record
-  }
-
-  private statusOfRecord(record: WorkerRecord): WorkerStatus {
-    return {
-      state: record.state,
-      ...(record.detail === undefined ? {} : { detail: record.detail }),
-      ...(record.result === undefined ? {} : { result: record.result }),
-      ...(record.error === undefined ? {} : { error: record.error }),
-    }
-  }
-
-  private finish(record: WorkerRecord, state: WorkerState, data: {
-    readonly result?: WorkerResult
-    readonly error?: WorkerStatus['error']
-    readonly detail?: string
-  }): void {
-    if (record.state === 'succeeded' || record.state === 'failed' || record.state === 'canceled' || record.state === 'dead') return
-    record.state = state
-    record.detail = data.detail
-    record.result = data.result
-    record.error = data.error
-    const status = this.statusOfRecord(record)
-    record.resolve(status)
-    for (const waiter of record.waiters) waiter(status)
-    record.waiters.length = 0
-  }
-
   private onSessionEvent(session: unknown, event: unknown): void {
-    if (!isRecord(event) || event.type !== 'turn/end') return
-    const sessionId = isRecord(session) && typeof session.id === 'string'
-      ? session.id
-      : isRecord(session) && isRecord(session.header) && typeof session.header.id === 'string'
-        ? session.header.id
-        : undefined
+    if (this.disposed) return
+    if (!isRecord(event)) return
+    const sessionId = sessionIdOfSession(session)
     if (sessionId === undefined) return
-    const record = this.records.get(sessionId)
-    if (record === undefined || record.finishing) return
-    if (record.state === 'succeeded' || record.state === 'failed' || record.state === 'canceled' || record.state === 'dead') return
-    record.finishing = true
+    if (event.type === 'todo/write') {
+      this.onTodoWrite(sessionId, event)
+      return
+    }
+    if (event.type !== 'turn/end') return
     const data = isRecord(event.data) ? event.data : {}
     const reason = isRecord(data.reason) ? data.reason : { kind: 'completed' }
-    void this.finalizeTurn(record, reason).catch((error: unknown) => {
-      const info = toWorkerErrorInfo(error)
-      this.finish(record, 'failed', { error: { ...info, message: truncateSummaryBytes(info.message, 512) } })
-    })
+    this.lastTurnEnd.set(sessionId, reason)
+    this.degradedActive.delete(sessionId)
+    this.stopOutcomes.delete(sessionId)
+    const waiters = this.waiters.get(sessionId)
+    if (waiters === undefined || waiters.size === 0) return
+    void this.flushWaiters(sessionId, session, reason).catch(() => undefined)
   }
 
-  private async finalizeTurn(record: WorkerRecord, reason: Record<string, unknown>): Promise<void> {
+  /** Resolve waiting `wait()` calls once a turn/end commits, deriving status from the projection. */
+  private async flushWaiters(sessionId: string, session: unknown, reason: Record<string, unknown>): Promise<void> {
+    const handleReady = await this.handleReady
+    let status: WorkerStatus | undefined
+    if (handleReady !== undefined) {
+      try {
+        const state = handleReady.stateOf(session)
+        status = await this.statusFromState(sessionId, state)
+      } catch {
+        status = undefined
+      }
+    }
+    if (status === undefined) {
+      // Degraded path: classify the turn/end reason directly from the event.
+      status = await this.statusFromTurnEnd(sessionId, reason)
+    }
+    this.resolveWaiters(sessionId, status)
+  }
+
+  private resolveWaiters(sessionId: string, status: WorkerStatus): void {
+    const set = this.waiters.get(sessionId)
+    if (set === undefined) return
+    this.waiters.delete(sessionId)
+    for (const waiter of [...set]) waiter.resolve(status)
+  }
+
+  /**
+   * Build a WorkerStatus from the folded `dsh-bots-worker` state.
+   * @param sessionId - worker session id.
+   * @param state - folded projection state.
+   * @param agentStatus - live agent status for an idle-projected session.
+   * @param allowUsageReconcile - whether an idle session without a turn may read the usage projection.
+   * @returns the derived status.
+   */
+  private async statusFromState(
+    sessionId: string,
+    state: DshBotsWorkerState,
+    agentStatus?: 'idle' | 'running',
+    allowUsageReconcile = false,
+  ): Promise<WorkerStatus> {
+    if (state.phase === 'running') return { state: 'running' }
+    if (state.phase === 'idle') {
+      if (allowUsageReconcile) return await this.reconcileFromUsage(sessionId)
+      return { state: agentStatus === 'running' ? 'running' : 'waiting', detail: 'reconciled' }
+    }
+    const reason: Record<string, unknown> = {
+      kind: state.lastTurnKind ?? 'completed',
+      ...(state.lastTurnErrorCode === undefined && state.lastTurnErrorMessage === undefined
+        ? {}
+        : {
+          error: {
+            ...(state.lastTurnErrorCode === undefined ? {} : { code: state.lastTurnErrorCode }),
+            ...(state.lastTurnErrorMessage === undefined ? {} : { message: state.lastTurnErrorMessage }),
+          },
+        }),
+      ...(state.abortedCause === undefined && state.abortedReason === undefined
+        ? {}
+        : {
+          reason: {
+            ...(state.abortedCause === undefined ? {} : { kind: state.abortedCause }),
+            ...(state.abortedReason === undefined ? {} : { reason: state.abortedReason }),
+          },
+        }),
+    }
+    return await this.statusFromTurnEnd(sessionId, reason, state.abortedReason)
+  }
+
+  /** Idle session reconcile: classify from the DSH usage projection. */
+  private async reconcileFromUsage(sessionId: string): Promise<WorkerStatus> {
+    const usage = await this.deps.readUsageState?.(sessionId)
+    if (usage !== undefined && usage.turns > 0) {
+      const summary = usage.lastAssistantText !== undefined && usage.lastAssistantText.trim().length > 0
+        ? truncateSummaryBytes(usage.lastAssistantText.trim(), WORKER_SUMMARY_MAX_BYTES)
+        : ''
+      if (summary.length > 0) {
+        return { state: 'succeeded', detail: 'reconciled', result: normalizeWorkerResult({ status: 'succeeded', summary }) }
+      }
+      return {
+        state: 'failed',
+        detail: 'reconciled',
+        error: { code: WORKER_ERROR_CODES.interrupted, message: 'worker turn ended without assistant output', retryable: true },
+      }
+    }
+    return { state: 'waiting', detail: 'reconciled' }
+  }
+
+  private async statusFromTurnEnd(
+    sessionId: string,
+    reason: Record<string, unknown>,
+    abortedReasonFallback?: string,
+  ): Promise<WorkerStatus> {
     const reasonKind = typeof reason.kind === 'string' ? reason.kind : 'completed'
     if (reasonKind === 'aborted') {
-      if (record.stopReason !== undefined) {
-        const status = this.syntheticStopStatus(record.stopReason)
-        this.finish(record, status.state, {
-          ...(status.error === undefined ? {} : { error: status.error }),
-          ...(status.result === undefined ? {} : { result: status.result }),
-        })
-        return
-      }
-      const cause = isRecord(reason.reason) && typeof reason.reason.kind === 'string' ? reason.reason.kind : 'aborted'
+      const nested = isRecord(reason.reason) ? reason.reason : undefined
+      const cause = typeof nested?.kind === 'string' ? nested.kind : undefined
+      const hookReason = typeof nested?.reason === 'string' && nested.reason.length > 0
+        ? nested.reason
+        : abortedReasonFallback
+      const stopReason = this.stopReasons.get(sessionId) ?? (cause === 'hook' ? hookReason : undefined)
+      if (stopReason !== undefined) return syntheticStopStatus(stopReason)
       if (cause === 'disposed') {
-        this.finish(record, 'failed', {
+        return {
+          state: 'failed',
           error: { code: WORKER_ERROR_CODES.interrupted, message: 'worker session disposed', retryable: true },
-        })
-        return
+        }
       }
-      this.finish(record, 'failed', {
+      return {
+        state: 'failed',
         error: { code: 'aborted', message: 'worker turn aborted', retryable: true },
-      })
-      return
+      }
     }
     if (reasonKind === 'error') {
       const info = classifyTurnError(reason)
-      this.finish(record, 'failed', {
+      return {
+        state: 'failed',
         error: { code: info.code, message: truncateSummaryBytes(info.message, 512), retryable: info.retryable },
-      })
-      return
+      }
     }
     if (reasonKind === 'interrupted' || reasonKind === 'forked' || reasonKind === 'blocked') {
-      this.finish(record, 'failed', {
+      return {
+        state: 'failed',
         error: {
           code: reasonKind === 'interrupted' ? WORKER_ERROR_CODES.interrupted : reasonKind,
           message: `worker turn ended: ${reasonKind}`,
           retryable: reasonKind === 'interrupted',
         },
-      })
-      return
+      }
     }
     if (reasonKind === 'max-tokens') {
-      const summary = await this.buildSummary(record)
+      const summary = await this.buildSummary(sessionId)
       if (summary.length > 0) {
-        const result = normalizeWorkerResult({ status: 'succeeded', summary, evidence: await this.evidenceFor(record, summary), links: extractLinks(summary) })
-        this.finish(record, 'succeeded', { result, detail: 'max-tokens' })
-      } else {
-        this.finish(record, 'failed', {
-          error: { code: 'max-tokens', message: 'worker hit max tokens without output', retryable: false },
-        })
+        const result = normalizeWorkerResult({ status: 'succeeded', summary, evidence: await this.evidenceFor(sessionId), links: extractLinks(summary) })
+        return { state: 'succeeded', detail: 'max-tokens', result }
       }
-      return
+      return {
+        state: 'failed',
+        error: { code: 'max-tokens', message: 'worker hit max tokens without output', retryable: false },
+      }
     }
     if (reasonKind === 'completed') {
-      const summary = await this.buildSummary(record)
+      const summary = await this.buildSummary(sessionId)
       const text = summary.length > 0 ? summary : 'worker completed'
       const result = normalizeWorkerResult({
         status: 'succeeded',
         summary: text,
-        evidence: await this.evidenceFor(record, text),
+        evidence: await this.evidenceFor(sessionId),
         links: extractLinks(text),
       })
-      this.finish(record, 'succeeded', { result })
-      return
+      return { state: 'succeeded', result }
     }
-    this.finish(record, 'failed', {
+    return {
+      state: 'failed',
       error: { code: reasonKind, message: `worker turn ended: ${reasonKind}`, retryable: true },
-    })
+    }
   }
 
-  private async buildSummary(record: WorkerRecord): Promise<string> {
-    const usage = await this.deps.readUsageState?.(record.sessionId)
+  /**
+   * Derive status for one session from the projection, with the minimal
+   * last-turn-end fallback when `sessionProjections` is unavailable.
+   */
+  private async statusFromObservation(sessionId: string, agent: DshAgentLike | undefined): Promise<WorkerStatus> {
+    const stopped = this.stopOutcomes.get(sessionId)
+    if (stopped !== undefined) return stopped
+    const handle = await this.handleReady
+    if (handle !== undefined && agent?.session !== undefined) {
+      try {
+        const state = handle.stateOf(agent.session)
+        return await this.statusFromState(sessionId, state, agent.status, true)
+      } catch {
+        // Fall through to the degraded observation path.
+      }
+    }
+    if (handle === undefined) {
+      const last = this.lastTurnEnd.get(sessionId)
+      if (last !== undefined) return await this.statusFromTurnEnd(sessionId, last)
+      if (this.degradedActive.has(sessionId)) {
+        return { state: agent?.status === 'running' ? 'running' : 'running', detail: 'degraded' }
+      }
+      if (agent !== undefined) return await this.reconcileFromUsage(sessionId)
+    }
+    if (agent === undefined) {
+      return {
+        state: 'failed',
+        error: { code: 'worker_session_lost', message: 'worker session is not available', retryable: true },
+      }
+    }
+    return { state: agent.status === 'running' ? 'running' : 'waiting', detail: 'reconciled' }
+  }
+
+  /**
+   * Project one `todo/write` snapshot into Matter ISS Timeline steps. The
+   * writeSeq is the session-log `seq` of the event (fallback: a per-session
+   * monotonic counter), so each snapshot is a distinct last-wins batch.
+   * Fire-and-forget: projection failures never disturb the worker session.
+   */
+  private onTodoWrite(sessionId: string, event: Record<string, unknown>): void {
+    const projection = this.deps.projection
+    if (projection === undefined) return
+    const data = isRecord(event.data) ? event.data : undefined
+    const rawTodos = data !== undefined && Array.isArray(data.todos) ? data.todos : undefined
+    if (rawTodos === undefined) return
+    const todos = rawTodos
+      .filter((item): item is { readonly content: string; readonly status: string } =>
+        isRecord(item) && typeof item.content === 'string' && typeof item.status === 'string')
+      .map(item => ({ content: item.content, status: item.status }))
+    const seq = typeof event.seq === 'number' && Number.isFinite(event.seq) ? Math.trunc(event.seq) : undefined
+    const fallbackSeq = (this.todoSeq.get(sessionId) ?? 0) + 1
+    if (seq === undefined) this.todoSeq.set(sessionId, fallbackSeq)
+    const identity = this.identityFor(sessionId)
+    const at = typeof event.time === 'number' && Number.isFinite(event.time) ? event.time : this.deps.now?.()
+    void projection.observeTodoWrite({
+      sessionId,
+      todos,
+      seq: seq ?? fallbackSeq,
+      ...(typeof data?.turn === 'number' && Number.isFinite(data.turn) ? { turn: Math.trunc(data.turn) } : {}),
+      ...(at === undefined ? {} : { at }),
+      ...(identity.botId === undefined ? {} : { botId: identity.botId }),
+      ...(identity.workerRunId === undefined ? {} : { workerRunId: identity.workerRunId }),
+      ...(identity.issueId === undefined ? {} : { issueId: identity.issueId }),
+    }).catch(() => undefined)
+  }
+
+  /** Session attribution recorded at start (workerRunId/botId/issueId) for todo projection. */
+  private readonly identities = new Map<string, { readonly botId: string; readonly workerRunId?: string; readonly issueId?: string }>()
+
+  private identityFor(sessionId: string): { readonly botId?: string; readonly workerRunId?: string; readonly issueId?: string } {
+    return this.identities.get(sessionId) ?? {}
+  }
+
+  private async buildSummary(sessionId: string): Promise<string> {
+    const usage = await this.deps.readUsageState?.(sessionId)
     if (usage?.lastAssistantText !== undefined && usage.lastAssistantText.trim().length > 0) {
       return truncateSummaryBytes(usage.lastAssistantText.trim(), WORKER_SUMMARY_MAX_BYTES)
     }
     return ''
   }
 
-  private async evidenceFor(record: WorkerRecord, _summary: string): Promise<WorkerEvidence[] | undefined> {
-    const worktree = record.handle.worktree
+  private async evidenceFor(sessionId: string): Promise<WorkerEvidence[] | undefined> {
+    if (this.remoteSessions.get(sessionId) === true) return undefined
+    const worktree = this.worktrees.get(sessionId)
     if (worktree === undefined) return undefined
     const stat = this.deps.gitDiffStat !== undefined
       ? await this.deps.gitDiffStat(worktree)
@@ -758,6 +1009,8 @@ export class DshAdapter implements WorkerAdapter {
     if (stat === undefined || stat.length === 0) return undefined
     return [{ kind: 'command', ref: 'git diff --stat', note: truncateSummaryBytes(stat, 2000) }]
   }
+
+  private readonly worktrees = new Map<string, string>()
 
   private async resolveViaController(controller: DshSessionControllerLike | undefined, sessionId: string): Promise<{ readonly agent?: DshAgentLike; readonly error?: unknown; readonly errorCode?: string }> {
     if (controller !== undefined && typeof controller.resolveAgent === 'function') {
@@ -911,6 +1164,3 @@ export class DshAdapter implements WorkerAdapter {
     }
   }
 }
-
-/** Type-level re-export used by tests asserting usage row attribution shape. */
-export type DshWorkerUsageRow = ActivityUsageRecord

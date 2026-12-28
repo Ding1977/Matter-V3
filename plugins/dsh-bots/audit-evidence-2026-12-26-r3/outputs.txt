@@ -1,0 +1,381 @@
+# R3 isolated verification outputs
+startedAt: 2026-12-27T16:32:08.209Z
+finishedAt: 2026-12-27T16:32:58.616Z
+ok: true
+repo: /Users/dylan/orca/workspaces/matter-v3/leatherback
+tempRoot: /private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r3-tQ4cps (cleaned after evidence copy)
+
+## Checks
+- PASS probeOk
+- PASS projectAndIssueCreated
+- PASS assignViaBridge
+- PASS ownershipGuard
+- PASS workerSucceeded
+- PASS timelineStepProjected
+- PASS timelineReportProjected
+- PASS projectionIntentsConfirmed
+- PASS workerRunsReadable
+- PASS commentCreated
+- PASS staleConflictNoOverwrite
+- PASS closedDone
+- PASS timelineIdempotent
+- PASS noTranscriptKeys
+- PASS uiCheckPassed
+- PASS noServerWarnings
+
+## Probe (real Bots→Matter loop over isolated matter-server)
+{
+  "issueId": "ISS-1",
+  "issueTitle": "R3 闭环验证工单 c9472b29",
+  "projectId": "PRJ-1",
+  "checks": {
+    "projectAndIssueCreated": true,
+    "botsLoaded": true,
+    "assignViaBridge": true,
+    "ownershipGuard": true,
+    "workerSucceeded": true,
+    "timelineStepProjected": true,
+    "timelineStepProgress": true,
+    "timelineReportProjected": true,
+    "reportLinksCarried": true,
+    "batchSourceIds": true,
+    "projectionIntentsConfirmed": true,
+    "workerRunsReadable": true,
+    "commentCreated": true,
+    "staleConflictNoOverwrite": true,
+    "closedDone": true,
+    "timelineIdempotent": true,
+    "noTranscriptKeys": true,
+    "ok": true
+  },
+  "steps": {
+    "project": {
+      "id": "PRJ-1",
+      "key": "R3C9",
+      "title": "R3 闭环验证项目 c9472b29"
+    },
+    "bot": {
+      "id": "bot_794cac58-a7da-4c37-a2be-e70e254740a7",
+      "name": "R3 Probe Bot c9472b29",
+      "matterMemberId": "USR-2",
+      "homeSessionId": "session-7e0f5b3b-8230-4ea8-bb8f-db2f2d7284e9"
+    },
+    "assign": {
+      "issue": {
+        "issueId": "ISS-1",
+        "status": "todo",
+        "rev": 2,
+        "assignees": [
+          "USR-2"
+        ]
+      },
+      "intentState": "confirmed",
+      "duplicate": false,
+      "replayDuplicate": true
+    },
+    "ownershipForbidden": {
+      "ok": false,
+      "code": "bots/forbidden",
+      "details": {
+        "reason": "issue-not-bound:ISS-1"
+      }
+    },
+    "workerStarted": {
+      "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+      "issueId": "ISS-1",
+      "state": "queued"
+    },
+    "workerSettled": {
+      "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+      "state": "succeeded",
+      "attempt": 1,
+      "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+      "summary": "R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+      "evidence": [],
+      "links": [
+        "pr"
+      ]
+    },
+    "timeline": {
+      "eventTypes": [
+        "bots/report",
+        "bots/step",
+        "bots/step",
+        "issue/assigned",
+        "issue/created"
+      ],
+      "totalItems": 5,
+      "steps": [
+        {
+          "content": "Implement the fix",
+          "status": "active",
+          "progress": {
+            "done": 1,
+            "total": 2
+          },
+          "sourceId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:1",
+          "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+          "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+          "index": 1
+        },
+        {
+          "content": "Read the issue and plan",
+          "status": "done",
+          "progress": {
+            "done": 1,
+            "total": 2
+          },
+          "sourceId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:0",
+          "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+          "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+          "index": 0
+        }
+      ],
+      "reports": [
+        {
+          "summary": "R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42",
+          "status": "succeeded",
+          "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+          "sourceId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2:1",
+          "evidence": [],
+          "links": [
+            {
+              "kind": "pr",
+              "value": "https://example.invalid/pr/42"
+            }
+          ]
+        }
+      ]
+    },
+    "projectionIntents": [
+      {
+        "intentId": "mi_tl_3ab3c1ec56c469aa97ba",
+        "kind": "timeline-step",
+        "state": "confirmed",
+        "attempts": 1,
+        "sourceId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:0",
+        "requestId": "bot-timeline:bots/step:session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:0"
+      },
+      {
+        "intentId": "mi_tl_d3683999a9b075932d5c",
+        "kind": "timeline-step",
+        "state": "confirmed",
+        "attempts": 1,
+        "sourceId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:1",
+        "requestId": "bot-timeline:bots/step:session-123b5379-14ec-44ce-86ff-6fdb25278ce6:17:1"
+      },
+      {
+        "intentId": "mi_tl_6806362df70cae3258f2",
+        "kind": "timeline-report",
+        "state": "confirmed",
+        "attempts": 1,
+        "sourceId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2:1",
+        "requestId": "bot-timeline:bots/report:wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2:1"
+      }
+    ],
+    "listWorkerRuns": [
+      {
+        "workerRunId": "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2",
+        "issueId": "ISS-1",
+        "botId": "bot_794cac58-a7da-4c37-a2be-e70e254740a7",
+        "status": "succeeded",
+        "attempt": 1,
+        "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+        "summary": "R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. ht",
+        "evidence": [],
+        "links": [
+          {
+            "kind": "pr",
+            "value": "https://example.invalid/pr/42"
+          }
+        ]
+      }
+    ],
+    "comment": {
+      "intentState": "confirmed"
+    },
+    "doc": {
+      "id": "DOC-2"
+    },
+    "staleConflict": {
+      "stale": {
+        "ok": false,
+        "code": "bots/conflict",
+        "details": {
+          "rev": 3,
+          "requestId": "r3-close-stale-c9472b29",
+          "issueId": "ISS-1",
+          "entity": "issue"
+        }
+      },
+      "afterStatus": "todo",
+      "afterRev": 3,
+      "baseRevBefore": 3
+    },
+    "close": {
+      "status": "done",
+      "rev": 4,
+      "gate": {
+        "allowed": true,
+        "code": "ok",
+        "reason": "allowed"
+      },
+      "intentState": "confirmed"
+    },
+    "replay": {
+      "duplicate": true,
+      "beforeReplay": 8,
+      "afterReplay": 8
+    },
+    "workerLog": [
+      {
+        "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+        "call": 1,
+        "toolCount": 14,
+        "hasTodoWrite": true
+      },
+      {
+        "sessionId": "session-123b5379-14ec-44ce-86ff-6fdb25278ce6",
+        "call": 2,
+        "toolCount": 14,
+        "hasTodoWrite": true
+      }
+    ]
+  }
+}
+
+## UI check (isolated Web, official shell default, matter-issues / matter-projects panels)
+{
+  "url": "http://127.0.0.1:52109/?token=<redacted>",
+  "startedAt": "2026-12-27T16:32:11.793Z",
+  "screenshots": [
+    "01-iss-board-wide-dark-zh.png",
+    "02-iss-card-step-progress.png",
+    "03-iss-detail-timeline-blocks.png",
+    "04-prj-board.png",
+    "05-light.png",
+    "06-narrow-390-board.png",
+    "07-en.png"
+  ],
+  "boardFacts": {
+    "page": "issues",
+    "slotErrors": 0,
+    "groups": [
+      "todo",
+      "done"
+    ],
+    "cards": [
+      {
+        "id": "ISS-2",
+        "text": "R3 空态工单 c9472b29 ISS-2"
+      },
+      {
+        "id": "ISS-1",
+        "text": "R3 闭环验证工单 c9472b29 ISS-1 高"
+      }
+    ],
+    "hasBoardLayout": true,
+    "boardClasses": [
+      "SlzsPj_board",
+      "SlzsPj_boardCol",
+      "SlzsPj_boardHead",
+      "SlzsPj_boardCount"
+    ],
+    "hasCustomBotsBoard": false,
+    "selfBuiltBotsPanel": false,
+    "textSample": "工单 查看和推进工作区里的工单 全部工单 2 待办 1 R3 空态工单 c9472b29 ISS-2 已完成 1 R3 闭环验证工单 c9472b29 ISS-1 高"
+  },
+  "issueBoardReused": true,
+  "detailFacts": {
+    "detail": "ISS-1",
+    "blocks": [
+      "properties",
+      "body",
+      "sessions",
+      "activity",
+      "references",
+      "dsh-bots/workers"
+    ],
+    "activityEvents": [
+      "issue/status",
+      "link/created",
+      "bots/report",
+      "bots/step",
+      "bots/step",
+      "issue/assigned",
+      "issue/created"
+    ],
+    "activityText": "活动 R R3 Bot 更新了状态 刚刚 状态 待办 → 已完成 R R3 Owner 关联了文档 刚刚 DOC-2 · deliverable R R3 Bot 刚刚 R3 loop comment c9472b29: worker steps and report projected to the Timeline. Agent 提交了执行报告 刚刚 报告 成功 R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42 Agent 更新了执行步骤 刚刚 步骤 进行中 进度 1/2 Implement the fix Agent 更新了执行步骤 刚刚 步骤 已完成 进度 1/2 Read the issue and plan R R3 Bot 更新了指派 刚刚 负责人 USR-2 R R3 Owner 创建了此工单 刚刚 状态 · 待办 Enter 发送，Shift+Enter 换行 发送",
+    "stepCards": [
+      "Agent 更新了执行步骤 刚刚 步骤 进行中 进度 1/2 Implement the fix",
+      "Agent 更新了执行步骤 刚刚 步骤 已完成 进度 1/2 Read the issue and plan"
+    ],
+    "reportCards": [
+      "Agent 提交了执行报告 刚刚 报告 成功 R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42"
+    ],
+    "workersBlock": "ready",
+    "workersRuns": [
+      "wr_77e14677-b57a-4834-bf8a-b4b433e4b9f2"
+    ],
+    "workersText": "R3 Probe Bot c9472b29成功第 1 次尝试现在 R3 fixture worker finished: implemented the fix in the isolated worktree and verified with tests. https://example.invalid/pr/42 打开会话"
+  },
+  "issueDetailBlocks": true,
+  "timelineEventsShown": true,
+  "issueCardShowsStep": true,
+  "workersBlockReady": true,
+  "emptyWorkersState": {
+    "detail": "ISS-2",
+    "workersState": "empty",
+    "role": "status",
+    "text": "暂无 Worker 运行",
+    "activityEvents": [
+      "issue/created"
+    ]
+  },
+  "emptyStateOk": true,
+  "projectFacts": {
+    "page": "projects",
+    "hasProjectBoard": true,
+    "hasProjectList": false,
+    "text": "项目 查看与创建项目 全部项目 1 新建项目 进行中 1 R3 闭环验证项目 c9472b29 R3C9 进行中 50% · 1/2 已完成",
+    "projectIds": [
+      "PRJ-1"
+    ]
+  },
+  "projectBoardShown": true,
+  "lightFacts": {
+    "bodyBg": "rgb(255, 255, 255)",
+    "bodyColor": "rgb(15, 17, 21)",
+    "slotErrors": 0,
+    "page": "issues"
+  },
+  "lightTheme": true,
+  "narrowFacts": {
+    "page": "issues",
+    "detail": "ISS-1",
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "noHorizontalOverflow": true,
+    "mainText": "工单 ISS-1 R3 闭环验证工单 c9472b29 R3 闭环验证工单 c9472b29 默认视图 显示 属性 状态 已完成 优先级 高 类型 任务 负责人 U USR-2 开始 — 截止 — GitHub — 项目 PRJ-1 里程碑 — 标签 — 领域 — 处理会话 暂无处理会话 活动 R R3 Bot 更新了状态 刚刚 状态 待办 → 已完成 R R3 Owner 关联了文档 刚刚 DOC-2 · deliverable R R3 Bot 刚刚 R3 loop comment c9472b29: worker steps and report projected to the Tim",
+    "boardVisible": true,
+    "workersBlock": "ready"
+  },
+  "narrowNoOverflow": true,
+  "enFacts": {
+    "hasWorkItems": true,
+    "hasUpdatedStep": true,
+    "hasSubmittedReport": true,
+    "hasWorkerRuns": true,
+    "cjkInChrome": false,
+    "slotErrors": 0,
+    "textSample": "New Session ⌥ ⌘ N Plugins Automation tasks Bots Work items Projects Groups Documents Members Teams More Workspaces Ungrouped More Work items ISS-1 R3 闭环验证工单 c9472b29 R3 闭环验证工单 c9472b29 Default view Display Properties Status Done Priority High Type Task Assignees U USR-2 Start — Due — GitHub — Project PRJ-1 Milestone — Labels — Areas — Sessions No worker sessions yet Activity R R3 Bot changed the status just now Status To do → Done R R3 Owner linked a document just now DOC-2 · deliverable R R3 Bo"
+  },
+  "englishCopy": true,
+  "consoleErrors": [],
+  "slotErrors": 0,
+  "ok": true,
+  "finishedAt": "2026-12-27T16:32:53.704Z"
+}
+
+## Server warnings mentioning dsh-bots
+[]

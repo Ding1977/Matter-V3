@@ -30,7 +30,11 @@
     },
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./preset-tools": {
+      "types": "./lib/host/preset-tools.d.ts",
+      "default": "./lib/host/preset-tools.js"
+    }
   },
   "files": [
     "lib/host",
@@ -41,6 +45,7 @@
     "lib/typert.remote-client.js",
     "lib/typert.remote-client.d.ts",
     "lib/typert.remote-client.d.ts.map",
+    "fork/ui-sidebar/lib",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -68,12 +73,15 @@
     "generate:typert": "node scripts/generate-typert.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
-    "test": "node --import tsx --test test/*.test.ts test/*.test.tsx",
+    "test": "node --import tsx --import ./test/client-hooks.mjs --test test/*.test.ts test/*.test.tsx",
     "check": "npm run build && npm run typecheck && npm test"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.3.0",
     "@deepseek-ai/dsh-error": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-exec-host": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-fs": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-fs-exec-host": "0.4.0-rc.1",
     "@deepseek-ai/dsh-llm": "0.4.0-rc.1",
     "@deepseek-ai/dsh-scope": "0.4.0-rc.1",
     "@deepseek-ai/dsh-storage": "0.4.0-rc.1",
@@ -84,12 +92,14 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-rc.1",
     "@deepseek-ai/dsh-repeat-tool-reminder": "0.4.0-rc.1",
     "@deepseek-ai/dsh-storage-json": "0.4.0-rc.1",
     "@deepseek-ai/dsh-typert-generator": "0.4.0-rc.1",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "clsx": "2.1.1",
     "esbuild": "0.28.2",
     "jsdom": "^31.0.1",
     "react": "^19.3.1",

@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { BotActivity } from '../src/host/activity.ts'
 import { Config } from '../src/host/config.ts'
 import type { Config as BotsConfig } from '../src/host/config.ts'
 import { dshBotsDomain, type DshBotsDomain } from '../src/host/domain.ts'
-import { TimelineExecutionReader } from '../src/host/execution.ts'
 import { SerialQueue } from '../src/host/queue.ts'
-import { WorktreeError, WorktreeManager, parseWorktreePorcelain } from '../src/host/worktree.ts'
+import { WorktreeError, WorktreeManager, exportLegacyWorktreeRows, parseWorktreePorcelain } from '../src/host/worktree.ts'
 import { createStorageHarness } from './support.ts'
 
 function git(cwd: string, args: readonly string[]): string {
@@ -30,8 +28,6 @@ interface WorktreeEnv {
   readonly realBasePath: string
   readonly manager: WorktreeManager
   readonly domain: DshBotsDomain
-  readonly activity: BotActivity
-  readonly activityId: string
   readonly clock: { value: number }
   dispose(): Promise<void>
 }
@@ -58,29 +54,16 @@ async function createEnv(): Promise<WorktreeEnv> {
     worktree: { basePath },
   } as BotsConfig) as BotsConfig
   const queue = new SerialQueue()
-  const execution = new TimelineExecutionReader(ctx)
-  const activity = new BotActivity(ctx, {
-    ready: Promise.resolve(domain),
-    now: () => clock.value,
-    config,
-    queue,
-    execution,
-  })
-  await activity.ensureInitialized()
   await domain.table('bots').put('bot_1', {
     id: 'bot_1', hostId: 'local', name: 'Bot', folder: 'bot', homeDir: join(root, 'bots', 'bot'),
     agentPreset: 'matter', homeSessionState: 'ready', homeSessionId: 'session-home-bot_1',
     whoCanAsk: [], paused: false, createdAt: 1, updatedAt: 1, rev: 1,
   } as never)
-  const registered = await activity.registerFromTimeline({
-    ownerSessionId: 'session-home-bot_1', botId: 'bot_1', treeId: 'tree-1', rootTaskId: 'root-1', title: 'Activity',
-  })
   const manager = new WorktreeManager(ctx, {
     ready: Promise.resolve(domain),
     now: () => clock.value,
     config,
     queue,
-    activity,
   })
   return {
     root,
@@ -89,21 +72,12 @@ async function createEnv(): Promise<WorktreeEnv> {
     realBasePath,
     manager,
     domain,
-    activity,
-    activityId: registered.activity.activityId,
     clock,
     async dispose() {
       await harness.dispose()
       rmSync(root, { recursive: true, force: true })
     },
   }
-}
-
-function worktreeRow(env: WorktreeEnv, worktreeId: string): Record<string, unknown> | undefined {
-  for (const [, row] of env.domain.table('worktrees').entries()) {
-    if (row.worktreeId === worktreeId) return row as Record<string, unknown>
-  }
-  return undefined
 }
 
 interface PreflightError extends Error {
@@ -142,14 +116,14 @@ test('parseWorktreePorcelain handles main, linked, locked, prunable, and detache
   assert.equal(parsed[1]?.prunable, true)
 })
 
-test('WorktreeManager creates linked worktrees with metadata, branch, base, and Activity file link', async () => {
+test('WorktreeManager creates linked worktrees with metadata, branch, base, and owner bot', async () => {
   const env = await createEnv()
   try {
     const created = await env.manager.create({
       repoPath: env.repo,
       name: 'task-one',
       ownerBotId: 'bot_1',
-      ownerActivityId: env.activityId,
+      ownerIssueId: 'ISS-1',
       workerRunId: 'wr_1',
     })
     const repoReal = realpathSync(env.repo)
@@ -159,7 +133,7 @@ test('WorktreeManager creates linked worktrees with metadata, branch, base, and 
     assert.equal(created.state, 'active')
     assert.equal(created.isMain, false)
     assert.equal(created.ownerBotId, 'bot_1')
-    assert.equal(created.ownerActivityId, env.activityId)
+    assert.equal(created.ownerIssueId, 'ISS-1')
     assert.equal(created.workerRunId, 'wr_1')
     assert.equal(created.baseBranch, 'main')
     assert.match(created.baseOid ?? '', /^[0-9a-f]{40}$/)
@@ -177,15 +151,10 @@ test('WorktreeManager creates linked worktrees with metadata, branch, base, and 
     assert.equal(linked?.workerRunId, 'wr_1')
     assert.equal(linked?.state, 'active')
 
-    const row = worktreeRow(env, created.worktreeId)
-    assert.equal(row?.state, 'active')
-    assert.equal(row?.baseBranch, 'main')
-    assert.equal(row?.workerRunId, 'wr_1')
+    // #186: the legacy `worktrees` table declaration is gone — the gap adapter writes no rows.
+    assert.throws(() => env.domain.table('worktrees' as never), /declares no table/)
+    assert.equal(created.state, 'active')
 
-    const links = await env.activity.listLinks(env.activityId)
-    const fileLink = links.find(link => link.kind === 'file')
-    assert.equal(fileLink?.value, created.path)
-    assert.equal(fileLink?.label, 'bot/task-one')
   } finally {
     await env.dispose()
   }
@@ -203,12 +172,11 @@ test('WorktreeManager avoids active collisions, preserves retired names, and gua
     const removed = await env.manager.remove({ worktreeId: first.worktreeId })
     assert.equal(removed.removed, true)
     assert.equal(removed.branchDeleted, false)
-    const row = worktreeRow(env, first.worktreeId)
-    assert.equal(row?.state, 'removed')
     const listed = await env.manager.list(env.repo)
     assert.equal(listed.some(item => item.worktreeId === first.worktreeId), false)
 
-    // The retired name is never reused even though its directory is gone.
+    // Removing the checkout keeps its branch, so a new worktree with that name
+    // avoids the branch by suffixing the tier (git is the only authority; no retired-name table).
     const third = await env.manager.create({ repoPath: env.repo, name: 'feature' })
     assert.equal(third.path, join(env.realBasePath, 'repo', 'feature-3'))
     assert.equal(third.branch, 'bot/feature-3')
@@ -292,9 +260,8 @@ test('WorktreeManager preserves detached HEAD as a ref before removal', async ()
     assert.equal(removed.removed, true)
     assert.match(removed.preservedRef ?? '', /^refs\/dsh-bots\/preserved\/detached-/)
     assert.equal(git(env.repo, ['rev-parse', removed.preservedRef as string]), head)
-    const row = worktreeRow(env, created.worktreeId)
-    assert.equal(row?.state, 'removed')
-    assert.equal(row?.preservedRef, removed.preservedRef)
+    assert.equal(existsSync(created.path), false)
+    assert.throws(() => env.domain.table('worktrees' as never), /declares no table/)
   } finally {
     await env.dispose()
   }
@@ -334,5 +301,25 @@ test('WorktreeManager errors carry stable WorktreeError codes', async () => {
     assert.equal(err instanceof WorktreeError, false)
   } finally {
     await env.dispose()
+  }
+})
+
+
+test('exportLegacyWorktreeRows reads frozen legacy worktrees documents from the storage directory without a domain declaration', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-bots-wt-legacy-'))
+  try {
+    const unit = join(root, 'dsh_bots')
+    mkdirSync(join(unit, 'worktrees'), { recursive: true })
+    const legacy = { worktreeId: 'repo::/tmp/wt', repoId: 'repo', path: '/tmp/wt', state: 'removed', createdAt: 1, updatedAt: 2 }
+    writeFileSync(join(unit, 'worktrees', 'wt_1.json'), JSON.stringify({ version: 5, record: legacy }) + '\n')
+    writeFileSync(join(unit, 'worktrees', 'wt_bad.json'), '{not json')
+    writeFileSync(join(unit, 'worktrees', 'notes.txt'), 'ignored')
+    const rows = exportLegacyWorktreeRows(unit)
+    assert.deepEqual(rows, [{ key: 'wt_1', value: legacy }])
+    // Missing directory is an empty export, never an error and never a write.
+    assert.deepEqual(exportLegacyWorktreeRows(join(root, 'other')), [])
+    assert.equal(existsSync(join(root, 'other')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

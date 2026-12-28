@@ -1,0 +1,99 @@
+{
+ "mode": "rc1",
+ "tag": "probe-drafts",
+ "locale": "zh-CN",
+ "theme": "light",
+ "root": "/private/tmp/mailux-dr",
+ "startedAt": "2026-12-27T22:41:17.587Z",
+ "steps": [
+  {
+   "step": "mock",
+   "detail": {
+    "imapPort": 50172,
+    "smtpPort": 50173,
+    "uidValidity": "42"
+   }
+  },
+  {
+   "step": "dsh-version",
+   "detail": {
+    "bin": "/tmp/dsh-bots-rc1-cli/node_modules/.bin/dsh",
+    "version": "0.4.0-rc.1",
+    "mode": "rc1"
+   }
+  },
+  {
+   "step": "web-started",
+   "detail": {
+    "base": "http://127.0.0.1:50174",
+    "pid": 3381
+   }
+  },
+  {
+   "step": "seed-draft",
+   "detail": {
+    "status": 200,
+    "id": "74ca2e55c0b6b9169648cab9fe0bd441",
+    "revision": 1
+   }
+  },
+  {
+   "step": "drafts-list",
+   "detail": {
+    "text": "草稿\n1 封草稿\nbob@example.net\n昨天\nDraft to inspect read-only view"
+   }
+  },
+  {
+   "step": "draft-read",
+   "detail": {
+    "text": "草稿\nbob@example.net\nDraft to inspect read-only view\n收件人\nbob@example.net\n抄送\n（无）\n更新时间\n2026-12-27 22:41:24",
+    "actions": [
+     "返回列表",
+     "关闭草稿"
+    ]
+   }
+  },
+  {
+   "step": "all-visible-buttons",
+   "detail": {
+    "buttons": [
+     "邮箱文件夹",
+     "写邮件",
+     "发送审核",
+     "设置",
+     "刷新",
+     "收件箱\n1",
+     "草稿\n1",
+     "已发送",
+     "垃圾邮件",
+     "已删除",
+     "归档",
+     "Projects",
+     "返回文件夹",
+     "bob@example.net\n昨天\nDraft to inspect read-only view",
+     "返回列表",
+     "关闭草稿"
+    ]
+   }
+  }
+ ],
+ "checks": {
+  "drafts.readOnlyNoEditCopyDelete": {
+   "ok": true,
+   "detail": {
+    "actions": [
+     "返回列表",
+     "关闭草稿"
+    ]
+   }
+  }
+ },
+ "screenshots": [
+  "probe-d1-drafts-list-with-one.png",
+  "probe-d2-draft-read-only.png"
+ ],
+ "dshVersion": "0.4.0-rc.1",
+ "console": [],
+ "netFailures": [],
+ "finishedAt": "2026-12-27T22:41:29.839Z"
+}

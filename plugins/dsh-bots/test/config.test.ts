@@ -11,7 +11,7 @@ test('Config resolves the §16.11 defaults', () => {
   const config = resolve()
   assert.equal(config.enabled, true)
   assert.equal(config.botsRoot, '~/.dsh/bots')
-  assert.equal(config.agentPreset, 'matter')
+  assert.equal(config.agentPreset, 'matter-bot')
   assert.equal(config.workerPreset, 'matter-worker')
   assert.deepEqual(config.workers, {
     defaultAdapter: 'dsh-session', commands: {}, timeoutMs: 600000, outputMaxBytes: 65536,
@@ -54,10 +54,6 @@ test('Config resolves the §16.11 defaults', () => {
     requestTimeoutMs: 15000,
     maxPollErrors: 5,
   })
-  assert.deepEqual(config.automations, {
-    webhookPath: '/api/dsh-bots/automations/events',
-    webhookCredentialRef: 'DSH_BOTS_WEBHOOK_TOKEN',
-  })
   assert.deepEqual(config.worktree, {
     enabled: true,
     basePath: '~/.dsh/bots/worktrees',
@@ -70,13 +66,14 @@ test('Config resolves the §16.11 defaults', () => {
   assert.deepEqual(config.retention, {
     eventsDays: 90, workerRunsDays: 90, outboxSentDays: 7, outboxDeadDays: 30, idempotencyDays: 7,
   })
-  assert.deepEqual(config.ui.get(), { sidebarShell: 'dsh-bots' })
+  assert.deepEqual(config.ui.get(), { sidebarShell: 'two-column' })
 })
 
-test('sidebarShellDefault honours the official fallback environment opt-in', () => {
-  assert.equal(sidebarShellDefault({}), 'dsh-bots')
-  assert.equal(sidebarShellDefault({ DSH_BOTS_SIDEBAR_SHELL: 'dsh-bots' }), 'dsh-bots')
+test('sidebarShellDefault defaults to the two-column fork and honours the official fallback env opt-in', () => {
+  assert.equal(sidebarShellDefault({}), 'two-column')
+  assert.equal(sidebarShellDefault({ DSH_BOTS_SIDEBAR_SHELL: 'two-column' }), 'two-column')
   assert.equal(sidebarShellDefault({ DSH_BOTS_SIDEBAR_SHELL: 'official' }), 'official')
+  assert.equal(sidebarShellDefault({ DSH_BOTS_SIDEBAR_SHELL: 'dsh-bots' }), 'two-column')
 })
 
 test('partial Config overrides merge with nested defaults', () => {
@@ -94,6 +91,5 @@ test('partial Config overrides merge with nested defaults', () => {
   assert.equal(config.matter.credentialRef, 'MATTER_BOT_PAT')
   assert.equal(config.orca.mode, 'orcad')
   assert.equal(config.orca.orcadUrl, 'http://127.0.0.1:6768')
-  assert.equal(config.automations.webhookPath, '/api/dsh-bots/automations/events')
   assert.equal(config.ui.get()?.sidebarShell, 'official')
 })

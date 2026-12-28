@@ -1,0 +1,111 @@
+# 2026-12-27 convergence spike experiment log (read-only, isolated /tmp worktrees)
+# All worktrees created with: git worktree add --detach /tmp/<name> <main|origin/main>
+# No local main, origin/main, PR branch, or other worktree was modified. No push.
+
+## Direction A: origin post-baseline commits onto local main
+Worktree: /tmp/spike-dirA (base main b45d1a29)
+Commands (each commit reset to main first for standalone test; then one sequential run):
+  git cherry-pick -x 92ddc2c9  # #191 updates.spec db clock
+  git cherry-pick -x 2b46b212  # #189 parse-markdown
+  git cherry-pick -x 596ba23e  # #192 slash menu schema
+  git cherry-pick -x 3655d235  # #193 save conflict reload
+  git cherry-pick -x 21c10de5  # #190 generate-editor-vendor
+  git cherry-pick -x d169d021  # #196 table editing
+
+Standalone results:
+  92ddc2c9 CLEAN
+  2b46b212 CLEAN
+  596ba23e CLEAN
+  3655d235 CONFLICT packages/client/ui-matter/README.md
+  21c10de5 CONFLICT packages/client/ui-matter/README.md
+  d169d021 CONFLICT packages/client/ui-matter/README.md, packages/client/ui-matter/tests/slash-command.spec.tsx
+
+Sequential results (the actual sequence, no manual edits):
+  92ddc2c9 CLEAN
+  2b46b212 CLEAN
+  596ba23e CLEAN
+  3655d235 CLEAN
+  21c10de5 CLEAN
+  d169d021 CLEAN
+  => 6 commits picked in order with zero conflicts.
+
+## Direction A: selective origin absorb onto main (same temp worktree)
+Reset to main, then:
+  git checkout origin/main -- packages/agent packages/api packages/client/ui-agent-channel \
+    packages/client/ui-matter packages/identity packages/pm packages/storage \
+    packages/llm/llm-gateway/LICENSE scripts/agent-channel scripts/lib/repo-files.ts \
+    scripts/coverage-exemptions.json plugins/oc-dsh-web .github/workflows/ci.yml \
+    plugins/dsh-mail plugins/dsh-calendar packages/client/ui-matter/scripts/generate-editor-vendor.mjs \
+    packages/client/ui-matter/src/client/editor/save-error.ts scripts/generate-editor-vendor.mjs \
+    scripts/verify-matter-two-machine.spec.ts scripts/agent-channel/host-shutdown.spec.ts \
+    scripts/agent-channel/worker-pat-keychain.spec.ts scripts/agent-channel/worker-pat-lock.spec.ts \
+    scripts/agent-channel/worker-pat-redact.spec.ts packages/agent/agent-channel/src/webhook-target.ts \
+    packages/agent/agent-channel-worker/src/terminate.ts
+Staged: 135 files changed, 9791 insertions(+), 1010 deletions(-).
+Residual differences vs origin (non-bots) after this absorb were local docs/orca-panel/llm-gateway newer or undecided files; no package code paths other than llm-gateway package.json/admin.spec and scripts/llm-gateway-dsh-* (origin refactor not included in absorb list).
+
+Tests in temp worktree A (node_modules copied/symlinked from salmon; no production deps installed):
+  node packages/api/issue-controller/scripts/generate-typert.mjs  # generated typert artifacts for controller imports
+  npx vitest run packages/client/ui-matter packages/client/ui-agent-channel packages/agent/agent-channel \
+    packages/agent/agent-channel-worker packages/agent/mcp packages/api/agent-channel-controller \
+    packages/api/realtime-controller packages/identity/auth-host packages/storage/storage-sqlite \
+    packages/storage/blocks packages/pm/project
+  => Test Files 120 passed (120), Tests 1114 passed (1114)
+
+Baseline main failures observed in isolated worktree (main code, before any pick):
+  packages/pm/project/tests/updates.spec.ts -> 1 failed (UNIQUE constraint failed: activity.workspace_id, activity.uid)
+  packages/llm/llm-gateway/tests/admin.spec.ts -> 1 failed (expected reason: network, received reason: timeout; main uses upstreamTimeoutMs: 60, origin uses 1500)
+  packages/agent/agent-channel/tests/channel.spec.ts -> 1 failed (expected 33 to be 31; main test still asserts MATTER_SCHEMA_VERSION 31 while schema.ts is 33)
+  ui-matter/tests/apply.spec.ts + source.spec.ts need generated typert controller artifacts; without generation they fail with Cannot find package @matter/issue-controller/remote / @matter/project-controller/remote (same environmental failure before/after).
+
+Direction A after absorbing (without the 6 picks in same run):
+  npx vitest run packages/pm/project/tests/updates.spec.ts packages/agent/agent-channel \
+    packages/agent/agent-channel-worker packages/storage/blocks
+  => 21 files / 261 tests passed.
+
+## Direction A + PR #195 useful commits combined
+Worktree: /tmp/spike-combined (base main b45d1a29)
+  cherry-pick 92ddc2c9 2b46b212 596ba23e 3655d235 21c10de5 d169d021 \
+               128bc4dd ae36b745 0a4d1058
+  => all clean (9 commits)
+  node packages/api/issue-controller/scripts/generate-typert.mjs
+  npx vitest run packages/client/ui-workspace-hub packages/client/ui-matter packages/client/ui-agent-channel \
+    packages/storage/blocks packages/pm/project/tests/updates.spec.ts
+  => Test Files 91 passed (91), Tests 818 passed (818)
+
+## Direction B: local main unique commits onto origin/main
+Worktrees: /tmp/spike-dirB and /tmp/spike-b2 (base origin/main d169d021)
+Post-67ae8762 local commits tested individually with reset-to-origin before each:
+  4a858e44 (dsh-code-explainer P0) CLEAN
+  9ee9c4ff / 0ca180c5 (explainer fixes) CLEAN
+  eefe30e7 (orca-matter-panel status bar) CLEAN
+  3ef8fc25 (orca-matter-panel whitelist) CLEAN
+  3aa8cbbf (orca-matter-panel linmo workspace) CLEAN in second calibration run
+  1b77351f, 5d519a9b, ab7d570f -> EMPTY (content already in origin/main)
+  75abd680 -> CONFLICT 3 capsule/property-menu/detail-template CSS files
+  0fb2f2ee -> CONFLICT packages/client/ui-matter/README.md
+  0310ec4e -> CONFLICT docs/subsystems/standalone-server.md
+  7bd1d40a -> CONFLICT 12 ui-matter members files
+  50c86260 -> CONFLICT 7 ui-matter members/source/README files
+  2f4b45ed -> CONFLICT 2 files
+  dsh-bots S5b/S6/S7c/R1/R2/b45d1a29 commits -> conflicts on dsh-bots files (e.g. 2c577940: 14 files)
+  dsh-code-explainer commits clean because origin has no plugins/dsh-code-explainer at all.
+
+B mechanical copy simulation (worktree /tmp/spike-dirB, base origin/main):
+  git checkout main -- plugins/dsh-bots plugins/dsh-code-explainer plugins/orca-matter-panel \
+    docs/subsystems/bots.md docs/persistence-changes/2026-12-27-dsh-bots-v1-to-v2.md \
+    docs/subsystems/README.md .agents CLAUDE.md packages/llm/llm-gateway/package.json
+  => staged 372 files changed, 70204 insertions(+), 1223 deletions(-) (includes 202 audit-only paths; not run through full tests in that worktree).
+
+## PR #195 current head observations
+  origin PR branch Ding1977/dsh-0-4-0-rc1-workspace:
+    old head 6b349c8f had dsh-bots SidebarRoot.tsx + client-shell.test.tsx collapsed changes
+    current head d599e136 removed those two files from PR diff
+  git diff origin/main d599e136 -- plugins/dsh-bots  => only audit-evidence-2026-12-27-dsh-0.4.0-rc.1/ (48 files) + no code
+  git diff --numstat origin/main d599e136 non-audit => 33 files, +567 -617
+  git merge-tree main d599e136 => 163 conflict paths / 164 CONFLICT messages (add/add 135, content 29)
+  vs main vs origin/main => 151 conflict paths / 152 messages (add/add 128, content 24)
+  new paths introduced by PR #195: 12 (dependency-catalog, 10 package.json, pnpm-lock.yaml)
+  git cherry-pick 128bc4dd ae36b745 0a4d1058 onto main: all CLEAN; after those picks, test subset
+    packages/client/ui-workspace-hub + packages/client/ui-matter + packages/client/ui-agent-channel
+    => 83 files / 671 tests passed.

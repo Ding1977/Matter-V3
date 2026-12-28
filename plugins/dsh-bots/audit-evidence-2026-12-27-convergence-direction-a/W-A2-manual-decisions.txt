@@ -1,0 +1,14 @@
+Manual decisions:
+- packages/client/ui-matter/README.md: base=cf689f1f README already had both R3 bots text and (after 6 picks) origin table/editor text; #197 callout README merged with 0 conflicts via checkout 223082fb (README identical to 223082fb; R3 bots lines retained: grep bots/Bot count=2; table count=3; callout count=3)
+- docs/subsystems/pm.md: union kept; "读面契约" line merged to include origin new facts (kind: "comment" spacing, 工单/项目/文档活动均解析 actorName, 文档 getActivity 含 actorName 与字段差异) while R3's Bot Timeline 写入口 and listTimeline lines retained. Wording compacted to stay under doc-budget (1200 units; final 1197).
+- docs/subsystems/README.md: kept local (has Bots 会话层 bots.md row; origin had removed it — discarded per '以本地为主')
+- docs/cookbook/deploy-llm-gateway.md: kept local content (local is superset: 217 lines added vs base); applied origin heading disambiguation "### 回滚二期切换" / "### 回滚管理面板" (2 lines) so headings are unique
+- .agents/specs/2026-12-24-dsh-...-design.md and 2026-12-25-matter-issue-start-agent-session.md: kept local (superseded header, commit sha, full session ids; origin had older/anonymized versions). No unique origin content lost (origin versions are older).
+- packages/agent/tool-project draft.health: took origin (#160 removed draft.health from operations.ts and tests) — current tree == origin/main for tool-project
+- packages/llm/llm-gateway/package.json version: took origin structure 0.0.0 (+ origin LICENSE MIT); rationale: align with origin and other @matter packages (all 0.0.0), no functional difference; LICENSE added (new file)
+- packages/llm/llm-gateway/tests/admin.spec.ts upstreamTimeoutMs: took origin 1500 (fixes baseline timeout failure; admin.spec 6/6 pass)
+- scripts/llm-gateway-dsh-shadow.ts / llm-gateway-dsh-project.ts / project.spec.ts: took origin (helper refactor; extractGatewayKeyFromJson(..., "dsh") keeps dsh priority; project.spec passes)
+- .github/workflows/ci.yml: took origin (build filter adds identity/team/comment/ui-gateway; local had ui-agent-channel/agent-channel-controller/mcp which origin also has — diff vs origin empty)
+- plugins/dsh-bots, plugins/dsh-code-explainer, plugins/orca-matter-panel: untouched (git diff cf689f1f HEAD -- those dirs empty)
+- PR #195: not touched/not cherry-picked this round
+- origin/main advanced mid-run: d169d021 -> 223082fb (#197 callout editable, 2026-12-28 03:31 +0800); absorbed too (all 22 files; locale.ts three-way merged; ui-matter 591 tests pass)

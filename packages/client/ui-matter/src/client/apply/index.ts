@@ -33,6 +33,8 @@ import {
   type MatterSessionContext,
 } from "../editor/annotation-session.ts"
 import { MatterCentralPage, type MatterDomain } from "../views/MatterCentralPage.tsx"
+import { RailIssueList } from "../views/RailIssueList.tsx"
+import { RailProjectList } from "../views/RailProjectList.tsx"
 import {
   DocsGlyph,
   IssuesGlyph,
@@ -175,6 +177,31 @@ export function apply(ctx: MatterClientContext): void {
   ctx.effect(() => setAnnotationSessionBridge(annotationBridge), "ui-matter: annotation session bridge")
   const t: Translate = ctx.locale?.bind("matter.panel") ?? createTranslator()
   const handle = createMatterSource(ctx)
+  const selectPanel = (id: string): void => { openPanel(ctx, id) }
+
+  // R6 two-column fork: keyed right-column lists for the issues and projects rail entries.
+  // `slots.inject` stays silent when the fork's `sidebar.rail.list` slot is not declared
+  // (official one-column sidebar), so the official fallback is untouched.
+  ctx.effect(() => ctx.slots.inject("sidebar.rail.list", () => ctx.slots.register({
+    name: "sidebar.rail.list",
+    key: MATTER_ISSUES_PANEL_ID,
+    locale: "matter.panel",
+    inject: () => ({
+      source: handle.source,
+      selectPanel,
+      panelId: MATTER_ISSUES_PANEL_ID,
+    }),
+  }, RailIssueList)), "ui-matter: issues rail list")
+  ctx.effect(() => ctx.slots.inject("sidebar.rail.list", () => ctx.slots.register({
+    name: "sidebar.rail.list",
+    key: MATTER_PROJECTS_PANEL_ID,
+    locale: "matter.panel",
+    inject: () => ({
+      source: handle.source,
+      selectPanel,
+      panelId: MATTER_PROJECTS_PANEL_ID,
+    }),
+  }, RailProjectList)), "ui-matter: projects rail list")
   if (handle.dispose !== undefined) {
     const dispose = handle.dispose
     ctx.effect(() => dispose, "ui-matter: live event feed")

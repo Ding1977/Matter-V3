@@ -1,0 +1,128 @@
+{
+  "url": "http://127.0.0.1:58106/?token=<redacted>",
+  "startedAt": "2026-12-27T04:55:46.327Z",
+  "screenshots": [
+    "01-bots-list-wide-dark-zh.png",
+    "02-create-bot-dialog.png",
+    "03-bot-settings-conflict.png",
+    "04-open-home-native-chat.png",
+    "05-light.png",
+    "06-narrow-390.png",
+    "07-en.png"
+  ],
+  "darkInitial": {
+    "slotErrors": 0,
+    "slotCrashText": false,
+    "customShellPresent": false,
+    "botsEntryPresent": true,
+    "panelTexts": [
+      {
+        "label": "Bots",
+        "text": "Bots"
+      },
+      {
+        "label": "从侧边栏取消固定Bots",
+        "text": ""
+      }
+    ],
+    "bodyTextSample": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\nBots\n群聊\n更多\n工作区\n未分组\n更多\n探索未至之境\n预览版\n选择工作区\n标准模式\n选择一个工作区开始\n预览版说明\n\nDeepSeek Harness 目前的 0.2 版本仍处于预览阶段，还有许多地方需要持续改进和打磨，希望听取广大开发者和用户的反馈建议。现在，新的桌面端面向广泛用户，开发者相关的进阶功能可在配置中开启使用。预计 DeepSeek Harness 的产品功能以及插件 API 都会继续快速迭代、持续演化，并逐渐趋于稳定。\n\n我们期待与全球用户和开发者一起，在开源、可复用、可组合的基础设施之上，共同探索智能上限。欢迎大家用 DeepSeek Harness 将想法变成现实，与社区一起丰富插件生态。\n\n继续"
+  },
+  "darkAfterNotice": {
+    "slotErrors": 0,
+    "slotCrashText": false,
+    "customShellPresent": false,
+    "botsEntryPresent": true,
+    "panelTexts": [
+      {
+        "label": "Bots",
+        "text": "Bots"
+      },
+      {
+        "label": "从侧边栏取消固定Bots",
+        "text": ""
+      }
+    ],
+    "bodyTextSample": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\nBots\n群聊\n更多\n工作区\n未分组\n更多\n探索未至之境\n预览版\n选择工作区\n标准模式\n选择一个工作区开始"
+  },
+  "botsPanelOpened": true,
+  "darkAfterBotsClick": {
+    "slotErrors": 0,
+    "slotCrashText": false,
+    "customShellPresent": false,
+    "botsEntryPresent": true,
+    "panelTexts": [
+      {
+        "label": "Bots",
+        "text": "Bots"
+      },
+      {
+        "label": "从侧边栏取消固定Bots",
+        "text": ""
+      },
+      {
+        "label": "",
+        "text": "新建 Bot"
+      },
+      {
+        "label": "",
+        "text": "LLegacy Bot R2R2 fixture response现在"
+      },
+      {
+        "label": "打开 Legacy Bot R2 的主聊天",
+        "text": "→"
+      },
+      {
+        "label": "打开 Legacy Bot R2 的设置",
+        "text": ""
+      },
+      {
+        "label": "",
+        "text": "RR2 Probe Bot现在"
+      },
+      {
+        "label": "打开 R2 Probe Bot 的主聊天",
+        "text": "→"
+      },
+      {
+        "label": "打开 R2 Probe Bot 的设置",
+        "text": ""
+      }
+    ],
+    "bodyTextSample": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\nBots\n群聊\n更多\n工作区\n未分组\n更多\nBots\n 新建 Bot\nL\nLegacy Bot R2\nR2 fixture response\n现在\n→\nR\nR2 Probe Bot\n现在\n→"
+  },
+  "botsPanelVisible": true,
+  "createDialogVisible": true,
+  "detailVisible": true,
+  "conflictAlert": true,
+  "conflictText": "版本冲突：Bot 已在别处更新，已重新读取最新详情，请确认后再保存。",
+  "homeSessionOpened": true,
+  "darkFocus": {
+    "activeTag": "DIV",
+    "activeAria": "发消息或创建任务, / 调用指令, @ 文件或对话",
+    "focusRing": "",
+    "bodyBg": "rgb(21, 21, 23)",
+    "bodyColor": "rgb(249, 250, 251)"
+  },
+  "lightFacts": {
+    "bodyBg": "rgb(255, 255, 255)",
+    "bodyColor": "rgb(15, 17, 21)",
+    "slotErrors": 0
+  },
+  "narrowPanelVisible": true,
+  "narrow": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "noHorizontalOverflow": true
+  },
+  "enFacts": {
+    "hasBotsLabel": true,
+    "cjkInVisibleText": false,
+    "slotErrors": 0
+  },
+  "consoleMessages": [],
+  "hasCustomShell": false,
+  "slotErrors": 0,
+  "slotCrashText": false,
+  "ok": true,
+  "finishedAt": "2026-12-27T04:57:02.670Z"
+}

@@ -1,0 +1,67 @@
+From: Owner Tester <owner@example.test>
+To: Bob <bob@example.net>
+In-Reply-To: <mock-rich-1@example.net>
+References: <mock-rich-1@example.net>
+Subject: =?UTF-8?Q?=E5=9B=9E=E5=A4=8D=EF=BC=9ARe=3A_Quarter?=
+ =?UTF-8?Q?ly_report_and_invoice?=
+Message-ID: <10cb9838-5266-4851-9ed5-a9e02fb222b0@example.test>
+Date: Sun, 27 Dec 2026 21:24:50 +0000
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="--_NmP-12d9a98f9c6f663c-Part_1"
+
+----_NmP-12d9a98f9c6f663c-Part_1
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+On 2026-12-16, Bob <bob@example.net> wrote: =20
+> Hello Dylan, =20
+>  =20
+> Please review the quarterly report. See the inline pixel and the remote =
+logo below. =20
+>  =20
+> Thanks, =20
+> Bob =20
+>=20
+----_NmP-12d9a98f9c6f663c-Part_1
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html lang=3D"zh-CN">
+<head>
+<meta charset=3D"utf-8">
+<meta name=3D"viewport" content=3D"width=3Ddevice-width, =
+initial-scale=3D1">
+<title>=E5=9B=9E=E5=A4=8D=EF=BC=9ARe: Quarterly report =
+and invoice</title>
+</head>
+<body style=3D"margin:0;padding:0;background-co=
+lor:#f3f4f6;-webkit-text-size-adjust:100%;">
+<table role=3D"presentation" =
+width=3D"100%" cellpadding=3D"0" cellspacing=3D"0" border=3D"0" =
+style=3D"width:100%;border-collapse:collapse;background-color:#f3f4f6;">
+<tr>
+<td align=3D"center" style=3D"padding:24px 12px;">
+<table role=3D"presentation" width=3D"600" cellpadding=3D"0" =
+cellspacing=3D"0" border=3D"0" style=3D"width:100%;max-width:600px;border-c=
+ollapse:collapse;background-color:#ffffff;border-radius:8px;">
+<tr>
+<td style=3D"padding:28px 32px;color:#1f2328;font-family:-apple-system,=
+BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'PingFang SC',=
+'Hiragino Sans GB','Microsoft YaHei',sans-serif;font-size:15px;line-height:=
+1.65;overflow-wrap:anywhere;">
+<p style=3D"margin:0 0 12px =
+0;color:#1f2328;">On 2026-12-16, Bob &lt;bob@example.net&gt; wrote:<br>&gt;=
+ Hello Dylan,<br>&gt; <br>&gt; Please review the quarterly report. See the =
+inline pixel and the remote logo below.<br>&gt; <br>&gt; Thanks,<br>&gt; =
+Bob<br>&gt; </p>
+</td>
+</tr>
+</table>
+</td>
+</tr>
+</table>
+</body>
+</html>
+----_NmP-12d9a98f9c6f663c-Part_1--

@@ -1,0 +1,108 @@
+Matter Bots 真实链路验收准备 — 只读核对与隔离实测证据（2026-12-26）
+
+环境与安全边界
+- 时间：2026-12-26（Asia/Shanghai，UTC+8）。
+- 结论基线：工作分支 Ding1977/matter-bots-acceptance-prep 已重置到 main HEAD fb4aa770（含 S0–S7c、S6 UI、S8b、S8c 设计、代码讲解助手 P0 等）；未触碰主 worktree /Users/dylan/projects/matter-v3（66 条在途改动）与真实 ~/.dsh/profiles；未重启任何 launchd 服务；未调用付费模型；未写入生产 Matter；未读取/打印任何令牌值。
+- 插件门禁在 fb4aa770 工作树执行：plugins/dsh-bots npm run check → generate-typert 5 产物、build host + Typert + client shell（497 KiB）、typecheck 通过、test 279/279 pass（0 fail）；证据原始摘要见文末「插件门禁」。
+
+一、只读环境核对（全部仅 GET / 本地只读读取；未认证请求不含任何令牌）
+1) Matter server
+- 进程：pid 9485，监听 192.168.3.153:3211，argv = /usr/local/bin/node --experimental-transform-types /Users/dylan/projects/matter-v3/packages/api/matter-server/lib/cli.js --host 192.168.3.153 --port 3211 --db /Users/dylan/.dsh-matter-v3/data/matter.sqlite --workspace default --repo-root /Users/dylan/projects/matter-v3 --repo-id matter-v3；cwd = /Users/dylan/projects/matter-v3。
+- 版本：HTTP 无独立 /version 端点；GET /healthz = 200 {"ok":true}；DB matter_meta(singleton=1, version=33) → 布局版本 33；运行代码来自主 worktree 的编译产物 lib/cli.js。
+- 路由可达性：
+  GET /healthz -> 200 {"ok":true}
+  GET /api/v1/agent-channels -> 401 Unauthorized {"ok":false,"error":{"code":"unauthorized","message":"a valid personal access token or Matter session cookie is required"}}
+  GET /api/v1/agent-channels/CHN-1 -> 401 Unauthorized（同上，证明频道详情路由存在）
+  GET /api/v1/agent-worker -> 404 {"ok":false,"error":{"code":"HTTP_NOT_FOUND","message":"POST /mcp, POST /api/v1/agent-worker, POST /api/v1/agent-register or GET /api/v1/agent-channels..."}}（GET 方法不匹配；POST /api/v1/agent-worker 为 channel.work RPC 路由）
+  GET /api/v1/agent-register -> 同上 404 方法提示（POST /api/v1/agent-register 路由存在）
+  GET /mcp -> 同上 404 方法提示（POST /mcp 为 MCP Streamable HTTP 入口，GET /mcp 按设计被拒）
+  GET /channels -> 200 text/html「Agent Channels」参考面板（匿名可读，PAT 输入仅前端内存）
+  GET /api/v1/events -> 401 Unauthorized {"error":"unauthorized"}（SSE 需 PAT；未连接）
+  GET /api/nonexistent/x -> 404 {"ok":false,"error":{"code":"http/not-found","message":"unknown endpoint"}}
+- 真实数据只读计数（sqlite3 mode=ro，只查数量/非秘密标识；未写任何行、未读 personal_token/auth_session 等敏感表）：
+  agent_channel = 2：CHN-1「协作频道」、CHN-2「生产验收-2026-12-23 桥 worker 端到端」
+  agent_channel_participant = 4：CHN-1 与 CHN-2 均为 USR-1(owner)、USR-3(worker)
+  agent_channel_worker = 1：worker_id=orca-bridge-worker，runtime=orca，last_heartbeat_at=1798055349343 → 2026-12-24 03:49:09 +0800（相对 2026-12-26 已陈旧）
+  agent_channel_handoff=7、agent_channel_message=15、agent_channel_approval=1、agent_channel_webhook=0、agent_channel_usage=0
+- 结论：Matter HTTP/MCP/channel/agent-worker 路由均可达且未认证请求被 401/方法校验拒绝；真实频道 CHN-1/CHN-2 与历史 Handoff/消息存在；桥 worker 记录最后心跳停留在 2026-12-24，真实 Handoff/Orca 验收前需确认并启动/恢复对应 worker；认证读写需老板提供 PAT 引用（MATTER_BOT_PAT）与 scope，本项未读取/使用任何真实令牌。
+
+2) 本地 llm-gateway
+- 进程：pid 63092，监听 127.0.0.1:4320，argv = /usr/local/bin/node /Users/dylan/projects/matter-v3/packages/llm/llm-gateway/src/cli.ts --config /Users/dylan/.matter-llm-gateway/gateway.json（launchd 启动时间 Sat Dec 26 08:14:09 2026）。
+- GET /healthz -> 200：{"ok":true,"name":"@matter/llm-gateway","version":"0.1.0","providers":[opencode-go(34),commandcode(105),zai(13),deepseek(2),openrouter(458),minimax(11),qoder-agent(16),trae-agent(25),workbuddy-agent(50)] 全部 enabled:true、credential:ready、stale:false，"keys":{"total":8,"active":6,"revoked":2}}。
+- GET /v1/models（无虚拟 key）-> 401 {"error":{"message":"虚拟 key 无效或缺失","type":"invalid_request_error","code":"missing_key"}}；未读取 gateway-keys.json 的 key 值。
+- 只读读取 ~/.matter-llm-gateway/gateway-catalog.json（非秘密目录快照，mtime 2026-12-26 10:14:11）：models 738（inCatalog 734 / served 734），overlays 后 selectable 25；按 provider selectable：zai 2、deepseek 1、minimax 2、trae-agent 1、workbuddy-agent 3、qoder-agent 4、commandcode 3、opencode-go 5、openrouter 4；volcengine 20 全 hidden。
+- selectable 25 个模型：zai/glm-5.3-flash、zai/glm-5.4、minimax/DeepSeek-Flash、minimax/MiniMax-M4、trae-agent/deepseek-v4.1-flash、workbuddy-agent/deepseek-v4.1-flash、workbuddy-agent/hy4flash-free、qoder-agent/dfmodel、qoder-agent/kmodel、qoder-agent/mmodel_latest、qoder-agent/qfmodel、commandcode/deepseek/deepseek-v4.1-flash、commandcode/minimax/minimax-m4、opencode-go/deepseek-v4.1-flash、opencode-go/glm-5.3-flash、opencode-go/glm-5.4、opencode-go/hy4-flash、opencode-go/minimax-m4、commandcode/tencent/hy4.1-flash、workbuddy-agent/hy4.1-flash、deepseek/deepseek-flash、openrouter/deepseek/deepseek-v4.1-flash-1214、openrouter/minimax/minimax-m4、openrouter/z-ai/glm-5.3:free、openrouter/moonshotai/kimi-k3.2-flash。
+- 与真实 desktop/web profile 的 llm-pi-ai providers.matter-gateway（baseURL http://127.0.0.1:4320/v1）模型列表比对：25 个 id 完全一致（equal=true）。
+- 结论：网关可用、9 家 provider 凭据 ready、当前可选 25 个模型；本项未发起 /v1/chat/completions 或任何付费模型调用。
+
+3) Orca orcad / 桌面进程
+- 进程：Orca.app（pid 63795，版本 1.4.322，env ORCA_APP_VERSION=1.4.322）监听 *:6768；~/Library/Application Support/orca/orcad.lock = pid 63795、role=desktop（无 authToken 输出）。
+- GET http://127.0.0.1:6768/ -> 200 text/html（title=Orca Web；静态 Web 入口）；GET /health -> 404。
+- ~/Library/Application Support/orca/orca-runtime.json 字段：runtimeId、pid 63795、startedAt、transports=[{kind:unix,endpoint:"/Users/dylan/Library/Application Support/orca/o-63795-94ea.sock"},{kind:websocket,endpoint:"ws://0.0.0.0:6768"}]、authToken 存在但未读取/打印值；socket 文件 srw------- 存在。
+- Unix socket 只读协议探测：连接 o-63795-94ea.sock，发送 {id:"probe-1",authToken:"invalid-probe-token",method:"status.get",params:{}}（不使用真实令牌、不改数据）-> 收到 {"id":"probe-1","ok":false,"error":{"code":"unauthorized","message":"Invalid auth token"},"_meta":{"runtimeId":"94ea0dc2-9d4f-4dbb-92bb-91908d50bc5f"}}；证明 Unix NDJSON RPC 入口可达并按令牌鉴权。
+- WebSocket 只读探测：连接 ws://127.0.0.1:6768 后服务端接受连接并关闭，close code=4001「Invalid e2ee_hello」（需设备配对握手；不是直接用 authToken 的 NDJSON RPC 入口）。
+- 结论：Orca 桌面 HTTP/Unix socket/WebSocket 三个入口均可达；HTTP :6768 不是通用 JSON-RPC；本机 node v24.13.1（S5b 已核对 orcad.js 要求 Node 24.16+/26.1+ 或 bun-aot；orcad.lock 由 desktop 占用）；本项未向真实 Orca 派发任务/写入，也未使用真实 token。
+
+4) DSH 桌面安装版与真实 profile
+- 安装版：/Users/dylan/AItools/apps/DeepSeek Harness.app，CFBundleShortVersionString=0.4.0-alpha.1；runtime/cli/bin/dsh --version=0.4.0-alpha.1。
+- app.asar 字符串核对：@matter/dsh-bots 出现 0 次、@matter/dsh-calendar 出现 0 次（外部插件不随安装版打包）；@deepseek-ai/dsh-exec-host 448、@deepseek-ai/dsh-client-ui-exec-host 121、@deepseek-ai/dsh-timeline 122、@deepseek-ai/dsh-schedule 184 次（S8b/看板依赖的宿主包在安装版内，exec-host UI bundle shipped 默认禁用需 profile 显式启用）。
+- 真实 profile 汇总（只读文件；未读 .credentials.yaml）：
+  desktop：bundles 20（含 dsh-desktop-host、dsh-timeline、实验 bundles、@matter/dsh-calendar、@local/dsh-mail、@matter/ui-workspace-hub）；dsh-bots=false、exec-host bundle=false、dsh-bots id=false、exec-host id=false；cordis.patch.yml 432 行含 8 处 http://192.168.3.153:3211（matter 控制器 remote）与 1 处 http://127.0.0.1:4320/v1（llm-pi-ai matter-gateway，25 models）；node_modules/@matter 24 个链接（无 dsh-bots）。
+  web：bundles 21（desktop 差异 + inspector/read-aloud 等）；dsh-bots=false、exec-host=false；patch 432 行同样 8 处 Matter remote + 1 处 gateway 25 models；@matter 链接 24（无 dsh-bots）。
+  staging：bundles 21（含 dsh-timeline/calendar/mail/workspace-hub 等）；dsh-bots=false、exec-host=false；patch 505 行含 7 处 Matter remote（无 gateway4320）；@matter 链接 22（无 dsh-bots）。
+  acp：bundles 2（base + dsh-acp-app，无 timeline）；dsh-bots=false、exec-host=false；patch 289 行无 Matter remote、有 gateway4320（25 models）；@matter 链接 5（无 dsh-bots）。
+- 四个真实 profile 的 package.json dependencies / dsh.profile.bundles / cordis.patch.yml / node_modules/@matter 均无 @matter/dsh-bots；真实 profile 当前未挂载 Bots 插件（与任务背景一致）。
+- 真实 profile 的 ui-sidebar：patch 中无 `- id: ui-sidebar` 覆盖行，官方 sidebar 壳默认启用；未停用官方壳。挂载 dsh-bots 后由插件 bundle cordis.patch.yml 覆写 ui-sidebar（回退用 DSH_BOTS_SIDEBAR_SHELL=official 或 profile 两处一致覆盖）。
+- 隔离 profile 与真实 profile 差异（本次隔离实测）：临时 DSH_HOME + 临时 HOME；bundles=[base,web-app,timeline,@matter/dsh-bots,client-ui-exec-host]；无真实 Matter 凭据、无真实模型凭据；temp HOME/.ssh/config 仅假 alias s8b-fake（未连接）；temp Config botsRoot/worktrees 在临时目录；wake.pollMs/scheduler.pollMs=3600000；matter.baseUrl 指向真实 192.168.3.153:3211 但无凭据（插件不会发起认证读写；实际未发起 Matter 请求）；orca.mode=orcad 但无 ORCA_ORCAD_TOKEN 凭据；未触碰真实 ~/.dsh/profiles、~/.ssh/config、known_hosts、生产数据。
+
+二、隔离 DSH 0.4.0-alpha.1 实测（真实安装版 DSH + 当前 fb4aa770 插件；临时环境，事后清理）
+1) --dump-config（244 行）：含 dsh-bots 行（config: botsRoot/worktree/wake.pollMs/scheduler.pollMs/matter.baseUrl/orca.mode/orcadUrl/repo/execHost.enabled=true/aliases=[s8b-fake]）与 S8b 四行 exec-host/exec-host-ssh-config/exec-host-policy/client-ui-exec-host；dsh-bots bundle 的 patch 生效（patched by @matter/dsh-bots），exec-host-ssh-config hosts=[s8b-fake]。
+2) 启动日志（token 已脱敏）：仅两行
+   dsh web: http://127.0.0.1:53255/?token=<redacted>
+   [llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)
+   无 dsh-bots warning/error；未建立真实 SSH 连接；未触发模型回合。
+3) 真实已认证 HTTP Remote（经 DSH cookie 交换与 POST /api/dshBots/<method>；未打印 token）：
+  dshBots/getBotsSnapshot -> ok:true {revision:0,bots:[]}
+  dshBots/createBot {request:{requestId:'accept-bot-1',name:'验收助手',folder:'accept-local'}} -> ok:true {id:'bot_b4dc77f6-...',hostId:'local',homeSessionState:'ready',homeSessionId:'session-2304025f-...',agentPreset:'matter',homeDir:'<TMP>/bots/accept-local',...}
+  dshBots/getBot -> ok:true {hostId:'local',homeSessionState:'ready',rev:2,soulPreview:'# Soul',memoryTopicCount:0}
+  dshBots/getBoard {options:{limit:20}} -> ok:true 7 列（planned/in_progress/waiting/needs_you/in_review/done/archived）total:0
+  dshBots/listWorkerRuns {} -> ok:true []
+  dshBots/createGroupRoom {request:{requestId:'accept-room-1',name:'验收群聊',memberBotIds:[botId]}} -> ok:true {roomId:'room_6f2e655f-...',settings:{replyMode:'mentions',maxRequestDepth:4},rev:1}
+  dshBots/getGroupRoom -> ok:true 同 DTO
+  dshBots/sendGroupMessage {request:{requestId:'accept-msg-1',roomId,text:'@验收助手 你好，真实隔离验收'}} -> ok:true {message:{seq:1,mentions:[botId],followUps:'queue',text:'@验收助手 你好，真实隔离验收'},quiet:false,ambiguousMentions:[],deliveredTo:[]}；临时 dsh_bots 盘上生成 group_messages、mail_outbox（owed，pollMs 拉长未投递）
+  dshBots/listGroupMessages {options:{roomId,limit:10}} -> ok:true [message seq1]
+  dshBots/listGroupRooms {} -> ok:true [room above]
+  dshBots/listGroupRequests {options:{roomId}} -> ok:true []
+  dshBots/createAutomation {request:{requestId:'accept-auto-1',botId,title:'验收占位定时',prompt:'仅占位，不触发模型',trigger:{kind:'schedule',timing:{kind:'at',at:'2099-01-01T00:00:00.000Z'}}}} -> ok:true {automationId:'aut_580c1e6e-...',scheduleAvailable:true,scheduleId:'schedule-2ebf697a-...',targetSessionId:homeSessionId,rev:1}
+  dshBots/deleteAutomation {request:{requestId:'accept-auto-del-1',automationId,expectedRev:1}} -> ok:true {deleted:true}；随后 listAutomations {} / {options:{botId}} -> ok:true []
+  dshBots/createBot hostId:'ssh:other'（execHost enabled aliases=[s8b-fake]）-> error bots/invalid {field:'hostId',reason:'alias-not-allowed'}（未落本地、未写 Bot）
+  dshBots/createBot hostId:'runtime:env1' -> error bots/invalid {field:'hostId',reason:'unsupported-host'}
+  dshBots/getBotsSnapshot final -> ok:true {revision:7,bots:[仅验收助手 hostId local]}
+- 临时 dsh_bots 存储落盘：storages/dsh_bots/{bots,group_rooms,group_messages,mail_outbox,idempotency_keys,counters,global}、storages/schedule.json；均为临时 DSH_HOME。
+4) 真实已认证页面（系统 Chrome headless + playwright-core，1440x900 dark，加载同一隔离 profile）：
+  title='DeepSeek Harness'；.dsh-bots-root 数量 1（class=dsh-bots-root quiet-bars，box 280x900）；[data-slot-error]=0；pageerror=0；console error/warning=0；
+  项目分组「项目 暂无项目 在工作区浏览器中添加或打开项目。打开工作区浏览器」；对话分组「对话 新对话 现在 accept-local 已完成 0」；群聊分组「群聊 验 验收群聊 现在 你: @验收助手 你好，真实隔离验收」；Bots 分组「Bots 验 验收助手 现在 主聊天 现在」；
+  搜索框存在；[data-dsh-bots-account] 存在；后退按钮 aria-label=后退；rail 含 对话/Bots 看板（可取消固定）/群聊（可取消固定）/插件/自动化任务（可取消固定）/更多面板与入口/账户与设置/新建会话/收起侧边栏 等；截图中含 01-isolated-web-home.png。
+5) 生产只读 DB 复核（隔离实测后）：counts 仍为 channel=2、worker=1、participant=4、handoff=7、message=15、approval=1、webhook=0、usage=0（与实测前一致，证明本次无生产 Matter 写入）。
+
+三、插件门禁（fb4aa770，plugins/dsh-bots npm run check）
+generate-typert: wrote 5 artifact(s) for @matter/dsh-bots
+build: host + Typert artifacts + client shell (497 KiB)
+ℹ tests 279
+ℹ pass 279
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+
+四、仍需老板批准/配合项（本项未执行）
+- 备份并修改真实 desktop profile：在 package.json dependencies/bundles 与 cordis.patch.yml 加入 @matter/dsh-bots（及 S8b 的 @deepseek-ai/dsh-client-ui-exec-host）、配置 botsRoot/matter.baseUrl/execHost，并重启 DSH 桌面窗口。
+- 真实 Matter PAT：提供具备 resource.view / issue.write / channel.read / channel.post 的 MATTER_BOT_PAT 凭据引用（不得写入 Config/仓库）；确认真实验收频道 CHN-n、assigneeId（USR-3 或桥 worker 成员）与专用测试数据策略；确认恢复/启动 orca-bridge-worker（现有记录心跳 2026-12-24 已陈旧）。
+- 真实模型回合与付费调用批准：选定低费用模型与预算上限，允许一次 Home 唤醒/Bot 回合与 Worker dsh-session 回合；禁止无限轮询/自动重试付费。
+- 真实 SSH 目标（S8b）：安全 alias、主机指纹 SHA256、目标机 SSH/登录 shell/Node 版本（^24.22.3 || >=26.13.1）与 sandbox runner 条件、验证窗口与远程测试 home/worktree 清理约定。
+- Orca 真链路线路选择：确认 matter-handoff（桥 worker）为首选或补充 orcad 的 Unix socket/设备配对/HTTP 桥与 token 注入部署（当前 real Orca 6768 为 Web/WS e2ee_hello，orcad.lock 由 desktop 占用，Node 24.13.1 低于 orcad.js 要求）。
+
+五、证据文件
+- 本文件：plugins/dsh-bots/audit-evidence-2026-12-26-real-chain-acceptance/outputs.txt
+- 隔离真实页面截图：plugins/dsh-bots/audit-evidence-2026-12-26-real-chain-acceptance/01-isolated-web-home.png
+- 相关报告与计划：plugins/dsh-bots/audit-2026-12-26-real-chain-acceptance-report.md、plugins/dsh-bots/audit-2026-12-26-real-chain-acceptance-plan.md

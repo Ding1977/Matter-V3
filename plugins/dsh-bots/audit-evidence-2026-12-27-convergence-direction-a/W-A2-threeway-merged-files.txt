@@ -1,0 +1,33 @@
+R3-touched files merged three-way (base=aabc2109, ours=cf689f1f+pick, theirs=origin/main d169d021):
+packages/api/issue-controller/src/dto.ts
+packages/api/issue-controller/src/errors.ts
+packages/api/issue-controller/src/index.ts
+packages/api/issue-controller/src/remote-backend.ts
+packages/api/issue-controller/src/remote.ts
+packages/api/issue-controller/src/service.ts
+packages/api/issue-controller/tests/remote.spec.ts
+packages/api/issue-controller/tests/service.spec.ts
+packages/api/matter-server/src/routes.ts
+packages/api/matter-server/src/schemas.ts
+packages/api/matter-server/tests/server.spec.ts
+packages/client/ui-matter/src/client/detail/activity-events.ts
+packages/client/ui-matter/tests/activity-view.spec.tsx
+packages/identity/authorize/src/endpoints.ts
+packages/interaction/events/src/index.ts
+packages/interaction/events/src/shape.ts
+packages/interaction/events/tests/events.spec.ts
+packages/pm/issue/package.json
+packages/pm/issue/src/index.ts
+packages/storage/storage-sqlite/src/db.ts
+packages/storage/storage/src/types.ts
+packages/storage/storage/tests/contract.spec.ts
+packages/client/ui-matter/src/client/locale.ts
+
+Conflicts encountered and resolution:
+  remote.ts          1 conflict (ours=appendBotTimeline method, theirs=empty) -> kept ours (union)
+  service.ts         1 conflict (ours=appendBotTimeline impl, theirs=empty) -> kept ours (union)
+  activity-events.ts 1 conflict (ours=bots/step,bots/report descriptors, theirs=empty) -> kept ours (union)
+  types.ts           1 conflict (ours=empty, theirs=deleteForScope) -> kept theirs (origin union)
+  activity-view.spec.tsx 2 conflicts (ours=bots tests + bots keys, theirs=empty) -> kept ours (union); origin new tests + time regex retained from non-conflicting hunks
+  contract.spec.ts   2 conflicts (activity mock findByUid ours; savedViews deleteForScope theirs) -> union of both
+  locale.ts          merged separately after #197: 0 conflicts (base=d169d021, ours=current, theirs=223082fb); R3 activityBot* keys + origin editorConflictReload/membersAgentCorner + #197 callout keys all present; zh/en 1204 keys each

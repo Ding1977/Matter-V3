@@ -70,7 +70,8 @@ test('apply exposes matterBotProjection with ui-matter-compatible fields and emi
     const homeDir = record.homeDir as string
     writeFileSync(join(homeDir, 'SOUL.md'), '# Soul\n\n帮我看 CI 失败并总结。\n', 'utf8')
     writeFileSync(join(homeDir, 'MEMORY.md'), '# Memory\n\n## CI\n## Flaky tests\n', 'utf8')
-    writeFileSync(join(homeDir, 'skills', 'ci-triage.md'), '# skill', 'utf8')
+    writeFileSync(join(homeDir, 'AGENTS.md'), '# Instructions\n\nAlways include tests.\n', 'utf8')
+    writeFileSync(join(homeDir, 'skills', 'ci-triage.md'), '---\nname: ci-triage\ndescription: Triage CI failures\n---\n# skill\n', 'utf8')
 
     const list = await projection.listBots()
     assert.equal(list.length, 1)
@@ -89,11 +90,11 @@ test('apply exposes matterBotProjection with ui-matter-compatible fields and emi
     assert.deepEqual(summary?.counts, { needsYou: 0, waiting: 0, inProgress: 0, total: 0, runningWorkers: 0 })
 
     const detail = await projection.getBot(created.id)
-    assert.equal(detail.agentPreset, 'matter')
+    assert.equal(detail.agentPreset, 'matter-bot')
     assert.equal(detail.purpose, '帮我看 CI 失败并总结。')
     assert.match(detail.soulPreview ?? '', /帮我看 CI 失败/)
     assert.equal(detail.memoryTopicCount, 2)
-    assert.deepEqual(detail.skills, [{ name: 'ci-triage', source: 'skills/' }])
+    assert.deepEqual(detail.skills, [{ name: 'ci-triage', description: 'Triage CI failures', source: 'dsh-bots-home' }])
     assert.deepEqual(detail.whoCanAsk?.map(entry => ({ kind: entry.kind, name: entry.name })), [{ kind: 'member', name: 'Lin' }])
     assert.deepEqual(detail.launch, { model: 'deepseek-chat', options: { reasoning: 'high' } })
     assert.equal(detail.rev, 3)

@@ -1,0 +1,21 @@
+attempt 0 "没有匹配的会话"
+attempt 1 "没有匹配的会话"
+attempt 2 "没有匹配的会话"
+attempt 3 "没有匹配的会话"
+attempt 4 "没有匹配的会话"
+attempt 5 "没有匹配的会话"
+["RECV","{\"type\":\"item\",\"streamId\":\"3717193b-3546-4ad2-b6df-c450e1de59b8\",\"value\":{\"type\":\"baseline\",\"graph\":{\"rev\":\"845f3932ed94\",\"release\":{\"version\":\"0.4.0-rc.1\",\"commit\":\"ffc697b\"},\"entries\":[{\"id\":\"@deepseek-ai/dsh-api-gateway\",\"url\":\"plugins/??@deepseek-ai/dsh-api-gateway/client.js&rev=15bf8aff323e\",\"rev\":\"15bf8aff323e\",\"inject\":[\"@deepseek-ai/dsh-typert-registry\",\"@deepseek-ai/dsh-client-connection\"],\"immediately\":true},{\"id\":\"@deepseek-ai/dsh-session-log-export\",\"url\":\"plugins/??@deepseek-ai/dsh-session-log-export/client.js&rev=e015e4549e7b\",\"rev\":\"e015e4549e7b\",\"inject\":[\"@deepseek-ai/dsh-clie"]
+["RECV","{\"type\":\"item\",\"streamId\":\"0007d338-029a-4bdf-9e5f-af60dd56fad5\",\"value\":{\"type\":\"baseline\",\"items\":[]}}"]
+["RECV","{\"type\":\"item\",\"streamId\":\"332db40a-58b2-45b8-927f-32be7abfa87c\",\"value\":{\"type\":\"baseline\",\"value\":{\"items\":[],\"environments\":[],\"archivedSessionIds\":[],\"pinnedSessionIds\":[]}}}"]
+["SEND","{\"type\":\"open\",\"streamId\":\"9b2ba272-0f84-4f86-a7e3-9647d121ef05\",\"endpoint\":\"session/searchStream\",\"payload\":{\"args\":{\"request\":{\"query\":\"alpha\",\"archived\":\"exclude\"}}}}"]
+["RECV","{\"type\":\"item\",\"streamId\":\"9b2ba272-0f84-4f86-a7e3-9647d121ef05\",\"value\":{\"type\":\"done\",\"hasMore\":false,\"available\":true,\"complete\":false,\"progress\":{\"state\":\"indexing\"}}}"]
+["SEND","{\"type\":\"open\",\"streamId\":\"15e4343c-e36f-4048-ad5c-425ad17c026f\",\"endpoint\":\"session/searchStream\",\"payload\":{\"args\":{\"request\":{\"query\":\"alpha\",\"archived\":\"exclude\"}}}}"]
+["RECV","{\"type\":\"item\",\"streamId\":\"15e4343c-e36f-4048-ad5c-425ad17c026f\",\"value\":{\"type\":\"done\",\"hasMore\":false,\"available\":true,\"complete\":false,\"progress\":{\"state\":\"indexing\"}}}"]
+["SEND","{\"type\":\"open\",\"streamId\":\"9a15f793-ec40-4855-9ca0-7653ae447c5c\",\"endpoint\":\"session/searchStream\",\"payload\":{\"args\":{\"request\":{\"query\":\"alpha\",\"archived\":\"exclude\"}}}}"]
+["RECV","{\"type\":\"item\",\"streamId\":\"9a15f793-ec40-4855-9ca0-7653ae447c5c\",\"value\":{\"type\":\"done\",\"hasMore\":false,\"available\":true,\"complete\":false,\"progress\":{\"state\":\"indexing\"}}}"]
+["SEND","{\"type\":\"open\",\"streamId\":\"4ee9bcdd-2ade-4fba-8df0-5c425879caba\",\"endpoint\":\"session/searchStream\",\"payload\":{\"args\":{\"request\":{\"query\":\"alpha\",\"archived\":\"exclude\"}}}}"]
+["RECV","{\"type\":\"item\",\"streamId\":\"4ee9bcdd-2ade-4fba-8df0-5c425879caba\",\"value\":{\"type\":\"done\",\"hasMore\":false,\"available\":true,\"complete\":false,\"progress\":{\"state\":\"indexing\"}}}"]
+["SEND","{\"type\":\"open\",\"streamId\":\"b34b0332-983c-4d32-918d-5ef74e977257\",\"endpoint\":\"session/searchStream\",\"payload\":{\"args\":{\"request\":{\"query\":\"alpha\",\"archived\":\"exclude\"}}}}"]
+["RECV","{\"type\":\"item\",\"streamId\":\"b34b0332-983c-4d32-918d-5ef74e977257\",\"value\":{\"type\":\"done\",\"hasMore\":false,\"available\":true,\"complete\":false,\"progress\":{\"state\":\"indexing\"}}}"]
+["SEND","{\"type\":\"open\",\"streamId\":\"fff93595-17bf-4fa2-b228-260ed28d1907\",\"endpoint\":\"session/searchStream\",\"payload\":{\"args\":{\"request\":{\"query\":\"alpha\",\"archived\":\"exclude\"}}}}"]
+["RECV","{\"type\":\"item\",\"streamId\":\"fff93595-17bf-4fa2-b228-260ed28d1907\",\"value\":{\"type\":\"done\",\"hasMore\":false,\"available\":true,\"complete\":false,\"progress\":{\"state\":\"indexing\"}}}"]

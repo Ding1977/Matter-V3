@@ -1,0 +1,162 @@
+
+ RUN  v3.2.7 /Users/dylan/orca/workspaces/matter-v3/eagleray
+
+ ✓ packages/client/ui-matter/tests/no-official-client-imports.spec.ts (1 test) 12ms
+ ✓ packages/client/ui-workspace-hub/tests/model.spec.ts (14 tests) 6ms
+ ✓ packages/client/ui-matter/tests/project-views.spec.ts (11 tests) 10ms
+ ✓ packages/client/ui-matter/tests/doc-views.spec.ts (8 tests) 9ms
+ ✓ packages/client/ui-matter/tests/domain.spec.ts (24 tests) 9ms
+ ✓ packages/client/ui-matter/tests/list-template.spec.tsx (7 tests) 10ms
+ ✓ packages/client/ui-workspace-hub/tests/render.spec.tsx (4 tests) 34ms
+ ✓ packages/client/ui-matter/tests/annotation-session.spec.ts (9 tests) 5ms
+ ✓ packages/client/ui-matter/tests/members-view-model.spec.ts (7 tests) 10ms
+ ✓ packages/client/ui-matter/tests/views.spec.ts (8 tests) 5ms
+ ✓ packages/client/ui-workspace-hub/tests/apply.spec.ts (11 tests) 7ms
+ ✓ packages/client/ui-matter/tests/issue-detail-template.spec.tsx (8 tests) 11ms
+ ✓ packages/client/ui-matter/tests/timeline-model.spec.ts (19 tests) 11ms
+ ✓ packages/client/ui-matter/tests/teams-domain.spec.ts (9 tests) 5ms
+ ✓ packages/client/ui-matter/tests/detail-layout.spec.ts (10 tests) 7ms
+ ✓ packages/client/ui-matter/tests/locale.spec.ts (1 test) 3ms
+ ✓ packages/client/ui-matter/tests/project-date.spec.ts (3 tests) 1ms
+ ✓ packages/client/ui-matter/tests/editor-bridge.spec.ts (8 tests) 104ms
+ ✓ packages/client/ui-matter/tests/source.spec.ts (24 tests) 601ms
+   ✓ remote cache invalidation > applies a reset, reconnects from the cursor, and aborts the stream on dispose  519ms
+stderr | packages/client/ui-matter/tests/project-overview.interactive.spec.tsx > ProjectOverviewEditor > mounts the editable editor for a callout-bearing overview
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/body-editor.spec.tsx > IssueBodyEditor > requests the editor payload when the host locale is English
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/property-menu.interactive.spec.tsx > detail property management > picks a property icon from DSH system icons and Lucide, remembers recent icons and removes the override
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/document-create.interactive.spec.tsx > full-page document create > opens a full-page create view instead of a dialog and keeps the list mounted hidden
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/apply.spec.ts (9 tests) 9ms
+stderr | packages/client/ui-matter/tests/project-v3.interactive.spec.tsx > Project v3 page tabs, saved views, trash and evidence > switches from overview to project work-item views with a forced project filter
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/project-detail.interactive.spec.tsx > project list and detail rail > opens a project into the detail page, shows health as a page block, and omits the retired progress block
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/project-views.interactive.spec.tsx > project workspace views reuse the shared list framework > uses ListTemplate, the shared board and ListToolbar's display popover to switch list, board and timeline
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/project-overview.interactive.spec.tsx (6 tests) 1423ms
+   ✓ ProjectOverviewEditor > reloads the latest content instead of retrying a stale contentRev on conflict  1114ms
+ ✓ packages/client/ui-matter/tests/project-v3.interactive.spec.tsx (5 tests) 1009ms
+   ✓ Project v3 page tabs, saved views, trash and evidence > switches from overview to project work-item views with a forced project filter  428ms
+ ✓ packages/client/ui-matter/tests/body-editor.spec.tsx (12 tests) 1967ms
+   ✓ IssueBodyEditor > autosave lifecycle > chains edits made during an in-flight save after unmount without notifying the old owner  970ms
+stderr | packages/client/ui-matter/tests/workspace.interactive.spec.tsx > IssueDetailView > renders the detail blocks assembled inside the page container
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/property-menu.interactive.spec.tsx (15 tests) 2168ms
+   ✓ detail property management > picks a property icon from DSH system icons and Lucide, remembers recent icons and removes the override  336ms
+   ✓ detail property management > creates checkbox, url, person and relation custom properties and edits their values  365ms
+ ✓ packages/client/ui-matter/tests/workspace.interactive.spec.tsx (24 tests) 1772ms
+   ✓ IssueDetailView > renders the detail blocks assembled inside the page container  328ms
+stderr | packages/client/ui-matter/tests/central-page.interactive.spec.tsx > MatterCentralPage > opens the selected issue as a full page in the main panel and returns to the same list
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/project-views.interactive.spec.tsx (11 tests) 2374ms
+   ✓ project workspace views reuse the shared list framework > uses ListTemplate, the shared board and ListToolbar's display popover to switch list, board and timeline  541ms
+   ✓ project workspace views reuse the shared list framework > filters from the shared filter popover and search field, persists the active view, and clears back to all projects  338ms
+stderr | packages/client/ui-matter/tests/property-editor.spec.tsx > editable issue properties > changes status through setStatus with the current base revision
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/project-detail.interactive.spec.tsx (14 tests) 3187ms
+   ✓ project list and detail rail > opens a project into the detail page, shows health as a page block, and omits the retired progress block  475ms
+   ✓ project list and detail rail > edits header identity controls and project settings under the current revision  338ms
+   ✓ project list and detail rail > edits the title inline and properties through shared capsule pickers under baseRev, refreshing the list  420ms
+   ✓ project list and detail rail > creates, edits, reorders and deletes milestones inside the project rail with derived progress  413ms
+   ✓ project list and detail rail > publishes update snapshots, derives project health from latest, edits without rewriting snapshot, and falls back on delete  330ms
+stderr | packages/client/ui-matter/tests/detail-display.spec.tsx > IssueDetailView display controller > shows session-linked review and timeline blocks and opens the review resource
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+stderr | packages/client/ui-matter/tests/block-body-editor.spec.tsx > BlockBodyEditor > renders a tone-less callout as info and does not emit a change without edits
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/central-page.interactive.spec.tsx (9 tests) 1454ms
+   ✓ MatterCentralPage > opens the selected issue as a full page in the main panel and returns to the same list  401ms
+ ✓ packages/client/ui-matter/tests/detail-display.spec.tsx (7 tests) 933ms
+ ✓ packages/client/ui-matter/tests/property-editor.spec.tsx (8 tests) 1314ms
+   ✓ editable issue properties > changes status through setStatus with the current base revision  445ms
+stderr | packages/client/ui-matter/tests/issue-references-block.interactive.spec.tsx > IssueReferencesBlock in the detail page > is offered only when the source serves issue references and sits at the end of the page
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/block-body-editor.spec.tsx (19 tests) 948ms
+ ✓ packages/client/ui-matter/tests/issue-references-block.interactive.spec.tsx (7 tests) 811ms
+   ✓ IssueReferencesBlock in the detail page > is offered only when the source serves issue references and sits at the end of the page  465ms
+ ✓ packages/client/ui-matter/tests/documents.interactive.spec.tsx (17 tests) 967ms
+ ✓ packages/client/ui-matter/tests/issue-timeline.interactive.spec.tsx (7 tests) 884ms
+   ✓ work-item timeline and display settings > mounts the timeline shape in the issue workspace and persists its display options  403ms
+ ✓ packages/client/ui-matter/tests/members.interactive.spec.tsx (5 tests) 581ms
+ ✓ packages/client/ui-matter/tests/timeline-view.interactive.spec.tsx (22 tests) 770ms
+ ✓ packages/client/ui-matter/tests/knowledge.interactive.spec.tsx (7 tests) 659ms
+ ✓ packages/client/ui-matter/tests/members-detail.spec.tsx (8 tests) 549ms
+stderr | packages/client/ui-matter/tests/label-system.interactive.spec.tsx > detail property pickers > colors the selected type capsule like its menu option and saves area/label toggles immediately
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/members-settings.spec.tsx (7 tests) 448ms
+ ✓ packages/client/ui-matter/tests/label-system.interactive.spec.tsx (7 tests) 673ms
+   ✓ detail property pickers > colors the selected type capsule like its menu option and saves area/label toggles immediately  438ms
+ ✓ packages/client/ui-matter/tests/members-bots.spec.tsx (5 tests) 280ms
+stderr | packages/client/ui-matter/tests/issue-title.spec.tsx > issue detail title > shows only the title in the header: no issue id and no status dot
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/popover-select-menu.interactive.spec.tsx (8 tests) 683ms
+ ✓ packages/client/ui-matter/tests/members-directory-profile.spec.tsx (4 tests) 169ms
+ ✓ packages/client/ui-matter/tests/issue-title.spec.tsx (4 tests) 724ms
+   ✓ issue detail title > shows only the title in the header: no issue id and no status dot  383ms
+ ✓ packages/client/ui-workspace-hub/tests/native-actions.interactive.spec.tsx (12 tests) 442ms
+ ✓ packages/client/ui-matter/tests/properties-display.spec.tsx (5 tests) 402ms
+   ✓ property display mode in document detail > defaults to standard and switches document properties to compact through the display panel  303ms
+ ✓ packages/client/ui-matter/tests/members-agent-onboarding.spec.tsx (3 tests) 319ms
+ ✓ packages/client/ui-matter/tests/teams.interactive.spec.tsx (12 tests) 408ms
+ ✓ packages/client/ui-matter/tests/panel-switch.spec.tsx (11 tests) 291ms
+ ✓ packages/client/ui-matter/tests/members-directory.spec.tsx (7 tests) 407ms
+stderr | packages/client/ui-matter/tests/issue-delete.interactive.spec.tsx > issue deletion > deletes the open issue from the detail more-actions menu and returns to the list
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-matter/tests/issue-delete.interactive.spec.tsx (2 tests) 687ms
+   ✓ issue deletion > deletes the open issue from the detail more-actions menu and returns to the list  476ms
+ ✓ packages/client/ui-matter/tests/activity-cards.spec.tsx (14 tests) 135ms
+ ✓ packages/client/ui-matter/tests/issue-links-references.interactive.spec.tsx (12 tests) 217ms
+ ✓ packages/client/ui-matter/tests/issue-links.interactive.spec.tsx (9 tests) 175ms
+stderr | packages/client/ui-matter/tests/sessions-block.interactive.spec.tsx > IssueSessionsBlock in the detail page > lists worker-reported sessions with provider, worker, handoff and timestamp
+[BlockNote] This page's viewport meta tag is missing "interactive-widget=resizes-content" in its content attribute. Add it to ensure proper mobile functionality, e.g. <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">. See https://www.blocknotejs.org/docs/getting-started#mobile-compatibility for more information
+
+ ✓ packages/client/ui-workspace-hub/tests/timeline.interactive.spec.tsx (7 tests) 306ms
+ ✓ packages/client/ui-matter/tests/sessions-block.interactive.spec.tsx (3 tests) 546ms
+   ✓ IssueSessionsBlock in the detail page > lists worker-reported sessions with provider, worker, handoff and timestamp  333ms
+ ✓ packages/client/ui-workspace-hub/tests/home.interactive.spec.tsx (2 tests) 206ms
+ ✓ packages/client/ui-matter/tests/projected-body.spec.tsx (11 tests) 77ms
+ ✓ packages/client/ui-workspace-hub/tests/optional-services.interactive.spec.tsx (3 tests) 163ms
+ ✓ packages/client/ui-matter/tests/activity-clamped-text.spec.tsx (12 tests) 114ms
+ ✓ packages/client/ui-matter/tests/references-lists.interactive.spec.tsx (15 tests) 438ms
+ ✓ packages/client/ui-matter/tests/activity-comment-box.spec.tsx (5 tests) 102ms
+ ✓ packages/client/ui-matter/tests/activity-composer.spec.tsx (8 tests) 73ms
+ ✓ packages/client/ui-matter/tests/activity-cards.interactive.spec.tsx (3 tests) 77ms
+ ✓ packages/client/ui-workspace-hub/tests/home-focus.interactive.spec.tsx (1 test) 66ms
+ ✓ packages/client/ui-matter/tests/activity-view.spec.tsx (15 tests) 159ms
+ ✓ packages/client/ui-matter/tests/projected-body-focus.interactive.spec.tsx (4 tests) 36ms
+ ✓ packages/client/ui-matter/tests/detail-template.spec.tsx (5 tests) 27ms
+ ✓ packages/client/ui-matter/tests/slash-command.spec.tsx (8 tests) 25ms
+ ✓ packages/client/ui-matter/tests/detail-width-setting.spec.tsx (3 tests) 15ms
+ ✓ packages/client/ui-matter/tests/references-body.interactive.spec.tsx (11 tests) 27ms
+ ✓ packages/client/ui-matter/tests/document-create.interactive.spec.tsx (9 tests) 10451ms
+   ✓ full-page document create > returns without creating when the title and body are empty  1061ms
+   ✓ full-page document create > creates once on immediate return and shows the document in the refreshed list  987ms
+   ✓ document create content and routing > does not create after typing and deleting the title  1021ms
+   ✓ document create content and routing > creates from body content alone with the untitled fallback title  1026ms
+   ✓ document create autosave, deep link and failure > replaces ?doc=new with the created id, does not duplicate, and reopens detail after refresh  2032ms
+   ✓ document create autosave, deep link and failure > shows a visible save error, keeps the draft, retries with the same requestId and creates one document  1001ms
+   ✓ document create autosave, deep link and failure > removes the subdocument entry and ignores legacy ?parent deep links  996ms
+   ✓ document create follow-up autosave > keeps saving title and body through updateDocument and updateDocumentContent after first create  2040ms
+
+ Test Files  72 passed (72)
+      Tests  645 passed (645)
+   Start at  04:40:33
+   Duration  13.70s (transform 5.14s, setup 0ms, collect 39.65s, tests 44.01s, environment 16.06s, prepare 2.92s)

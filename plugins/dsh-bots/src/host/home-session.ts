@@ -11,7 +11,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { BotLaunchDto } from '../shared/remote-types.ts'
 import type { Config } from './config.ts'
 import type { BotRecord } from './registry.ts'
-import { renderBotPromptSync } from './home-dir.ts'
+import { discoverHomeSkillFiles, parseSkillFrontmatter, renderBotPromptSync, BOT_HOME_SKILL_SOURCE } from './home-dir.ts'
 
 /** Minimal structural view of an agent used by S1 bindings. */
 export interface AgentLike {
@@ -24,6 +24,8 @@ export interface AgentLike {
   readonly model?: {
     select?(selection: { readonly provider: string; readonly model: string; readonly reasoningEffort?: string }): unknown
   }
+  /** Agent inbox injection without waking the driver (read-only context). */
+  readonly inject?: (message: unknown) => void
 }
 
 /** Minimal structural view of the installed session controller service. */
@@ -235,11 +237,13 @@ export async function createHomeSession(
   controller: SessionControllerLike | undefined,
   bot: BotRecord,
   desiredSessionId: string,
+  sessionCwd?: string,
 ): Promise<CreatedHomeSession> {
+  const cwd = sessionCwd ?? bot.homeDir
   if (controller !== undefined) {
     if (typeof controller.create === 'function') {
       const result = await controller.create({
-        cwd: bot.homeDir,
+        cwd,
         agentPreset: bot.agentPreset,
         sessionId: desiredSessionId,
       })
@@ -249,7 +253,7 @@ export async function createHomeSession(
     }
     if (typeof controller.createSession === 'function') {
       const result = await controller.createSession({
-        cwd: bot.homeDir,
+        cwd,
         agentPreset: bot.agentPreset,
         sessionId: desiredSessionId,
         reusable: () => false,
@@ -269,7 +273,7 @@ export async function createHomeSession(
     const defaults = getHostService<AgentDefaultModelLike>(ctx, 'agentDefaultModel')?.currentSelection?.()
     const created = await agents.create({
       sessionId: desiredSessionId,
-      meta: { cwd: bot.homeDir, agentPreset: bot.agentPreset },
+      meta: { cwd, agentPreset: bot.agentPreset },
       ...(defaults === undefined ? {} : {
         agentOptions: {
           provider: defaults.provider,
@@ -368,58 +372,75 @@ export async function applyBotLaunchAndPermission(
   }
 }
 
-/** Remove one agent-scoped prompt section through the agent context effect. */
+/** Remove one agent-scoped prompt section or context through the agent context effect. */
 export interface BotPromptInstallation {
   dispose(): void
 }
 
-/** Install the dynamic SOUL/MEMORY system-prompt section for one Bot agent. */
+/** Simulated native context text length bound for Bots Home context. */
+export const BOT_CONTEXT_CONTEXT_ORDER = 150
+
+/**
+ * Install the bounded read-only Bot context (SOUL summary + MEMORY index) on one
+ * Bot agent as dynamic `systemPrompt.context` in the agent's own scope. Full
+ * SOUL.md / MEMORY.md text never enters the system-prompt prefix or this context.
+ * @param ctx - plugin context for logging.
+ * @param agent - live Bot Home agent.
+ * @param root - canonical bots root for path containment.
+ * @param homeDir - Bot home directory.
+ * @param botId - Bot id used for the context name.
+ * @param promptText - optional bounded context override (remote hosts).
+ * @returns installation handle, or undefined when the agent has no context scope.
+ */
 export function installBotPromptSection(
   ctx: Context,
   agent: AgentLike,
   root: string,
   homeDir: string,
   botId: string,
+  promptText?: string | (() => string),
 ): BotPromptInstallation | undefined {
   const agentCtx = agent.ctx as (Context & { readonly effect?: unknown }) | undefined
   if (agentCtx === undefined || agentCtx === null) return undefined
   const systemPrompt = getHostService<{
-    section?(section: {
+    context?(context: {
       readonly name: string
       readonly order: number
       readonly text: string | ((context: unknown) => string)
+      readonly required?: boolean
     }): () => void
   }>(agentCtx, 'systemPrompt')
-  if (systemPrompt === undefined || typeof systemPrompt.section !== 'function') return undefined
-  let sectionDisposer: (() => void) | undefined
+  let disposer: (() => void) | undefined
   let disposed = false
-  let sectionDisposed = false
-  const disposeSection = (): void => {
-    if (sectionDisposed) return
-    sectionDisposed = true
+  let contextDisposed = false
+  const disposeContext = (): void => {
+    if (contextDisposed) return
+    contextDisposed = true
     try {
-      sectionDisposer?.()
+      disposer?.()
     } catch (error) {
-      ctx.logger?.warn?.(`dsh-bots: failed to dispose prompt section for bot ${botId}: ${error instanceof Error ? error.message : 'unknown'}`)
+      ctx.logger?.warn?.(`dsh-bots: failed to dispose prompt context for bot ${botId}: ${error instanceof Error ? error.message : 'unknown'}`)
     }
   }
   const install = (): (() => void) => {
+    if (systemPrompt === undefined || typeof systemPrompt.context !== 'function') return disposeContext
     try {
-      sectionDisposer = systemPrompt.section?.({
+      disposer = systemPrompt.context({
         name: `dsh-bots:bot:${botId}:context`,
-        order: 9500,
-        text: () => renderBotPromptSync(root, homeDir),
+        order: BOT_CONTEXT_CONTEXT_ORDER,
+        text: typeof promptText === 'function' ? promptText : () => promptText ?? renderBotPromptSync(root, homeDir),
+        required: false,
       })
     } catch (error) {
-      ctx.logger?.warn?.(`dsh-bots: failed to register prompt section for bot ${botId}: ${error instanceof Error ? error.message : 'unknown'}`)
-      sectionDisposer = undefined
+      ctx.logger?.warn?.(`dsh-bots: failed to register prompt context for bot ${botId}: ${error instanceof Error ? error.message : 'unknown'}`)
+      disposer = undefined
     }
-    return disposeSection
+    return disposeContext
   }
   const effect = (agentCtx as { readonly effect?: (callback: () => () => void, label?: string) => unknown }).effect
   let effectDisposer: unknown
   if (typeof effect === 'function') {
-    effectDisposer = effect.call(agentCtx, install, 'dsh-bots: bot prompt section')
+    effectDisposer = effect.call(agentCtx, install, 'dsh-bots: bot prompt context')
   } else {
     install()
   }
@@ -434,7 +455,143 @@ export function installBotPromptSection(
           ctx.logger?.warn?.(`dsh-bots: failed to release agent prompt effect: ${error instanceof Error ? error.message : 'unknown'}`)
         }
       }
-      disposeSection()
+      disposeContext()
+    },
+  }
+}
+
+/**
+ * Inject the bounded Bot context once as a non-waking model-facing message via
+ * `agent.inject()`. Used when a caller wants the read-only context delivered
+ * without waiting for a system-prompt assembly (e.g. resumed legacy sessions).
+ * @param agent - live Bot Home agent exposing `inject`.
+ * @param text - bounded context text (empty text is a no-op).
+ */
+export function injectBotContextMessage(agent: AgentLike, text: string): void {
+  if (text.length === 0 || typeof agent.inject !== 'function') return
+  try {
+    agent.inject({
+      role: 'user',
+      content: [{ type: 'text', text }],
+      source: { kind: 'dsh-bots-context' },
+    })
+  } catch {
+    // Best-effort context injection; the next step simply lacks the context.
+  }
+}
+
+
+/** Provider name registered in the Bot agent scope for its home `skills/` directory. */
+export const BOT_HOME_SKILL_PROVIDER = 'dsh-bots-home'
+
+/** Minimal structural view of DSH `ctx.skills` used for the Bot-home provider. */
+interface SkillsRegistryLike {
+  registerProvider?(create: (control: { readonly signal: AbortSignal; readonly invalidate: () => void }) => unknown): (() => void) | void
+}
+
+/**
+ * Register a native-format skill provider on one Bot agent's scoped `ctx.skills`
+ * so the model-visible skill catalog and `skill` tool can load the Bot's
+ * `skills/` files (directories with `SKILL.md` or flat `.md` with frontmatter).
+ * @param ctx - plugin context for logging.
+ * @param agent - live Bot Home agent.
+ * @param root - canonical bots root for containment.
+ * @param homeDir - Bot home directory.
+ * @param botId - Bot id used in logs.
+ * @returns disposer, or undefined when the agent has no `skills` service.
+ */
+export function installBotSkillProvider(
+  ctx: Context,
+  agent: AgentLike,
+  root: string,
+  homeDir: string,
+  botId: string,
+): BotPromptInstallation | undefined {
+  const agentCtx = agent.ctx as (Context & { readonly effect?: unknown }) | undefined
+  if (agentCtx === undefined || agentCtx === null) return undefined
+  const skills = getHostService<SkillsRegistryLike>(agentCtx, 'skills')
+  if (skills === undefined || typeof skills.registerProvider !== 'function') return undefined
+  let disposed = false
+  let providerDisposer: (() => void) | undefined
+  const install = (): (() => void) => {
+    try {
+      const off = skills.registerProvider?.(({ signal }) => ({
+        name: BOT_HOME_SKILL_PROVIDER,
+        async list() {
+          if (signal.aborted) return []
+          const files = await discoverHomeSkillFiles(root, homeDir)
+          return files.map(skill => ({
+            name: skill.name,
+            description: skill.description,
+            invocation: { modelInvocable: true, userInvocable: true },
+            source: BOT_HOME_SKILL_SOURCE,
+            provider: BOT_HOME_SKILL_PROVIDER,
+            rank: 250,
+            path: skill.filePath,
+            locator: { filePath: skill.filePath, directory: skill.directory },
+            resourceBase: { kind: 'directory' as const, path: skill.directory },
+          }))
+        },
+        async get(candidate: { readonly name?: string; readonly locator?: unknown }) {
+          const locator = candidate.locator as { readonly filePath?: string; readonly directory?: string } | undefined
+          if (locator?.filePath === undefined) return undefined
+          let content: string
+          try {
+            const { readFile } = await import('node:fs/promises')
+            content = await readFile(locator.filePath, 'utf8')
+          } catch {
+            return undefined
+          }
+          const parsed = parseSkillFrontmatter(content)
+          if (parsed.name === undefined || parsed.description === undefined) return undefined
+          if (candidate.name !== undefined && parsed.name !== candidate.name) return undefined
+          return {
+            name: parsed.name,
+            description: parsed.description,
+            invocation: { modelInvocable: true, userInvocable: true },
+            source: BOT_HOME_SKILL_SOURCE,
+            provider: BOT_HOME_SKILL_PROVIDER,
+            path: locator.filePath,
+            resourceBase: { kind: 'directory' as const, path: locator.directory ?? '' },
+            content: parsed.body,
+          }
+        },
+      }))
+      if (typeof off === 'function') providerDisposer = off
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-bots: failed to register skill provider for bot ${botId}: ${error instanceof Error ? error.message : 'unknown'}`)
+      providerDisposer = undefined
+    }
+    return dispose
+  }
+  const dispose = (): void => {
+    if (disposed) return
+    disposed = true
+    try {
+      providerDisposer?.()
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-bots: failed to dispose skill provider for bot ${botId}: ${error instanceof Error ? error.message : 'unknown'}`)
+    }
+    providerDisposer = undefined
+  }
+  const effect = (agentCtx as { readonly effect?: (callback: () => () => void, label?: string) => unknown }).effect
+  let effectDisposer: unknown
+  if (typeof effect === 'function') {
+    effectDisposer = effect.call(agentCtx, install, 'dsh-bots: bot skill provider')
+  } else {
+    install()
+  }
+  return {
+    dispose(): void {
+      if (disposed) return
+      if (typeof effectDisposer === 'function') {
+        try {
+          ;(effectDisposer as () => void)()
+        } catch {
+          // Effect release is best-effort during agent teardown.
+        }
+      }
+      dispose()
     },
   }
 }

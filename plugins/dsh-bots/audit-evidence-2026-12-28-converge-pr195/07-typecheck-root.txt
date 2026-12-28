@@ -1,0 +1,3 @@
+
+> deepseek-harness-workspace@ typecheck /Users/dylan/orca/workspaces/matter-v3/eagleray
+> tsc --noEmit

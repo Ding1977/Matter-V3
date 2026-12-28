@@ -1,0 +1,105 @@
+- id: workspace-controller
+  config:
+    documentsDirectory: /private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r6-7MmlPo/docs
+- id: agent-preset-registry
+  disabled: false
+  config:
+    default: standard
+- id: agent-default-model
+  config:
+    provider: r6-fixture
+    model: r6-fixture-model
+- id: dsh-bots
+  name: '@matter/dsh-bots'
+  config:
+    botsRoot: /private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r6-7MmlPo/bots
+    worktree:
+      basePath: /private/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/r6-7MmlPo/worktrees
+    wake:
+      pollMs: 120
+    scheduler:
+      pollMs: 60
+      maxConcurrentWorkersPerHost: 1
+      maxConcurrentWorkersPerBot: 2
+    matter:
+      baseUrl: http://127.0.0.1:57161
+      credentialRef: MATTER_BOT_PAT
+      eventsPath: /api/v1/events
+      pollFallbackMs: 600000
+- id: typert-loader
+  config:
+    packages:
+      - '@deepseek-ai/dsh-file-reference'
+      - '@matter/issue-controller'
+      - '@matter/project-controller'
+      - '@matter/document-controller'
+      - '@matter/identity-controller'
+      - '@matter/team-controller'
+      - '@matter/comment-controller'
+      - '@matter/realtime-controller'
+      - '@matter/references-controller'
+- id: ui-agent-channel
+  name: '@matter/ui-agent-channel'
+  config:
+    panelUrl: http://127.0.0.1:57161
+- insert:
+    - id: matter-issue-controller
+      name: '@matter/issue-controller/host'
+      config:
+        workspaceId: default
+        remote:
+          url: http://127.0.0.1:57161
+          tokenEnv: MATTER_TOKEN
+    - id: matter-project-controller
+      name: '@matter/project-controller/host'
+      config:
+        workspaceId: default
+        remote:
+          url: http://127.0.0.1:57161
+          tokenEnv: MATTER_TOKEN
+    - id: matter-identity-controller
+      name: '@matter/identity-controller/host'
+      config:
+        workspaceId: default
+        remote:
+          url: http://127.0.0.1:57161
+          tokenEnv: MATTER_TOKEN
+    - id: matter-team-controller
+      name: '@matter/team-controller/host'
+      config:
+        workspaceId: default
+        remote:
+          url: http://127.0.0.1:57161
+          tokenEnv: MATTER_TOKEN
+    - id: matter-comment-controller
+      name: '@matter/comment-controller/host'
+      config:
+        workspaceId: default
+        remote:
+          url: http://127.0.0.1:57161
+          tokenEnv: MATTER_TOKEN
+    - id: matter-document-controller
+      name: '@matter/document-controller/host'
+      config:
+        workspaceId: default
+        remote:
+          url: http://127.0.0.1:57161
+          tokenEnv: MATTER_TOKEN
+    - id: matter-references-controller
+      name: '@matter/references-controller/host'
+      config:
+        workspaceId: default
+        remote:
+          url: http://127.0.0.1:57161
+          tokenEnv: MATTER_TOKEN
+    - id: matter-realtime-controller
+      name: '@matter/realtime-controller/host'
+      config:
+        workspaceId: default
+        remote:
+          url: http://127.0.0.1:57161
+          tokenEnv: MATTER_TOKEN
+    - id: matter-client-data
+      name: '@matter/client-data'
+    - id: r6-probe
+      name: '@r6/probe'

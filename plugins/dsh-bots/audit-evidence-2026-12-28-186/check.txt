@@ -1,0 +1,821 @@
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-bots@0.1.0 check
+> npm run build && npm run typecheck && npm test
+
+npm warn Unknown env config "package-import-method". This will stop working in the next major version of npm.
+npm warn Unknown env config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-bots@0.1.0 build
+> node scripts/build.mjs
+
+generate-typert: wrote 5 artifact(s) for @matter/dsh-bots
+fork build: @matter/ui-sidebar-two-column -> lib/client.js (37 KiB, 2 stylesheet(s))
+build: host + Typert artifacts + client face (201 KiB, 1 stylesheet(s)) + fork
+npm warn Unknown env config "package-import-method". This will stop working in the next major version of npm.
+npm warn Unknown env config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-bots@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.test.json
+
+npm warn Unknown env config "package-import-method". This will stop working in the next major version of npm.
+npm warn Unknown env config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "store-dir". This will stop working in the next major version of npm.
+npm warn Unknown user config "package-import-method". This will stop working in the next major version of npm.
+
+> @matter/dsh-bots@0.1.0 test
+> node --import tsx --import ./test/client-hooks.mjs --test test/*.test.ts test/*.test.tsx
+
+✔ evaluateAsk allows the owner and room-member Bots, and refuses unauthorized external askers (2.731458ms)
+✔ botMatterMemberId prefers explicit matterMemberId and falls back to legacy matters.memberId (0.12ms)
+✔ parseSkillFrontmatter accepts native DSH skill frontmatter fences and skips malformed (0.428208ms)
+✔ renderMemoryIndex and renderBotContextText bound MEMORY.md and SOUL.md bodies (1.797334ms)
+✔ apply opens dsh_bots, exposes dshBots, and closes the domain on unload (45.083833ms)
+✔ disabled config skips domain open and service registration (1.798125ms)
+✔ optional services degrade without blocking activation and bind when mounted (25.598125ms)
+✔ apply wires worker tools and real scheduler handlers into the Matter tool surface (134.503209ms)
+✔ Automations schedule rules: ctx.schedule is the one ledger; idempotency, rev lock, read-through prompt, run receipt and delete (365.807542ms)
+✔ Automations schedule rules are read-only without ctx.schedule; existing rows still list with a clear reason (59.120541ms)
+✔ Automations webhook rules: experimental webhookRuntime rule receives bounded deliveries and repeated events trigger once (210.674375ms)
+✔ Automations degrade to Matter Channel events when webhookRuntime is absent; legacy webhook route is gone (220.090416ms)
+✔ Automations active-for-issue guard reports enabled linked automations per Matter issue (168.368584ms)
+✔ Automations retention cleanup prunes idempotency/outbox/worker runs and leaves frozen legacy directories untouched (246.71275ms)
+✔ Automations Remote methods are owner-only and removed history/ingest methods are gone (11.389167ms)
+✔ channel mapping: listChannelLinks projects room↔channel mapping and policy, and never writes frozen tables (314.021417ms)
+✔ listChannelLinks Remote is owner-only and the removed group message/request methods stay absent (50.279208ms)
+✔ a Bot acts as an Agent Channel participant (request/reply/handoff) through Matter MCP; channel frames feed only the automation thin entry (121.246875ms)
+✔ Bot detail renders Agent, Soul/Memory, Access sections read-only projections and locks agentPreset hint (139.80875ms)
+✔ Bot detail hides absent sections and reports unchanged forms without calling updateBot (19.768083ms)
+✔ Bot settings save sends updateBot with expectedRev, preserves launch options, disables while saving, and refreshes (58.749791ms)
+✔ Bot conflict re-reads latest detail, keeps draft, and retries on the new revision (42.636083ms)
+✔ Bot save failures map stable codes, keep the draft, and reuse requestId on same-payload retry (65.744458ms)
+✔ Bot settings validate name and model locally without calling updateBot (94.999083ms)
+✔ Bot detail load errors retry; Escape closes and restores focus to opener (61.896125ms)
+✔ Bot detail English copy renders without CJK text (16.38425ms)
+✔ client CSS Modules stay scoped, token-only, and cover reduced-motion/coarse-pointer rules (1.111ms)
+✔ built client bundle registers a lazy ModuleLoader factory with scoped stylesheet metadata and only official primitives external (2.319917ms)
+✔ bundled sidebar fork registers @matter/ui-sidebar-two-column with its own ModuleLoader id and two-column markers (32.989292ms)
+✔ channelLinksStateOf derives explicit states from the store snapshot (1.066125ms)
+✔ ChannelLinkTab renders the read-only mapping table, unmapped rows, policy, and jumps to agent-channels (86.138ms)
+✔ ChannelLinkTab renders loading, empty, error/unavailable with retry, and English copy (15.244958ms)
+✔ BotsPanel exposes the ChannelLinkTab tab and keeps the Bot list tab intact (22.41875ms)
+✔ sidebarShellOf defaults to two-column and selects official only on explicit official (0.379625ms)
+✔ apply registers only public Bots slots: panellist 12, trailing, main keyed, rail list keyed, and locale (0.88875ms)
+✔ official shell mode keeps the same public-slot registrations (Host patch owns the shell rows) (0.11575ms)
+✔ Remote mount attaches dshBots, refreshes snapshot/workers, forwards changed events, and detaches on unload (16.990625ms)
+✔ Remote mount failures and missing forwarded events degrade to unavailable without throwing (9.751ms)
+✔ panel and rail-list callbacks: navigation, Remote-backed reads/writes, and missing-workspace degradation (20.183ms)
+✔ R5 removed the dsh-bots-groups panel and R6 removed the self-built shell: no groups entry or panel is registered (4.381417ms)
+✔ subscribeChanges stream refreshes stores on change frames and aborts on unload (11.557167ms)
+✔ missing uiWorkspace degrades navigation callbacks without throwing (7.346ms)
+✔ relative time uses compact Orca-style units and omits missing timestamps (0.46825ms)
+✔ preview text collapses whitespace and clamps at 200 characters including the ellipsis (0.134709ms)
+✔ avatar helpers accept only web/data image sources and safe CSS colors (0.406333ms)
+✔ bot row/chat timestamps prefer the last message time and fall back to last active time (0.090917ms)
+✔ worker rows sort newest first and degrade to summaries or worker ids (0.459291ms)
+✔ visibleWorkers caps the default list at three and reports the hidden remainder (0.084958ms)
+✔ buildBotsView and filterBots match names, previews, and worker titles without reordering (0.578041ms)
+✔ locale banks cover the same keys and interpolate parameters (0.201417ms)
+✔ ui-store holds raw panel inputs and derives visible bots with a pure function (0.787667ms)
+✔ BotsList renders rows with needs-you/paused badges, searches locally, and exposes row actions (49.69875ms)
+✔ BotsList explicit states: loading, error with retry, stale banner, empty, unavailable, and English copy (36.026375ms)
+✔ BotsPanel selects a Bot inline, opens Home/legacy Home, repairs Home, archives and restores with conflict/errors (100.665875ms)
+✔ BotsPanel can open a Home chat from the list and report missing-session toast; create dialog validates and forwards folder (54.547125ms)
+✔ CreateBotDialog validates name/folder, disables while submitting, and closes on Escape (41.509583ms)
+✔ NotificationsTrailing renders needs-you count for ready snapshots, 99+ cap, and nothing otherwise (10.153208ms)
+✔ BotDetail inline Home actions report errors with code mapping and keep the draft form (29.605334ms)
+✔ BotsRailList renders the Bot rows, needs-you badge, search filter, and create button (81.315875ms)
+✔ BotsRailList shows explicit loading/error/unavailable/empty states and create dialog validates (26.621584ms)
+✔ BotsRailList create dialog submits the validated folder and refreshes (23.968958ms)
+✔ BotsStore starts idle, attaches loading, joins snapshot and worker runs, and detaches unavailable (4.52025ms)
+✔ empty snapshot is ready with zero Bots; worker run failures degrade independently (1.421583ms)
+✔ snapshot failure reports an error code, keeps no fake data, and retry clears it (1.234084ms)
+✔ thrown snapshot failures become load-failed; stale errors keep existing data (0.495708ms)
+✔ superseded refreshes never overwrite the latest response (5.406834ms)
+✔ createBot sends an idempotency requestId and refreshes; missing Remote reports remote-unavailable (3.070208ms)
+✔ ensureHomeSession forwards detail and failures without mutating snapshot (3.584708ms)
+✔ startRefreshLoop refreshes on focus, online, and visibility only — no timer polling (198.9ms)
+✔ BotsStore archiveBot/restoreBot forward owner-only requests and refresh on success (1.897917ms)
+✔ two-column shell renders 56px rail, list column with workspaces pane, brand, new session, and settings (154.828125ms)
+✔ two-column shell collapse keeps only the 56px rail and footer seats; drawer keeps two columns (44.791875ms)
+✔ two-column shell English copy and rail More menu appear only when actions are registered (14.807625ms)
+✔ BotsWorkersBlock renders ready run rows with bot name, status, attempt, summary cap, evidence and open-session (79.961333ms)
+✔ BotsWorkersBlock shows loading, empty, error+retry states and caps long summaries at 1024 chars (44.368208ms)
+✔ BotsWorkersBlock shows terminal error and PR link as evidence while stale rows stay visible (14.541292ms)
+✔ registerBotsDetailBlocks registers the dsh-bots/workers issue block through matterDetailBlocks with cleanup (0.7495ms)
+✔ registerBotsDetailBlocks degrades silently when matterDetailBlocks is absent (0.3225ms)
+✔ Config resolves the §16.11 defaults (2.20425ms)
+✔ sidebarShellDefault defaults to the two-column fork and honours the official fallback env opt-in (0.060458ms)
+✔ partial Config overrides merge with nested defaults (0.2265ms)
+✔ dsh_bots v5 declaration removes the #186 frozen legacy tables, keeps compatible versions, and keeps bot_shares reserved (4.676458ms)
+✔ table schemas round-trip minimal records and reject malformed anchors (8.384916ms)
+✔ domain opens, persists through per-record storage, and closes cleanly (100.402666ms)
+✔ #186: opening a v5 domain with frozen legacy table directories keeps them on disk and undeclared (15.840125ms)
+✔ unknown-state helper recognizes the backend quarantine code only (0.143ms)
+✔ v1 per-record documents remain readable under the compatible v5 domain and keep legacy fields (6.962917ms)
+✔ host identity helpers validate hostIds and produce host-qualified keys (1.106458ms)
+✔ remote Bot creation rejects disabled, invalid, unregistered, unreachable hosts explicitly without local fallback (61.509083ms)
+✔ createBot on ssh host prepares remote home, places Home session on that host, and isolates host identities (901.946917ms)
+✔ WorktreeManager creates, preflights, and removes remote worktrees through exec-host with host-qualified identity (2618.976208ms)
+✔ remote DshAdapter Worker session selects the execution host and never falls back to local (2.287959ms)
+✔ remote Worker uses remote worktree and keeps worker_runs/outbox state on the origin host (1353.269042ms)
+✔ remote Worker rejects unsupported external adapters and disabled execHost at startRun (90.140917ms)
+✔ fork registers the sidebar shell with official children plus sidebar.rail.list, factories, and shell.leading (1.282875ms)
+✔ fork stays passive when progressive official sidebar already occupies the slot (official fallback) (0.112958ms)
+✔ cordis.patch.yml pins the §6.2 repeat-tool-reminder baseline on the installed base row (27.73325ms)
+✔ presets keep interrupt_agent off, schedule tools only on the coordinator, and never pre-register worker/group tools (10.814167ms)
+✔ ownership guard rejects non-Home agents and cross-Bot resources without inspecting preset ids (3.3205ms)
+✔ quiet reply marker, hop limit placeholder, and repeat-tool-reminder behavior match §6.2 (7.606459ms)
+✔ assignIssue maps a Bot to its Matter member id, records a confirmed intent, and wakes a reassigned Bot (406.284875ms)
+✔ assignIssue rejects cross-Bot ownership, stale expectedRev conflicts without overwrite, and retries transient failures (466.676125ms)
+✔ setIssueStatus maps close gates: evidence defer to Matter, active worker guard, force+reason, and conflict re-read (468.095542ms)
+✔ addIssueComment writes one bounded comment with requestId idempotency and ownership (193.207ms)
+✔ matter intents and logs never carry credentials and old pending intents are untouched by retry (232.798958ms)
+✔ MatterAdapter detect reports unavailable configuration or credentials without throwing (1.030416ms)
+✔ MatterAdapter start links issue + dsp, settles completed result, maps usage, and keeps approvals out of blockers (679.379959ms)
+✔ MatterAdapter maps failed and dead handoffs to WorkerRun failed/dead states and preserves error codes (1269.887958ms)
+✔ MatterAdapter stop cancels a queued handoff and WorkerRun settles canceled idempotently (652.622ms)
+✔ MatterAdapter wait reports timeout, attach resolves handoff, send is omitted, summary is bounded, and HTTP errors classify (80.487666ms)
+✔ SSE parser handles ids, data, heartbeats, CRLF, fieldsJson, and reset frames (1.845875ms)
+✔ reconnect backoff follows 1s→30s with jitter and cap (0.503375ms)
+✔ HttpMatterClient speaks real MCP tool names/args for get/create/status/comment/poll and classifies conflicts/gates (63.641209ms)
+✔ HttpMatterClient SSE uses Bearer PAT without cookies, yields frames, supports abort, and reports unsupported fallbacks (24.416042ms)
+✔ SSE issue and comment frames advance the persisted cursor without writing local Activity state (156.356125ms)
+✔ SSE unrelated events advance the persisted cursor without creating outbox rows (100.457333ms)
+✔ SSE reset frame resets the cursor to zero and resumes from the new head (172.678041ms)
+✔ unreachable SSE reconnects and recovery rereads without losing the cursor (113.888334ms)
+✔ SSE unsupported falls back to matter_watch/poll; poll unavailable falls back to timed reread (196.063583ms)
+✔ event consumer stops SSE cleanly, uses Bearer without cookies, and disables itself on missing credentials (769.946667ms)
+{
+  "schemaVersion": 1,
+  "generatedAt": 1000,
+  "mode": "dry-run",
+  "sourceDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-9BgIJy",
+  "targetDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-9BgIJy",
+  "domain": "dsh_bots",
+  "sourceVersion": 1,
+  "targetVersion": 2,
+  "tableCounts": {
+    "bots": 2,
+    "bot_events": 1,
+    "counters": 1,
+    "activity_sidecar": 1,
+    "activity_events": 0,
+    "activity_links": 1,
+    "activity_usage": 0,
+    "mail_outbox": 2,
+    "delivery_slots": 2,
+    "scheduler_jobs": 1,
+    "worker_runs": 0,
+    "group_rooms": 2,
+    "group_messages": 0,
+    "group_requests": 0,
+    "group_matter_links": 0,
+    "automations": 1,
+    "matter_intents": 2,
+    "idempotency_keys": 0,
+    "worktrees": 1,
+    "bot_shares": 0
+  },
+  "parseErrors": [],
+  "bots": [
+    {
+      "id": "bot_1",
+      "name": "Planner",
+      "folder": "planner",
+      "oldAgentPreset": "matter",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "legacy-home-1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "archived": false,
+      "matterMemberId": "USR-9",
+      "needsNewHome": true
+    },
+    {
+      "id": "bot_2",
+      "name": "Modern",
+      "folder": "modern",
+      "oldAgentPreset": "matter-bot",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "home-2",
+      "legacyHomeSessionId": null,
+      "archived": false,
+      "matterMemberId": null,
+      "needsNewHome": false
+    }
+  ],
+  "legacyHomeSessions": [
+    {
+      "botId": "bot_1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "reason": "preset-locked-read-only"
+    }
+  ],
+  "unconsumed": {
+    "mail_outbox": [
+      {
+        "outboxId": "mo_1",
+        "botId": "bot_1",
+        "state": "owed"
+      }
+    ],
+    "scheduler_jobs": [
+      {
+        "jobId": "sj_1",
+        "botId": "bot_1",
+        "state": "queued"
+      }
+    ],
+    "matter_intents": [
+      {
+        "intentId": "mi_pending",
+        "kind": "promote",
+        "state": "pending"
+      }
+    ],
+    "note": "frozen export only; never replayed or imported"
+  },
+  "bindings": {
+    "botLinks": 3,
+    "groupRoomsWithChannel": 1,
+    "groupRoomsWithoutChannel": [
+      {
+        "roomId": "room_local",
+        "name": "Local"
+      }
+    ],
+    "automations": 1,
+    "automationTriggers": {
+      "schedule": 1
+    }
+  },
+  "oldWebhookSubscriptions": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "webhookSubscriptionId": "SUB-1"
+    }
+  ],
+  "oldWebhookUrls": [
+    "/api/dsh-bots/automations/events"
+  ],
+  "oldScheduleTargets": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "scheduleId": "sched_1",
+      "targetSessionId": "legacy-home-1",
+      "pointsToLegacyHome": true
+    }
+  ],
+  "worktrees": [
+    {
+      "worktreeId": "wt_1",
+      "repoId": "repo",
+      "path": "/tmp/wt",
+      "state": "active"
+    }
+  ],
+  "createHomeSessions": false,
+  "backups": null,
+  "oldWebhookSubscriptionIds": [
+    "SUB-1"
+  ],
+  "frozenExports": [
+    "activity-export.jsonl",
+    "groups-export.jsonl",
+    "automations-export.jsonl",
+    "outbox-export.jsonl",
+    "worktrees-export.json",
+    "migration-report.json"
+  ]
+}
+{
+  "schemaVersion": 1,
+  "generatedAt": 2000,
+  "mode": "apply",
+  "sourceDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-GLubkC",
+  "targetDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-GLubkC",
+  "domain": "dsh_bots",
+  "sourceVersion": 1,
+  "targetVersion": 2,
+  "tableCounts": {
+    "bots": 2,
+    "bot_events": 1,
+    "counters": 1,
+    "activity_sidecar": 1,
+    "activity_events": 0,
+    "activity_links": 1,
+    "activity_usage": 0,
+    "mail_outbox": 2,
+    "delivery_slots": 2,
+    "scheduler_jobs": 1,
+    "worker_runs": 0,
+    "group_rooms": 2,
+    "group_messages": 0,
+    "group_requests": 0,
+    "group_matter_links": 0,
+    "automations": 1,
+    "matter_intents": 2,
+    "idempotency_keys": 0,
+    "worktrees": 1,
+    "bot_shares": 0
+  },
+  "parseErrors": [],
+  "bots": [
+    {
+      "id": "bot_1",
+      "name": "Planner",
+      "folder": "planner",
+      "oldAgentPreset": "matter",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "legacy-home-1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "archived": false,
+      "matterMemberId": "USR-9",
+      "needsNewHome": true
+    },
+    {
+      "id": "bot_2",
+      "name": "Modern",
+      "folder": "modern",
+      "oldAgentPreset": "matter-bot",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "home-2",
+      "legacyHomeSessionId": null,
+      "archived": false,
+      "matterMemberId": null,
+      "needsNewHome": false
+    }
+  ],
+  "legacyHomeSessions": [
+    {
+      "botId": "bot_1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "reason": "preset-locked-read-only"
+    }
+  ],
+  "unconsumed": {
+    "mail_outbox": [
+      {
+        "outboxId": "mo_1",
+        "botId": "bot_1",
+        "state": "owed"
+      }
+    ],
+    "scheduler_jobs": [
+      {
+        "jobId": "sj_1",
+        "botId": "bot_1",
+        "state": "queued"
+      }
+    ],
+    "matter_intents": [
+      {
+        "intentId": "mi_pending",
+        "kind": "promote",
+        "state": "pending"
+      }
+    ],
+    "note": "frozen export only; never replayed or imported"
+  },
+  "bindings": {
+    "botLinks": 3,
+    "groupRoomsWithChannel": 1,
+    "groupRoomsWithoutChannel": [
+      {
+        "roomId": "room_local",
+        "name": "Local"
+      }
+    ],
+    "automations": 1,
+    "automationTriggers": {
+      "schedule": 1
+    }
+  },
+  "oldWebhookSubscriptions": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "webhookSubscriptionId": "SUB-1"
+    }
+  ],
+  "oldWebhookUrls": [
+    "/api/dsh-bots/automations/events"
+  ],
+  "oldScheduleTargets": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "scheduleId": "sched_1",
+      "targetSessionId": "legacy-home-1",
+      "pointsToLegacyHome": true
+    }
+  ],
+  "worktrees": [
+    {
+      "worktreeId": "wt_1",
+      "repoId": "repo",
+      "path": "/tmp/wt",
+      "state": "active"
+    }
+  ],
+  "createHomeSessions": false,
+  "backups": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-apply-wGyIyJ/backup",
+  "oldWebhookSubscriptionIds": [
+    "SUB-1"
+  ],
+  "frozenExports": [
+    "activity-export.jsonl",
+    "groups-export.jsonl",
+    "automations-export.jsonl",
+    "outbox-export.jsonl",
+    "worktrees-export.json",
+    "migration-report.json"
+  ],
+  "applyStats": {
+    "written": 10,
+    "skipped": 0,
+    "tables": {
+      "bots": {
+        "written": 2,
+        "skipped": 0
+      },
+      "bot_events": {
+        "written": 1,
+        "skipped": 0
+      },
+      "delivery_slots": {
+        "written": 1,
+        "skipped": 0
+      },
+      "group_rooms": {
+        "written": 1,
+        "skipped": 0
+      },
+      "automations": {
+        "written": 1,
+        "skipped": 0
+      },
+      "matter_intents": {
+        "written": 1,
+        "skipped": 0
+      },
+      "bot_links": {
+        "written": 3,
+        "skipped": 0
+      }
+    },
+    "global": "written"
+  }
+}
+{
+  "schemaVersion": 1,
+  "generatedAt": 3000,
+  "mode": "apply",
+  "sourceDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-GLubkC",
+  "targetDir": "/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-GLubkC",
+  "domain": "dsh_bots",
+  "sourceVersion": 2,
+  "targetVersion": 2,
+  "tableCounts": {
+    "bots": 2,
+    "bot_events": 1,
+    "counters": 1,
+    "activity_sidecar": 1,
+    "activity_events": 0,
+    "activity_links": 1,
+    "activity_usage": 0,
+    "mail_outbox": 2,
+    "delivery_slots": 2,
+    "scheduler_jobs": 1,
+    "worker_runs": 0,
+    "group_rooms": 2,
+    "group_messages": 0,
+    "group_requests": 0,
+    "group_matter_links": 0,
+    "automations": 1,
+    "matter_intents": 2,
+    "idempotency_keys": 0,
+    "worktrees": 1,
+    "bot_shares": 0
+  },
+  "parseErrors": [],
+  "bots": [
+    {
+      "id": "bot_1",
+      "name": "Planner",
+      "folder": "planner",
+      "oldAgentPreset": "matter-bot",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "legacy-home-1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "archived": false,
+      "matterMemberId": "USR-9",
+      "needsNewHome": true
+    },
+    {
+      "id": "bot_2",
+      "name": "Modern",
+      "folder": "modern",
+      "oldAgentPreset": "matter-bot",
+      "newAgentPreset": "matter-bot",
+      "oldHomeSessionId": "home-2",
+      "legacyHomeSessionId": null,
+      "archived": false,
+      "matterMemberId": null,
+      "needsNewHome": false
+    }
+  ],
+  "legacyHomeSessions": [
+    {
+      "botId": "bot_1",
+      "legacyHomeSessionId": "legacy-home-1",
+      "reason": "preset-locked-read-only"
+    }
+  ],
+  "unconsumed": {
+    "mail_outbox": [
+      {
+        "outboxId": "mo_1",
+        "botId": "bot_1",
+        "state": "owed"
+      }
+    ],
+    "scheduler_jobs": [
+      {
+        "jobId": "sj_1",
+        "botId": "bot_1",
+        "state": "queued"
+      }
+    ],
+    "matter_intents": [
+      {
+        "intentId": "mi_pending",
+        "kind": "promote",
+        "state": "pending"
+      }
+    ],
+    "note": "frozen export only; never replayed or imported"
+  },
+  "bindings": {
+    "botLinks": 3,
+    "groupRoomsWithChannel": 1,
+    "groupRoomsWithoutChannel": [
+      {
+        "roomId": "room_local",
+        "name": "Local"
+      }
+    ],
+    "automations": 1,
+    "automationTriggers": {
+      "schedule": 1
+    }
+  },
+  "oldWebhookSubscriptions": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "webhookSubscriptionId": "SUB-1"
+    }
+  ],
+  "oldWebhookUrls": [
+    "/api/dsh-bots/automations/events"
+  ],
+  "oldScheduleTargets": [
+    {
+      "automationId": "auto_1",
+      "botId": "bot_1",
+      "scheduleId": "sched_1",
+      "targetSessionId": "legacy-home-1",
+      "pointsToLegacyHome": true
+    }
+  ],
+  "worktrees": [
+    {
+      "worktreeId": "wt_1",
+      "repoId": "repo",
+      "path": "/tmp/wt",
+      "state": "active"
+    }
+  ],
+  "createHomeSessions": false,
+  "backups": null,
+  "oldWebhookSubscriptionIds": [
+    "SUB-1"
+  ],
+  "frozenExports": [
+    "activity-export.jsonl",
+    "groups-export.jsonl",
+    "automations-export.jsonl",
+    "outbox-export.jsonl",
+    "worktrees-export.json",
+    "migration-report.json"
+  ],
+  "applyStats": {
+    "written": 0,
+    "skipped": 10,
+    "tables": {
+      "bots": {
+        "written": 0,
+        "skipped": 2
+      },
+      "bot_events": {
+        "written": 0,
+        "skipped": 1
+      },
+      "delivery_slots": {
+        "written": 0,
+        "skipped": 1
+      },
+      "group_rooms": {
+        "written": 0,
+        "skipped": 1
+      },
+      "automations": {
+        "written": 0,
+        "skipped": 1
+      },
+      "matter_intents": {
+        "written": 0,
+        "skipped": 1
+      },
+      "bot_links": {
+        "written": 0,
+        "skipped": 3
+      }
+    },
+    "global": "written"
+  }
+}
+# dsh_bots v1 → v2 migration (apply)
+
+- source: `/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-Wvm8AX`
+- target: `/var/folders/6w/l4tvly9x0539jskvr31w_1mm0000gn/T/dsh-bots-migrate-target-W5TSag`
+- sourceVersion: 1 → targetVersion: 2
+- parseErrors: 0
+
+## Tables
+
+- bots: 2
+- bot_events: 1
+- counters: 1
+- activity_sidecar: 1
+- activity_events: 0
+- activity_links: 1
+- activity_usage: 0
+- mail_outbox: 2
+- delivery_slots: 2
+- scheduler_jobs: 1
+- worker_runs: 0
+- group_rooms: 2
+- group_messages: 0
+- group_requests: 0
+- group_matter_links: 0
+- automations: 1
+- matter_intents: 2
+- idempotency_keys: 0
+- worktrees: 1
+- bot_shares: 0
+
+## Bots
+
+- bot_1 (Planner, folder planner): matter → matter-bot; needsNewHome=true; legacy=legacy-home-1
+- bot_2 (Modern, folder modern): matter-bot → matter-bot; needsNewHome=false; legacy=-
+
+## Unconsumed (frozen export, not replayed)
+
+- mail_outbox owed/inflight: 1
+- scheduler_jobs queued/leased/running/waiting: 1
+- matter_intents pending: 1
+
+## Bindings
+
+- bot_links generated: 3
+- group_rooms with channelId: 1
+- group_rooms without channelId: 1
+- automations rules: 1 ({"schedule":1})
+- old webhook subscriptions: 1 (SUB-1)
+- old schedule targets: 1
+- worktrees: 1
+
+applyStats: {"written":10,"skipped":0,"tables":{"bots":{"written":2,"skipped":0},"bot_events":{"written":1,"skipped":0},"delivery_slots":{"written":1,"skipped":0},"group_rooms":{"written":1,"skipped":0},"automations":{"written":1,"skipped":0},"matter_intents":{"written":1,"skipped":0},"bot_links":{"written":3,"skipped":0}},"global":"written"}
+✔ migrate-v1 dry-run reports tables, legacy Home, unconsumed items, bindings and exports without writing (40.428ms)
+✔ migrate-v1 --apply backs up, migrates in place idempotently, preserves old dirs, and never replays pending rows (94.323542ms)
+✔ migrate-v1 --apply writes to a separate target without touching the source tree (117.768083ms)
+✔ migrate-v1 CLI usage errors and date-stamped backup directory work (98.313458ms)
+✔ OrcaAdapter disabled mode reports unavailable without starting anything (2.09675ms)
+✔ OrcaAdapter matter-handoff mode dispatches through Matter Channel to the orca bridge worker (48.454084ms)
+✔ OrcaAdapter orcad mode starts, tracks, reads, stops, and attaches via the local RPC transport (23.89225ms)
+✔ OrcaAdapter orcad detect reports auth and reachability failures cleanly (2.750708ms)
+✔ Orcad transports follow the NDJSON WebSocket and HTTP bridge contracts and helpers bound output (8.668625ms)
+✔ HttpOrcadTransport rejects bad config and HTTP auth/5xx responses with typed errors (28.400333ms)
+✔ package manifest declares DSH 0.4 bundle, client, Typert, Remote, and display metadata (1.706209ms)
+✔ published files cover runtime, Typert, client, locales, and icon (0.365875ms)
+✔ locale metadata and icon resources are present (0.830917ms)
+✔ Typert 0.4 generator and protocol are aligned in the package manifest (0.111417ms)
+✔ preset-tools registers the single dispatch_worker tool only on Bot Home agents and releases both ways (8.772875ms)
+✔ four-context final visible tool snapshot through real preset scopes and tools registry (10.99775ms)
+✔ ownership guard checks Bot Home identity, owned WorkerRun/issue, and ignores unrelated tools (3.353375ms)
+✔ cordis.patch.yml inserts the two-column sidebar fork, host row, and two static presets (16.651542ms)
+✔ matter-bot preset mounts the preset-tools row and has no session subagent tools (1.924458ms)
+✔ matter-worker preset declares execution tools without delegation (1.580708ms)
+✔ apply exposes matterBotProjection with ui-matter-compatible fields and emits dshBots/changed (557.913083ms)
+✔ createBot creates the Orca-compatible home layout, projects files, and is idempotent (456.818333ms)
+✔ derives unique folders and preserves pre-existing home files and projections (869.548583ms)
+✔ validates names, folders, avatars, and symlink escape (34.176084ms)
+✔ updateBot enforces expectedRev, supports pause/resume, and replays requestId results (639.919458ms)
+✔ updateBot replay with same parameters returns the first result even after later edits (577.871208ms)
+✔ Home session binding degrades to missing without services and repairs shared concurrent tasks (441.966083ms)
+✔ archived Bots are hidden from snapshots but recoverable and revisioned (662.08975ms)
+✔ records and audit events survive closing and reopening the domain (215.470625ms)
+✔ dshBots Remote serves real Bots, events, owner-only checks, and projection reads (385.729666ms)
+✔ legacy matter-preset Home records keep their session read-only under legacyHomeSessionId and create a new matter-bot Home (131.715667ms)
+✔ updateBot binds and clears matterMemberId and validates its shape; importedFrom write path stays gone (360.829041ms)
+✔ subscribeChanges streams the current revision baseline then bot/worker/group/link events (53.264625ms)
+✔ subscribeChanges is owner-only and refuses non-owner principals with bots/forbidden (0.826ms)
+✔ subscribeChanges surfaces missing storage as bots/not-ready on the baseline frame (8.765708ms)
+✔ submitJob dedupes idempotencyKey and validates kind, payload size, and dependencies (123.253125ms)
+✔ scheduler claims by priority and createdAt within host and per-Bot worker capacity (1545.033375ms)
+✔ scheduler defers jobs until all dependsOn jobs are done (504.097625ms)
+✔ job success transitions running -> done with lease heartbeat, worker revision change, metrics, and log redaction (260.69575ms)
+✔ retryable job failure requeues with backoff/jitter then dead-letter wakes the Bot; permanent and missing handlers dead immediately (863.115084ms)
+✔ restart recovery requeues expired leased/running jobs preserving attempts and dead-letters over maxAttempts (509.707875ms)
+✔ archive hook cancels queued jobs and tick cancels jobs of an archived Bot without touching running ones (387.839584ms)
+✔ start() polls at scheduler.pollMs with unref and ctx.effect cleanup (7.300375ms)
+✔ observeTodoWrite projects todo snapshots into Matter as bots/step rows with progress and last-wins batches (611.666125ms)
+✔ observeTodoWrite skips unbound Bots and unknown sessions without touching Matter (50.855167ms)
+✔ observeWorkerTerminal writes a bounded bots/report row with evidence and links (569.870834ms)
+✔ TaskProjection retries a transiently failed timeline write with the stored payload and the same requestId (303.942916ms)
+✔ dsh-bots-usage fold returns the same state reference for unrelated events and folds turns, tools, tokens, and last text (1.776541ms)
+✔ usage collector caches previews on durable turn/end and tool/result triggers without writing a usage ledger (78.390959ms)
+✔ apply registers the host-only dsh-bots-usage unit and subscribes projection changes without wire exposure (81.67725ms)
+✔ Config defaults remain resolved for usage-independent host tests (0.221834ms)
+✔ wake digest template is bounded, merges items, and never serializes extra transcript/toolargs/body fields (1.0385ms)
+✔ retry backoff sequence and failure classification follow §16.14 (0.236959ms)
+✔ wake outbox dedupes idempotencyKey, delivers one native followup, flushes, and bumps revision (346.485625ms)
+✔ retryable failure backs off with jitter, retries from owed, and succeeds; exhausted attempts dead-letter (975.020125ms)
+✔ permanent wake failures dead-letter immediately (archived session, missing home session, subagent target) (1097.173584ms)
+✔ optional service degradation repairs a missing Home session and never throws uncaught without sessionController (469.95275ms)
+✔ delivery_slots single-flight lease blocks delivery until expiry and recovers crashed inflight rows (466.405333ms)
+✔ retryOutbox replays sent/dead rows with the same id and idempotencyKey, and Remote stays owner-only (543.404959ms)
+✔ paused Bots defer wakes, archived Bots and archive hook dead-letter or cancel pending rows (370.948959ms)
+✔ scheduleDeferredReminder uses ctx.schedule instead of mail_outbox and degrades cleanly (41.251584ms)
+✔ buildCliArgv keeps argv shell-free and never emits implicit permission bypass flags (0.689625ms)
+✔ detect probes executable availability and version; missing commands report unavailable (306.237833ms)
+✔ opencode2 spawns argv with minimal env and cwd, parses JSON result, and supports --session continuation (438.503834ms)
+✔ claude and codex adapters parse structured results and keep strict permission flags (720.485333ms)
+✔ external CLI timeout escalates SIGTERM and stop cancels a running process (1594.068125ms)
+✔ external CLI output is bounded and failures classify per §16.14 (482.719417ms)
+✔ claude-acp and codex-acp prefer DSH subagent providers when registered (17.146584ms)
+✔ external CLI attach tracks live pid handles and reports lost processes (175.351875ms)
+✔ DshAdapter detect checks Host services and workerPreset availability (4.46ms)
+✔ DshAdapter creates a top-level worker session with bounded task delivery and clamped permissions (2.471541ms)
+✔ DshAdapter settles on durable turn/end with bounded summary, evidence, links, and failure classification (1.331ms)
+✔ DshAdapter send steers running workers, follow-ups idle ones, and stop cancels with reason mapping (1.067ms)
+✔ DshAdapter attach and status reconcile restarted sessions by sessionId with agents.resume fallback (0.983333ms)
+✔ DshAdapter derives running/terminal status from the dsh-bots-worker projection and degrades without sessionProjections (1.34175ms)
+✔ DshAdapter native worktree strategy creates the worker worktree through ctx.worktrees and reports adapter (2.682542ms)
+✔ DshAdapter onTodoWrite forwards worker-session todo snapshots with owner attribution to TaskProjection (22.401667ms)
+✔ DshAdapter stop ignores later turn/end and projects only one terminal outcome (0.790125ms)
+✔ dsh-bots-worker folds turn/start, step, turn/end reasons, and todo/write into a pure host-only state (1.404541ms)
+✔ registerDshBotsWorkerProjection degrades to undefined without sessionProjections and registers when available (1.668458ms)
+✔ plugin apply registers the host-only dsh-bots-worker unit alongside dsh-bots-usage (24.170417ms)
+✔ startRun validates request bounds, Bot/issue ownership, and adapter availability (461.720875ms)
+✔ worker_start runs the fake adapter end-to-end and settles idempotently with outbox wake (733.569792ms)
+✔ startRun resolves a local worktree through the gap adapter when ctx.worktrees is absent (1185.166875ms)
+✔ startRun prefers native ctx.worktrees for local workers and falls back to the gap adapter when rejected (1122.239042ms)
+✔ retryable failures back off and retry via the scheduler, then dead-letter on exhaustion; nonretryable fail immediately (714.989ms)
+✔ WorkerSpec token cap is enforced against the DSH usage projection when a worker session has usage (146.088042ms)
+✔ stopRun cancels active and queued workers; sendRun steers active sessions and enforces ownership/state (354.46375ms)
+✔ reconcile attaches running workers by session id, settles terminal results, and requeues lost or interrupted runs (220.794792ms)
+✔ scheduler capacity gates concurrent worker jobs and archive cancels queued runs (266.183709ms)
+✔ usage collector resolves worker session attribution to the owning Bot, issue, and WorkerRun (56.493709ms)
+✔ dshBots listWorkerRuns reads real worker_runs rows with Bot and issue filters (145.811084ms)
+✔ settlement writes §2.2 worker_runs fields (status mirror, summary, prUrl) and fires observeWorkerTerminal (132.816333ms)
+✔ worker tool surface is the single dispatch_worker entry with strict parameters and bounded output (1.604833ms)
+✔ dispatch_worker enforces Bot ownership, validation, idempotency, and output schema (767.608917ms)
+✔ dispatch_worker is visible only in Bot Home; the ownership guard denies non-Home sessions (1.331375ms)
+✔ parseWorktreePorcelain handles main, linked, locked, prunable, and detached entries (0.674ms)
+✔ WorktreeManager creates linked worktrees with metadata, branch, base, and owner bot (1113.53625ms)
+✔ WorktreeManager avoids active collisions, preserves retired names, and guards branches (1857.656875ms)
+✔ WorktreeManager preflight rejects dirty worktrees and reports local-only at-risk files (919.212708ms)
+✔ WorktreeManager rejects unmerged branch deletion, guards unpushed commits, and allows merged deletion (1447.542167ms)
+✔ WorktreeManager preserves detached HEAD as a ref before removal (431.764208ms)
+✔ WorktreeManager serializes concurrent creates and reclaims expired lock markers (476.709542ms)
+✔ WorktreeManager errors carry stable WorktreeError codes (202.494167ms)
+✔ exportLegacyWorktreeRows reads frozen legacy worktrees documents from the storage directory without a domain declaration (1.1225ms)
+ℹ tests 225
+ℹ suites 0
+ℹ pass 225
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10220.840459
+EXIT=0

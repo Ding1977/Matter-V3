@@ -1,0 +1,11 @@
+[
+  {
+    "key": "wt_a",
+    "worktreeId": "wt_a",
+    "repoId": "repo",
+    "path": "/tmp/wt",
+    "state": "active",
+    "createdAt": 1,
+    "updatedAt": 1
+  }
+]

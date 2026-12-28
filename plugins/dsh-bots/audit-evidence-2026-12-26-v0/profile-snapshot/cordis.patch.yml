@@ -1,0 +1,31 @@
+- id: tool-session-control
+  disabled: false
+
+- insert:
+    - id: preset-probe-bot
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: probe-bot
+        name: Probe Bot
+        description: Isolated V0 native probe preset
+        order: 20
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: You are Probe Bot, an isolated V0 native probe assistant.
+              complete: true
+              includeRuntimeContext: false
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: false
+              write: false
+              edit: false
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: 2026-09-28.1

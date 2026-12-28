@@ -165,3 +165,58 @@ describe("IssueRemoteService external links", () => {
     db.close()
   })
 })
+describe("IssueRemoteService appendBotTimeline", () => {
+  const step = {
+    sourceKind: "dsh-todo" as const,
+    sourceId: "sess-r:2:0",
+    content: "写测试",
+    status: "done" as const,
+    sessionId: "sess-r",
+    seq: 4,
+    index: 0,
+    at: 2_000,
+  }
+
+  it("writes a bot step over the wire and serves it from getActivity", async () => {
+    const { db, remote } = host()
+    const created = await remote.create({ requestId: "r1", title: "Remote Timeline", issueType: "task" })
+    const result = await remote.appendBotTimeline({
+      requestId: "bt-1",
+      issueId: created.id,
+      sourceKind: "dsh-todo",
+      sourceId: "sess-r:2:0",
+      event: "bots/step",
+      actorId: "dsh:sess-r",
+      payload: step,
+    })
+    expect(result.duplicate).toBe(false)
+    expect(result.item).toMatchObject({ eventType: "bots/step", actorId: "dsh:sess-r" })
+    const page = await remote.getActivity({ issueId: created.id, limit: 5 })
+    expect(page.items.map(item => item.eventType)).toContain("bots/step")
+    db.close()
+  })
+
+  it("maps missing issue to issue/not-found and bad payload to issue/invalid", async () => {
+    const { db, remote } = host()
+    const created = await remote.create({ requestId: "r1", title: "Remote Timeline", issueType: "task" })
+    const missing = await remote.appendBotTimeline({
+      requestId: "bt-2",
+      issueId: "ISS-404",
+      sourceKind: "dsh-todo",
+      sourceId: "sess-r:2:0",
+      event: "bots/step",
+      payload: step,
+    }).then(() => undefined, (thrown: RemoteError<"issue/not-found">) => thrown)
+    expect(missing?.code).toBe("issue/not-found")
+    const invalid = await remote.appendBotTimeline({
+      requestId: "bt-3",
+      issueId: created.id,
+      sourceKind: "dsh-todo",
+      sourceId: "sess-r:2:0",
+      event: "bots/step",
+      payload: { ...step, transcript: "raw" } as never,
+    }).then(() => undefined, (thrown: RemoteError<"issue/invalid">) => thrown)
+    expect(invalid?.code).toBe("issue/invalid")
+    db.close()
+  })
+})

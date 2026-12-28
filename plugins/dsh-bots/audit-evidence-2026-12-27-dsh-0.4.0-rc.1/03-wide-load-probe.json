@@ -1,0 +1,56 @@
+{
+  "url": "http://127.0.0.1:59520/?token=HwAoe2PMjBIPTMobN4TLZPekx6pAfRFokT6qSC6srx0",
+  "result": {
+    "title": "DeepSeek Harness",
+    "readyState": "complete",
+    "slotErrors": 0,
+    "hasBotsRoot": true,
+    "botShell": "matter",
+    "dataWide": "true",
+    "rootText": "D\nBots\n暂无 Bot\n点击 Bots 右侧的加号创建一个 Bot。\n工作区\n暂无会话\n更多\n探索未至之境\n预览版\n选择工作区\n标准模式\n选择一个工作区开始\n预览版说明\n\nDeepSeek Harness 目前的版本仍处于预览阶段，还有许多地方需要持续改进和打磨，希望听取广大开发者和用户的反馈建议。现在，新的桌面端面向广泛用户，开发者相关的进阶功能可在配置中开启使用。预计 DeepSeek Harness 的产品功能以及插件 API 都会继续快速迭代、持续演化，并逐渐趋于稳定。\n\n我们期待与全球用户和开发者一起，在开源、可复用、可组合的基础设施之上，共同探索智能上限。欢迎大家用 DeepSeek Harness 将想法变成现实，与社区一起丰富插件生态。\n\n继续",
+    "buttons": [
+      "对话",
+      "插件",
+      "自动化任务",
+      "从侧边栏取消固定自动化任务",
+      "Bots 看板",
+      "从侧边栏取消固定Bots 看板",
+      "更多面板与入口",
+      "新建会话",
+      "收起侧边栏",
+      "后退（当前宿主未提供历史导航）",
+      "前进（当前宿主未提供历史导航）",
+      "新建会话",
+      "打开 Bots 看板",
+      "搜索 Bot",
+      "新建 Bot",
+      "搜索会话",
+      "视图选项",
+      "添加工作区",
+      "账号菜单",
+      "选择工作区",
+      "标准模式",
+      "添加文件或调用指令",
+      "发送消息",
+      "继续"
+    ],
+    "inputs": [
+      {
+        "ph": "搜索",
+        "aria": "搜索 Bot 与入口"
+      },
+      {
+        "ph": "搜索会话",
+        "aria": null
+      },
+      {
+        "ph": "",
+        "aria": null
+      }
+    ],
+    "hasOfficialSidebar": true
+  },
+  "errors": [],
+  "pageErrors": [],
+  "warnings": []
+}

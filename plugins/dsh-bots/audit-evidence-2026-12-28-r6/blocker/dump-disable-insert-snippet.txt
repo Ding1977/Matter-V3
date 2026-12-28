@@ -1,0 +1,14 @@
+608:- id: ui-sidebar
+609:  name: '@deepseek-ai/dsh-client-ui-sidebar'
+610-  disabled: !!js process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'
+611-# == @deepseek-ai/dsh-web-app
+612:- id: ui-sidebar-right
+613:  name: '@deepseek-ai/dsh-client-ui-sidebar-right'
+614-- id: office-kit
+615-  name: '@deepseek-ai/dsh-office-kit'
+616-  config:
+--
+632:- id: ui-sidebar-documentpreview
+633:  name: '@deepseek-ai/dsh-client-ui-sidebar-documentpreview'
+634:- id: ui-sidebar-browser
+635:  name: '@deepseek-ai/dsh-client-ui-sidebar-browser'

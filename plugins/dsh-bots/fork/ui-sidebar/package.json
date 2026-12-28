@@ -1,0 +1,32 @@
+{
+  "name": "@matter/ui-sidebar-two-column",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Two-column (56px rail + list column) local fork of @deepseek-ai/dsh-client-ui-sidebar 0.4.0-rc.1 for @matter/dsh-bots R6.",
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-shortcuts"
+      ]
+    }
+  },
+  "files": [
+    "lib",
+    "package.json"
+  ]
+}

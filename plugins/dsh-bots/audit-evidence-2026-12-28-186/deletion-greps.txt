@@ -1,0 +1,78 @@
+== #186 deletion checklist greps (final state, 2026-12-28) ==
+$ git rev-parse --short HEAD  -> 189238b9 (+ worktree changes)
+
+--- R1: root tool registration / preset-name mask / subagent default ---
+(no hits)
+$ ctx.tools.register at plugin root (src/host/index.ts):
+(no hits)
+
+--- R3: Activity modules / board / ItemDetail / getBoard / answerBlocker / item_events / activity_* tools ---
+absent src/host/activity.ts
+absent src/host/transition.ts
+absent src/host/execution.ts
+absent src/host/registrar.ts
+absent src/host/tools.ts
+absent src/host/group-tools.ts
+absent src/client/workspace/BoardPanel.tsx
+absent src/client/workspace/ItemDetail.tsx
+absent src/client/workspace-store.ts
+absent src/client/board-store.ts
+grep in src/ (logic; header comments excluded by absence of code references):
+src/host/worker.ts:1682:   * worker's session. The retired `activity_usage` ledger no longer feeds
+activity_* tool definitions:
+(no hits)
+
+--- R4: worker_* tools / WorktreeManager main path / worktrees table declaration ---
+(no worker_* tool definitions)
+31:export const WORKER_TOOL_NAMES = ['dispatch_worker'] as const
+(worktrees table declaration removed from domain.ts)
+(no frozen table reads in src/)
+exportLegacyWorktreeRows signature:
+1213:export function exportLegacyWorktreeRows(domainDir: string): Array<{ readonly key: string; readonly value: Record<string, unknown> }> {
+
+--- R5: recentRuns / webhookSecretHash / groupContext / bot_group_* / group tables ---
+(no code hits)
+(no bot_group_* tool definitions)
+(frozen group/counters declarations removed)
+242:    group_rooms: domainTable<string, z.infer<typeof groupRoomSchema>>(groupRoomSchema),
+
+--- R6: self-built shell / primitives / sidebar.css / sidebar-model / polling / dsh-bots-groups ---
+absent src/client/shell
+absent src/client/primitives
+absent src/client/groups
+absent src/client/sidebar.css
+absent src/client/sidebar-model.ts
+absent src/client/groups-store.ts
+absent src/client/groups-model.ts
+absent src/client/workspace-store.ts
+(no code hits)
+imports from official ui-primitives (expected, R6):
+src/client/index.tsx
+src/client/workspace/BotDetail.tsx
+src/client/workspace/BotsList.tsx
+src/client/workspace/BotsRailList.tsx
+src/client/workspace/CreateBotDialog.tsx
+src/client/bots-store.ts:321: * `setInterval` poll; change streams (`subscribeChanges`) carry live updates.
+cordis.patch.yml sidebar rows:
+7:- id: ui-sidebar
+9:  disabled: !!js "process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'"
+19:    - id: ui-sidebar-two-column
+21:      disabled: !!js "process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'"
+116:            disabled: !!js process.platform === 'win32'
+119:            disabled: !!js process.platform !== 'win32'
+
+--- dead test files / legacy constants ---
+absent test/client-shell.test.tsx
+absent test/client-s7c.test.tsx
+absent test/client-sidebar-model.test.ts
+absent test/client-bots.test.tsx
+absent test/client-s7b-wiring.test.tsx
+absent test/client-harness.tsx
+absent test/client-board.test.tsx
+absent test/client-activity.test.tsx
+absent test/groups.test.ts
+absent test/group-tools.test.ts
+(GROUP_MESSAGE_MAX_BYTES removed)
+
+--- 13 declared tables (domain.ts) ---
+automations,bot_events,bot_links,bot_shares,bots,delivery_slots,event_cursors,group_rooms,idempotency_keys,mail_outbox,matter_intents,scheduler_jobs,worker_runs

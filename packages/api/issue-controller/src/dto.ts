@@ -200,6 +200,93 @@ export interface IssueActivityItemDto {
   readonly payloadJson?: string
 }
 
+/** One evidence reference inside a bot report payload. */
+export interface BotTimelineEvidenceDto {
+  /** Evidence family (`file`, `command`, `url`, `pr` or `dispatch`). */
+  readonly kind: string
+  /** Evidence reference (path, URL, command or id). */
+  readonly ref: string
+  /** Optional bounded note. */
+  readonly note?: string
+}
+
+/** One external link inside a bot report payload. */
+export interface BotTimelineLinkDto {
+  /** Link family (`pr`, `url`, `file`, `dsp` or `dispatch`). */
+  readonly kind: string
+  /** Link value (URL or native key). */
+  readonly value: string
+}
+
+/** Progress counter for one step batch. */
+export interface BotTimelineProgressDto {
+  readonly done: number
+  readonly total: number
+}
+
+/** One DSH todo step projection payload. */
+export interface BotTimelineStepPayload {
+  readonly sourceKind: "dsh-todo"
+  readonly sourceId: string
+  readonly content: string
+  readonly status: "pending" | "active" | "done" | "blocked"
+  readonly sessionId: string
+  readonly workerRunId?: string
+  readonly turn?: number
+  readonly seq: number
+  readonly index: number
+  readonly at: number
+  readonly progress?: BotTimelineProgressDto
+}
+
+/** One worker terminal report projection payload. */
+export interface BotTimelineReportPayload {
+  readonly sourceKind: "dsh-report"
+  readonly sourceId: string
+  readonly summary: string
+  readonly status: "succeeded" | "failed" | "canceled"
+  readonly evidence?: readonly BotTimelineEvidenceDto[]
+  readonly links?: readonly BotTimelineLinkDto[]
+  readonly sessionId?: string
+  readonly workerRunId: string
+  readonly handoffId?: string
+  readonly at: number
+  readonly progress?: readonly string[]
+  readonly uncertainties?: readonly string[]
+  readonly userActions?: readonly string[]
+}
+
+/** Structured summary payload carried by a bot timeline projection write. */
+export type BotTimelinePayload = BotTimelineStepPayload | BotTimelineReportPayload
+
+/** Request for one bot timeline projection write (step or report). */
+export interface AppendBotTimelineRequest {
+  /** Client request id; a retry with the same id returns the first result without writing twice. */
+  readonly requestId: string
+  /** Work-item id the timeline entry belongs to. */
+  readonly issueId: string
+  /** Source family: `dsh-todo` writes a step, `dsh-report` writes a worker report. */
+  readonly sourceKind: string
+  /** Source-local idempotency key (`{sessionId}:{writeSeq}:{index}` or `{workerRunId}:{terminalSeq}`). */
+  readonly sourceId: string
+  /** Event name: `bots/step` with `dsh-todo`, `bots/report` with `dsh-report`. */
+  readonly event: string
+  /** Acting principal id; defaults to the caller's actor id. */
+  readonly actorId?: string
+  /** Event instant in epoch milliseconds; defaults to the server clock. */
+  readonly at?: number
+  /** Structured summary payload (step or report shape); forbidden keys and 16 KiB JSON limit apply. */
+  readonly payload: BotTimelinePayload
+}
+
+/** Result of one bot timeline projection write. */
+export interface AppendBotTimelineResultDto {
+  /** Stored normalized activity item. */
+  readonly item: IssueActivityItemDto
+  /** True when an existing uid or cached requestId already carried the entry. */
+  readonly duplicate: boolean
+}
+
 /** Request for one issue's activity page. */
 export interface GetIssueActivityRequest {
   /** Work-item id. */

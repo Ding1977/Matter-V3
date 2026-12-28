@@ -1,0 +1,245 @@
+{
+ "mode": "rc1",
+ "tag": "probe-body",
+ "locale": "zh-CN",
+ "theme": "light",
+ "root": "/private/tmp/mailux-probeb",
+ "startedAt": "2026-12-27T21:54:49.097Z",
+ "steps": [
+  {
+   "step": "mock",
+   "detail": {
+    "imapPort": 62276,
+    "smtpPort": 62277,
+    "uidValidity": "42"
+   }
+  },
+  {
+   "step": "dsh-version",
+   "detail": {
+    "bin": "/tmp/dsh-bots-rc1-cli/node_modules/.bin/dsh",
+    "version": "0.4.0-rc.1",
+    "mode": "rc1"
+   }
+  },
+  {
+   "step": "web-started",
+   "detail": {
+    "base": "http://127.0.0.1:62286",
+    "pid": 79831
+   }
+  },
+  {
+   "step": "new-mail",
+   "detail": {
+    "before": {
+     "rows": 0,
+     "textareas": 0,
+     "rowsTypes": []
+    },
+    "afterClick150ms": {
+     "rows": 0,
+     "textareas": 0,
+     "rowsTypes": []
+    },
+    "after1s": {
+     "rows": 0,
+     "textareas": 0,
+     "rowsTypes": []
+    }
+   }
+  },
+  {
+   "step": "new-mail-textareas",
+   "detail": {
+    "hasTextarea": 0
+   }
+  },
+  {
+   "step": "new-mail-after-heading-add-paragraph",
+   "detail": {
+    "rows": 2,
+    "textareas": 2,
+    "rowsTypes": [
+     "heading",
+     "paragraph"
+    ]
+   }
+  },
+  {
+   "step": "api-error",
+   "detail": {
+    "url": "/api/mail/drafts/update",
+    "status": 400,
+    "body": "{\"ok\":false,\"error\":{\"code\":\"invalid_request\",\"message\":\"The request fields are invalid.\"}}",
+    "reqPost": "{\"draftId\":\"66cf3a1cdc188c4d4464745b936560ae\",\"expectedRevision\":1,\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6dzjso-2\",\"rev\":3,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"标题测试\"}]},{\"id\":\"mail-blk-my6dzk61-3\",\"rev\":2,\"type\":\"paragraph\",\"inline\":[]}],\"requestId\":\"4f979ee2-86ae-4234-a4ac-e60f667da33d\"}"
+   }
+  },
+  {
+   "step": "new-mail-typing-heading",
+   "detail": {
+    "status": [
+     "请求内容无效。",
+     "保存失败"
+    ]
+   }
+  },
+  {
+   "step": "api-error",
+   "detail": {
+    "url": "/api/mail/drafts/update",
+    "status": 400,
+    "body": "{\"ok\":false,\"error\":{\"code\":\"invalid_request\",\"message\":\"The request fields are invalid.\"}}",
+    "reqPost": "{\"draftId\":\"66cf3a1cdc188c4d4464745b936560ae\",\"expectedRevision\":1,\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6dzjso-2\",\"rev\":5,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"标题测试\"}]},{\"id\":\"mail-blk-my6dzk61-3\",\"rev\":4,\"type\":\"paragraph\",\"inline\":[]},{\"id\":\"mail-blk-my6dzlum-4\",\"rev\":2,\"type\":\"image\",\"url\":\"https://example.test/pic.png\"}],\"requestId\":\"671def87-4796-45b7-a2af-891a220adb85\"}"
+   }
+  },
+  {
+   "step": "new-mail-image-block",
+   "detail": {
+    "afterImage": {
+     "rows": 3,
+     "textareas": 2,
+     "rowsTypes": [
+      "heading",
+      "paragraph",
+      "image"
+     ]
+    },
+    "status": [
+     "请求内容无效。",
+     "保存失败"
+    ]
+   }
+  },
+  {
+   "step": "api-error",
+   "detail": {
+    "url": "/api/mail/drafts/update",
+    "status": 400,
+    "body": "{\"ok\":false,\"error\":{\"code\":\"invalid_request\",\"message\":\"The request fields are invalid.\"}}",
+    "reqPost": "{\"draftId\":\"66cf3a1cdc188c4d4464745b936560ae\",\"expectedRevision\":1,\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"mail-blk-my6dzjso-2\",\"rev\":5,\"type\":\"heading\",\"level\":1,\"inline\":[{\"type\":\"text\",\"text\":\"标题测试\"}]},{\"id\":\"mail-blk-my6dzk61-3\",\"rev\":4,\"type\":\"paragraph\",\"inline\":[]},{\"id\":\"mail-blk-my6dzlum-4\",\"rev\":2,\"type\":\"image\",\"url\":\"https://example.test/pic.png\"}],\"requestId\":\"671def87-4796-45b7-a2af-891a220adb85\"}"
+   }
+  },
+  {
+   "step": "reply",
+   "detail": {
+    "before": {
+     "rows": 0,
+     "textareas": 0,
+     "rowsTypes": []
+    },
+    "after150ms": {
+     "rows": 0,
+     "textareas": 0,
+     "rowsTypes": []
+    },
+    "after1200ms": {
+     "rows": 1,
+     "textareas": 1,
+     "rowsTypes": [
+      "paragraph"
+     ]
+    }
+   }
+  },
+  {
+   "step": "reply-after-quote",
+   "detail": {
+    "counts": {
+     "rows": 1,
+     "textareas": 1,
+     "rowsTypes": [
+      "paragraph"
+     ]
+    },
+    "quoteTextStart": "On 2026-12-16, Bob <bob@example.net> wrote:\n> Hello Dylan,\n> \n> Please review th"
+   }
+  },
+  {
+   "step": "reply-after-typing-in-quote",
+   "detail": {
+    "startsWithUserText": false,
+    "preview": "On 2026-12-16, Bob <bob@example.net> wrote:\n> Hello Dylan,\n> \n> Please review the quarterly report. See the inline pixel"
+   }
+  },
+  {
+   "step": "reply-db",
+   "detail": {
+    "revision": 2,
+    "bodyHead": "On 2026-12-16, Bob <bob@example.net> wrote:  \n> Hello Dylan,  \n>   \n> Please review the quarterly report. See the inline pixel and the remote logo below.  \n>   \n> Thanks,  \n> Bob  \n> ",
+    "blocks": [
+     {
+      "id": "quote-1",
+      "type": "paragraph",
+      "text": "On 2026-12-16, Bob <bob@example.net> wrote:> Hello Dylan,> >"
+     }
+    ]
+   }
+  }
+ ],
+ "checks": {
+  "newMail.addParagraphSurvives": {
+   "ok": false,
+   "detail": {
+    "before": 0,
+    "after150": 0,
+    "after1s": 0
+   }
+  },
+  "newMail.addHeadingSurvives": {
+   "ok": true,
+   "detail": {
+    "rows": 1,
+    "textareas": 1,
+    "rowsTypes": [
+     "heading"
+    ]
+   }
+  },
+  "reply.addParagraphSurvives": {
+   "ok": true,
+   "detail": {
+    "before": 0,
+    "after150": 0,
+    "after1200": 1
+   }
+  },
+  "reply.userTextPreservedOnSave": {
+   "ok": false,
+   "detail": {
+    "preview": "On 2026-12-16, Bob <bob@example.net> wrote:\n> Hello Dylan,\n> \n> Please review the quarterly report. See the inline pixel"
+   }
+  },
+  "reply.userTextPersisted": {
+   "ok": false,
+   "detail": {
+    "bodyHead": "On 2026-12-16, Bob <bob@example.net> wrote:  \n> Hello Dylan,  \n>   \n> Please review the quarterly report. See the inline"
+   }
+  }
+ },
+ "screenshots": [
+  "probe-b1-new-mail-empty.png",
+  "probe-b2-new-mail-after-add-paragraph.png",
+  "probe-b3-new-mail-no-textarea.png",
+  "probe-b4-new-mail-after-add-heading.png",
+  "probe-b5-new-mail-heading-plus-paragraph.png",
+  "probe-b5b-new-mail-heading-typed.png",
+  "probe-b10-new-mail-image-block.png",
+  "probe-b6-reply-empty-editor.png",
+  "probe-b7-reply-after-add-paragraph.png",
+  "probe-b8-reply-quote-row.png",
+  "probe-b9-reply-typed-in-quote.png"
+ ],
+ "dshVersion": "0.4.0-rc.1",
+ "console": [
+  "error: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+  "error: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+  "error: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+ ],
+ "netFailures": [
+  "http 400 /api/mail/drafts/update",
+  "http 400 /api/mail/drafts/update",
+  "http 400 /api/mail/drafts/update"
+ ],
+ "finishedAt": "2026-12-27T21:55:35.696Z"
+}

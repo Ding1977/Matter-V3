@@ -408,6 +408,63 @@ export const ACTIVITY_EVENT_DESCRIPTORS: Readonly<Record<string, ActivityEventDe
   "project/trashed": { describe: (_payload, t) => ({ summary: t("projectActivityEvent_project_trashed"), iconKey: "trash", tone: "muted" }) },
   "project/restored": { describe: (_payload, t) => ({ summary: t("projectActivityEvent_project_restored"), iconKey: "restore", tone: "success" }) },
   "project/purged": { describe: (_payload, t) => ({ summary: t("projectActivityEvent_project_purged"), iconKey: "trash", tone: "danger" }) },
+  // Bot timeline projection rows written by Bots (task-projection): a DSH todo
+  // step batch snapshot and a worker terminal report. Summaries stay bounded to
+  // the stored payload and never invent a transcript.
+  "bots/step": {
+    describe: (payload, t) => {
+      const content = stringOf(payload["content"])
+      const status = stringOf(payload["status"]) ?? "pending"
+      const progress = recordOf(payload["progress"])
+      const done = typeof progress["done"] === "number" ? progress["done"] : undefined
+      const total = typeof progress["total"] === "number" ? progress["total"] : undefined
+      const tone: ActivityTone = status === "done"
+        ? "success"
+        : status === "blocked"
+          ? "warning"
+          : status === "active"
+            ? "business"
+            : "neutral"
+      const statusKey = `activityBotStep_${status}`
+      const localizedStatus = t(statusKey)
+      const changes: ActivityChangeView[] = [{
+        label: t("activityFieldStep"),
+        to: localizedStatus === statusKey ? status : localizedStatus,
+        kind: "plain",
+      }]
+      if (done !== undefined && total !== undefined) {
+        changes.push({ label: t("activityFieldProgress"), to: `${String(done)}/${String(total)}`, kind: "plain" })
+      }
+      return {
+        summary: t("activityBotStep"),
+        iconKey: "generic",
+        tone,
+        changes,
+        ...(content === undefined ? {} : { detail: content }),
+      }
+    },
+  },
+  "bots/report": {
+    describe: (payload, t) => {
+      const summaryText = stringOf(payload["summary"])
+      const status = stringOf(payload["status"]) ?? "succeeded"
+      const tone: ActivityTone = status === "succeeded" ? "success" : status === "failed" ? "danger" : "muted"
+      const iconKey: ActivityIconKey = status === "succeeded" ? "created" : status === "failed" ? "conflict" : "generic"
+      const statusKey = `activityBotReport_${status}`
+      const localizedStatus = t(statusKey)
+      return {
+        summary: t("activityBotReport"),
+        iconKey,
+        tone,
+        changes: [{
+          label: t("activityFieldReport"),
+          to: localizedStatus === statusKey ? status : localizedStatus,
+          kind: "plain",
+        }],
+        ...(summaryText === undefined ? {} : { detail: summaryText }),
+      }
+    },
+  },
 }
 
 /** Describe one normalized event item, including a localized fallback for unknown event types. */

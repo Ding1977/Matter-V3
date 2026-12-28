@@ -1,28 +1,23 @@
 /**
- * BotScheduler base (§16.7): durable `scheduler_jobs` queue with lease,
- * heartbeat, dependency gating, host/per-Bot worker capacity, retry/dead
- * transitions, restart recovery, injectable job handlers, and budget
- * circuit-breaking from `activity_usage` against `activity_sidecar.budget`.
- *
- * Worker adapters are S5; this slice ships the durable job machine and a
- * handler injection point. Budget/dead wakes go through the S3 outbox.
+ * BotScheduler base: durable `scheduler_jobs` queue with lease, heartbeat,
+ * dependency gating, host/per-Bot worker capacity, retry/dead transitions,
+ * restart recovery, and injectable job handlers. R3 removed the retired
+ * Activity sidecar/usage budget circuit breaker; worker budgets are enforced
+ * by the Worker runner from the DSH usage projection, and dead non-silent jobs
+ * enqueue one outbox wake directly.
  */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { BOT_ERROR_CODES } from '../shared/error-codes.ts'
-import type {
-  ActivityEventRecord,
-  ActivitySidecarRecord,
-  ActivityUsageRecord,
-  BotActivity,
-} from './activity.ts'
 import type { Config } from './config.ts'
 import type { DshBotsDomain } from './domain.ts'
 import type { BotsLogger, BotsMetrics } from './metrics.ts'
 import { SerialQueue } from './queue.ts'
 import { classifyFailure, retryBackoffMs } from './retry.ts'
-import { normalizeIdempotencyKey, wakeDigestItemFromEvent, type BotWake, type WakeEnqueueInput } from './wake.ts'
+import type { BotsStore } from './store.ts'
+import { truncateSummaryBytes } from './text.ts'
+import { normalizeIdempotencyKey, type BotWake, type WakeEnqueueInput } from './wake.ts'
 
 /** Supported scheduler job kinds (worker adapters arrive in S5). */
 export const SCHEDULER_JOB_KINDS = [
@@ -55,7 +50,7 @@ export interface SchedulerJobRecord {
   readonly jobId: string
   readonly kind: SchedulerJobKind
   readonly botId: string
-  readonly activityId?: string
+  readonly issueId?: string
   readonly workerRunId?: string
   readonly idempotencyKey: string
   readonly priority: number
@@ -78,7 +73,7 @@ export interface SchedulerJobRecord {
 export interface SubmitJobInput {
   readonly kind: SchedulerJobKind
   readonly botId: string
-  readonly activityId?: string
+  readonly issueId?: string
   readonly workerRunId?: string
   readonly idempotencyKey: string
   readonly priority?: number
@@ -151,7 +146,7 @@ export interface BotSchedulerDeps {
   readonly now: () => number
   readonly config: Config
   readonly queue: SerialQueue
-  readonly activity: BotActivity
+  readonly store: BotsStore
   readonly wake?: BotWake
   readonly metrics?: BotsMetrics
   readonly logger?: BotsLogger
@@ -161,9 +156,9 @@ export interface BotSchedulerDeps {
   readonly handlers?: Partial<Record<SchedulerJobKind, SchedulerJobHandler>>
 }
 
-/** Budget snapshot for one Activity/job. */
+/** Budget snapshot for one job (kept for the Worker runner's SchedulerJobError payload). */
 export interface BudgetState {
-  readonly activityId: string
+  readonly issueId?: string
   readonly tokens: number
   readonly costMicros: number
   readonly maxTokens?: number
@@ -233,7 +228,7 @@ function sanitizeJobRow(row: SchedulerJobRecord): Record<string, unknown> {
     jobId: row.jobId,
     kind: row.kind,
     botId: row.botId,
-    ...(row.activityId === undefined ? {} : { activityId: row.activityId }),
+    ...(row.issueId === undefined ? {} : { issueId: row.issueId }),
     ...(row.workerRunId === undefined ? {} : { workerRunId: row.workerRunId }),
     idempotencyKey: row.idempotencyKey,
     priority: row.priority,
@@ -271,7 +266,7 @@ export class BotScheduler {
 
   /**
    * @param ctx - owning Cordis context for logger and optional wake service.
-   * @param deps - storage, clock, config, serialized queue, Activity, wake hooks.
+   * @param deps - storage, clock, config, serialized queue, Bots store, wake hooks.
    */
   constructor(private readonly ctx: Context, private readonly deps: BotSchedulerDeps) {
     this.metrics = deps.metrics
@@ -288,8 +283,8 @@ export class BotScheduler {
 
   /**
    * Register or replace the handler for one job kind; returns a disposer.
-   * `options.silent` suppresses the scheduler's generic Activity events and
-   * outbox wake so a worker runner can emit its own richer settlement events.
+   * `options.silent` suppresses the scheduler's generic dead-job outbox wake so
+   * a worker runner can emit its own richer settlement wake.
    */
   registerHandler(kind: SchedulerJobKind, handler: SchedulerJobHandler, options: { readonly silent?: boolean } = {}): () => void {
     const normalized = normalizeKind(kind)
@@ -354,7 +349,7 @@ export class BotScheduler {
     if (botId === undefined) {
       throw new RemoteError(BOT_ERROR_CODES.invalid, 'invalid botId: invalid', { field: 'botId', reason: 'invalid' })
     }
-    const activityId = optionalString(input.activityId, 'activityId')
+    const issueId = optionalString(input.issueId, 'issueId')
     const workerRunId = optionalString(input.workerRunId, 'workerRunId')
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey)
     const priority = input.priority === undefined ? 0 : input.priority
@@ -387,9 +382,9 @@ export class BotScheduler {
       }
     }
     const payload = serializePayload(input.payload)
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     const result = await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       for (const [, row] of domain.table('scheduler_jobs').entries()) {
         const existing = row as unknown as SchedulerJobRecord
         if (existing.idempotencyKey === idempotencyKey) return { job: existing, created: false }
@@ -399,7 +394,7 @@ export class BotScheduler {
         jobId,
         kind,
         botId,
-        ...(activityId === undefined ? {} : { activityId }),
+        ...(issueId === undefined ? {} : { issueId }),
         ...(workerRunId === undefined ? {} : { workerRunId }),
         idempotencyKey,
         priority,
@@ -415,15 +410,15 @@ export class BotScheduler {
         updatedAt: now,
       }
       await domain.table('scheduler_jobs').put(jobId, sanitizeJobRow(job) as never)
-      await this.deps.activity.touchRevision(domain, {
+      await this.deps.store.touchRevision(domain, {
         scope: 'worker',
         botId,
-        ...(activityId === undefined ? {} : { activityId }),
+        ...(issueId === undefined ? {} : { issueId }),
       })
       this.refreshQueueDepth(domain)
       this.log('info', 'submitted', {
         botId,
-        ...(activityId === undefined ? {} : { activityId }),
+        ...(issueId === undefined ? {} : { issueId }),
         jobId,
       })
       return { job, created: true }
@@ -437,7 +432,7 @@ export class BotScheduler {
     if (typeof jobId !== 'string' || jobId.length === 0 || jobId.length > 200) {
       throw new RemoteError(BOT_ERROR_CODES.invalid, 'invalid jobId: invalid', { field: 'jobId', reason: 'invalid' })
     }
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     const domain = await this.openDomain()
     return domain.table('scheduler_jobs').get(jobId) as unknown as SchedulerJobRecord | undefined
   }
@@ -448,7 +443,7 @@ export class BotScheduler {
     readonly state?: SchedulerJobState
     readonly kind?: SchedulerJobKind
   }): Promise<readonly SchedulerJobRecord[]> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     const domain = await this.openDomain()
     const jobs: SchedulerJobRecord[] = []
     for (const [, row] of domain.table('scheduler_jobs').entries()) {
@@ -471,9 +466,9 @@ export class BotScheduler {
    * @returns true when the lease was renewed.
    */
   async heartbeat(jobId: string): Promise<boolean> {
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     return await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const current = domain.table('scheduler_jobs').get(jobId) as unknown as SchedulerJobRecord | undefined
       if (current === undefined) return false
       if (current.state !== 'running' && current.state !== 'leased') return false
@@ -496,7 +491,7 @@ export class BotScheduler {
     if (this.stopped) return
     if (this.preparing !== undefined) return await this.preparing
     this.preparing = (async () => {
-      await this.deps.activity.ensureInitialized()
+      await this.deps.store.ensureInitialized()
       let result: { readonly claims: readonly SchedulerJobRecord[]; readonly wakes: readonly PendingWake[] }
       try {
         result = await this.prepareTick()
@@ -527,9 +522,9 @@ export class BotScheduler {
    */
   async settleWorkerJobs(workerRunId: string, state: 'done' | 'dead' | 'canceled', code?: string): Promise<number> {
     if (typeof workerRunId !== 'string' || workerRunId.length === 0) return 0
-    await this.deps.activity.ensureInitialized()
+    await this.deps.store.ensureInitialized()
     return await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const now = this.deps.now()
       let changed = 0
       for (const [, row] of domain.table('scheduler_jobs').entries()) {
@@ -546,10 +541,10 @@ export class BotScheduler {
           rev: job.rev + 1,
         }
         await domain.table('scheduler_jobs').put(job.jobId, sanitizeJobRow(next) as never)
-        await this.deps.activity.touchRevision(domain, {
+        await this.deps.store.touchRevision(domain, {
           scope: 'worker',
           botId: next.botId,
-          ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
+          ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
         })
         changed += 1
       }
@@ -584,7 +579,7 @@ export class BotScheduler {
 
   private async prepareTick(): Promise<{ readonly claims: readonly SchedulerJobRecord[]; readonly wakes: readonly PendingWake[] }> {
     return await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const now = this.deps.now()
       const wakes: PendingWake[] = []
       await this.recoverExpiredJobs(domain, now, wakes)
@@ -613,7 +608,7 @@ export class BotScheduler {
         canceledBots.add(job.botId)
       }
       for (const botId of canceledBots) {
-        await this.deps.activity.touchRevision(domain, { scope: 'worker', botId })
+        await this.deps.store.touchRevision(domain, { scope: 'worker', botId })
       }
       let hostRunning = 0
       const perBot = new Map<string, number>()
@@ -660,7 +655,7 @@ export class BotScheduler {
         }
         this.log('info', 'leased', {
           botId: claimed.botId,
-          ...(claimed.activityId === undefined ? {} : { activityId: claimed.activityId }),
+          ...(claimed.issueId === undefined ? {} : { issueId: claimed.issueId }),
           jobId: claimed.jobId,
           attempts: claimed.attempts,
         })
@@ -686,22 +681,19 @@ export class BotScheduler {
           rev: job.rev + 1,
         }
         await domain.table('scheduler_jobs').put(job.jobId, sanitizeJobRow(next) as never)
-        const event = this.silentHandlers.has(job.kind)
-          ? undefined
-          : await this.appendJobEvent(domain, next, 'worker/dead', `job ${job.jobId} dead code=lease-expired attempts=${job.attempts}`, 'owed', now)
-        const pending = event === undefined ? undefined : this.pendingWakeFor(domain, next, event)
-        if (pending !== undefined) wakes.push(pending)
-        if (event !== undefined) {
-          await this.deps.activity.touchRevision(domain, {
-            scope: 'worker',
-            botId: next.botId,
-            ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
-          })
+        if (!this.silentHandlers.has(job.kind)) {
+          wakes.push(this.deadWakeFor(next, 'lease-expired', now))
         }
+        await this.deps.store.touchRevision(domain, {
+          scope: 'worker',
+          botId: next.botId,
+          ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
+          ...(next.workerRunId === undefined ? {} : { workerRunId: next.workerRunId }),
+        })
         this.metrics?.increment('scheduler_jobs_dead', 1, { reason: 'lease-expired' })
         this.log('warn', 'dead', {
           botId: next.botId,
-          ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
+          ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
           jobId: next.jobId,
           code: 'lease-expired',
           attempts: next.attempts,
@@ -718,19 +710,17 @@ export class BotScheduler {
           rev: job.rev + 1,
         }
         await domain.table('scheduler_jobs').put(job.jobId, sanitizeJobRow(next) as never)
-        const event = this.silentHandlers.has(job.kind)
-          ? undefined
-          : await this.appendJobEvent(domain, next, 'worker/failed', `job ${job.jobId} lease expired, requeued attempts=${job.attempts}`, 'none', now)
-        if (event !== undefined) {
-          await this.deps.activity.touchRevision(domain, {
+        if (!this.silentHandlers.has(job.kind)) {
+          await this.deps.store.touchRevision(domain, {
             scope: 'worker',
             botId: next.botId,
-            ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
+            ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
+            ...(next.workerRunId === undefined ? {} : { workerRunId: next.workerRunId }),
           })
         }
         this.log('info', 'recovered', {
           botId: next.botId,
-          ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
+          ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
           jobId: next.jobId,
           code: 'lease-expired',
           attempts: next.attempts,
@@ -744,7 +734,7 @@ export class BotScheduler {
       .catch((error: unknown) => {
         this.log('warn', 'job-crashed', {
           botId: job.botId,
-          ...(job.activityId === undefined ? {} : { activityId: job.activityId }),
+          ...(job.issueId === undefined ? {} : { issueId: job.issueId }),
           jobId: job.jobId,
           code: safeCode(isRecord(error) ? error.code : undefined),
         })
@@ -759,7 +749,7 @@ export class BotScheduler {
     const now = this.deps.now()
     const silent = this.silentHandlers.has(snapshot.kind)
     const running = await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const current = domain.table('scheduler_jobs').get(snapshot.jobId) as unknown as SchedulerJobRecord | undefined
       if (current === undefined) return undefined
       if (current.state !== 'leased' || current.leaseOwner !== this.instanceId) return undefined
@@ -772,12 +762,14 @@ export class BotScheduler {
         rev: current.rev + 1,
       }
       await domain.table('scheduler_jobs').put(next.jobId, sanitizeJobRow(next) as never)
-      if (!silent) await this.appendJobEvent(domain, next, 'worker/started', `job ${next.jobId} started kind=${next.kind} attempt=${next.attempts}`, 'none', currentNow)
-      await this.deps.activity.touchRevision(domain, {
-        scope: 'worker',
-        botId: next.botId,
-        ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
-      })
+      if (!silent) {
+        await this.deps.store.touchRevision(domain, {
+          scope: 'worker',
+          botId: next.botId,
+          ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
+          ...(next.workerRunId === undefined ? {} : { workerRunId: next.workerRunId }),
+        })
+      }
       return next
     })
     if (running === undefined) return
@@ -785,22 +777,9 @@ export class BotScheduler {
     const controller = new AbortController()
     this.controllers.set(running.jobId, controller)
     const startedAt = this.deps.now()
-    let budgetHit: BudgetState | undefined
     let heartbeatHandle: ReturnType<typeof setInterval> | undefined
     let heartbeatBusy = false
     try {
-      const preBudget = await this.checkBudget(running)
-      if (preBudget?.exceeded === true && !silent) {
-        const pending = await this.finishJob(running, { kind: 'dead', code: 'budget-exceeded', budget: preBudget }, startedAt, silent)
-        if (pending !== undefined) await this.enqueueWake(pending)
-        return
-      }
-      if (preBudget?.exceeded === true && silent) {
-        // Silent (worker) jobs still reach their runner so the runner can
-        // settle the WorkerRun and emit the budget settlement event/wake.
-        budgetHit = preBudget
-        controller.abort(new Error('budget-exceeded'))
-      }
       const handler = this.handlers.get(running.kind)
       if (handler === undefined) {
         const pending = await this.finishJob(running, { kind: 'dead', code: 'no-handler' }, startedAt, silent)
@@ -812,14 +791,6 @@ export class BotScheduler {
         if (heartbeatBusy) return
         heartbeatBusy = true
         void this.heartbeatJob(running)
-          .then(async (active) => {
-            if (!active) return
-            const budget = await this.checkBudget(running)
-            if (budget?.exceeded === true && budgetHit === undefined) {
-              budgetHit = budget
-              controller.abort(new Error('budget-exceeded'))
-            }
-          })
           .catch(() => undefined)
           .finally(() => {
             heartbeatBusy = false
@@ -832,7 +803,7 @@ export class BotScheduler {
           job: running,
           signal: controller.signal,
           now: () => this.deps.now(),
-          budgetExceeded: () => budgetHit !== undefined || controller.signal.aborted,
+          budgetExceeded: () => controller.signal.aborted,
         }))
       } catch (error) {
         threw = true
@@ -841,12 +812,6 @@ export class BotScheduler {
       if (heartbeatHandle !== undefined) {
         clearInterval(heartbeatHandle)
         heartbeatHandle = undefined
-      }
-      const postBudget = budgetHit ?? await this.checkBudget(running)
-      if (postBudget?.exceeded === true) {
-        const pending = await this.finishJob(running, { kind: 'dead', code: 'budget-exceeded', budget: postBudget }, startedAt, silent)
-        if (pending !== undefined) await this.enqueueWake(pending)
-        return
       }
       if (threw) {
         if (this.stopped || (controller.signal.aborted && failed instanceof Error && failed.name === 'AbortError')) {
@@ -859,11 +824,8 @@ export class BotScheduler {
         if (classification.retryable && running.attempts < running.maxAttempts) {
           const delayMs = retryBackoffMs(running.attempts, { rng: this.rng })
           await this.finishJob(running, { kind: 'requeue', code, delayMs }, startedAt, silent)
-        } else if (explicitBudget !== undefined) {
-          const pending = await this.finishJob(running, { kind: 'dead', code, budget: explicitBudget }, startedAt, silent)
-          if (pending !== undefined) await this.enqueueWake(pending)
         } else {
-          const pending = await this.finishJob(running, { kind: 'dead', code }, startedAt, silent)
+          const pending = await this.finishJob(running, { kind: 'dead', code, ...(explicitBudget === undefined ? {} : { budget: explicitBudget }) }, startedAt, silent)
           if (pending !== undefined) await this.enqueueWake(pending)
         }
         return
@@ -878,7 +840,7 @@ export class BotScheduler {
 
   private async heartbeatJob(running: SchedulerJobRecord): Promise<boolean> {
     return await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const current = domain.table('scheduler_jobs').get(running.jobId) as unknown as SchedulerJobRecord | undefined
       if (current === undefined) return false
       if (current.state !== 'running' || current.leaseOwner !== this.instanceId) return false
@@ -894,7 +856,7 @@ export class BotScheduler {
 
   private async finishJob(job: SchedulerJobRecord, finish: JobFinish, startedAt: number, silent = false): Promise<PendingWake | undefined> {
     return await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
+      const domain = await this.deps.store.openDomainForWrite()
       const current = domain.table('scheduler_jobs').get(job.jobId) as unknown as SchedulerJobRecord | undefined
       if (current === undefined) return undefined
       if (current.leaseOwner !== this.instanceId) return undefined
@@ -912,17 +874,19 @@ export class BotScheduler {
           rev: current.rev + 1,
         }
         await domain.table('scheduler_jobs').put(next.jobId, sanitizeJobRow(next) as never)
-        if (!silent) await this.appendJobEvent(domain, next, 'worker/settled', `job ${next.jobId} done attempts=${next.attempts}`, 'none', now)
-        await this.deps.activity.touchRevision(domain, {
-          scope: 'worker',
-          botId: next.botId,
-          ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
-        })
+        if (!silent) {
+          await this.deps.store.touchRevision(domain, {
+            scope: 'worker',
+            botId: next.botId,
+            ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
+            ...(next.workerRunId === undefined ? {} : { workerRunId: next.workerRunId }),
+          })
+        }
         this.refreshQueueDepth(domain)
         this.metrics?.increment('scheduler_jobs_done')
         this.log('info', 'done', {
           botId: next.botId,
-          ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
+          ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
           jobId: next.jobId,
           durationMs,
           attempts: next.attempts,
@@ -942,19 +906,19 @@ export class BotScheduler {
           rev: current.rev + 1,
         }
         await domain.table('scheduler_jobs').put(next.jobId, sanitizeJobRow(next) as never)
-        const event = silent ? undefined : await this.appendJobEvent(domain, next, 'worker/failed', `job ${next.jobId} failed code=${finish.code} retry in ${delayMs}ms`, 'none', now)
-        if (event !== undefined) {
-          await this.deps.activity.touchRevision(domain, {
+        if (!silent) {
+          await this.deps.store.touchRevision(domain, {
             scope: 'worker',
             botId: next.botId,
-            ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
+            ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
+            ...(next.workerRunId === undefined ? {} : { workerRunId: next.workerRunId }),
           })
+          this.refreshQueueDepth(domain)
         }
-        this.refreshQueueDepth(domain)
         this.metrics?.increment('scheduler_jobs_retried')
         this.log('info', 'retried', {
           botId: next.botId,
-          ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
+          ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
           jobId: next.jobId,
           code: finish.code,
           durationMs,
@@ -972,71 +936,53 @@ export class BotScheduler {
         rev: current.rev + 1,
       }
       await domain.table('scheduler_jobs').put(next.jobId, sanitizeJobRow(next) as never)
-      let event: ActivityEventRecord | undefined
-      if (silent) {
-        event = undefined
-      } else if (finish.budget !== undefined) {
-        const budget = finish.budget
-        const summary = `budget exceeded job=${next.jobId} tokens=${budget.tokens}${budget.maxTokens === undefined ? '' : ` maxTokens=${budget.maxTokens}`} costMicros=${budget.costMicros}${budget.maxCostMicros === undefined ? '' : ` maxCostMicros=${budget.maxCostMicros}`}`
-        event = await this.appendJobEvent(domain, next, 'activity/budget-exceeded', summary, 'owed', now)
-      } else {
-        event = await this.appendJobEvent(domain, next, 'worker/dead', `job ${next.jobId} dead code=${finish.code} attempts=${next.attempts}`, 'owed', now)
-      }
-      await this.deps.activity.touchRevision(domain, {
+      const pending = silent ? undefined : this.deadWakeFor(next, finish.code, now, finish.budget)
+      await this.deps.store.touchRevision(domain, {
         scope: 'worker',
         botId: next.botId,
-        ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
+        ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
+        ...(next.workerRunId === undefined ? {} : { workerRunId: next.workerRunId }),
       })
       this.refreshQueueDepth(domain)
       this.metrics?.increment('scheduler_jobs_dead', 1, { reason: safeCode(finish.code) })
       this.log('warn', 'dead', {
         botId: next.botId,
-        ...(next.activityId === undefined ? {} : { activityId: next.activityId }),
+        ...(next.issueId === undefined ? {} : { issueId: next.issueId }),
         jobId: next.jobId,
         code: finish.code,
         durationMs,
         attempts: next.attempts,
       })
-      return this.pendingWakeFor(domain, next, event)
+      return pending
     })
   }
 
-  private async appendJobEvent(
-    domain: DshBotsDomain,
-    job: SchedulerJobRecord,
-    kind: 'worker/started' | 'worker/settled' | 'worker/failed' | 'worker/dead' | 'activity/budget-exceeded',
-    summary: string,
-    mail: 'none' | 'owed',
-    at: number,
-  ): Promise<ActivityEventRecord | undefined> {
-    if (job.activityId === undefined) return undefined
-    const sidecar = domain.table('activity_sidecar').get(job.activityId) as unknown as ActivitySidecarRecord | undefined
-    if (sidecar === undefined) return undefined
-    return await this.deps.activity.appendEvent(domain, {
-      activityId: job.activityId,
-      botId: job.botId,
-      at,
-      kind,
-      actor: { kind: 'system' },
-      baseRev: sidecar.rev,
-      rev: sidecar.rev,
-      summary,
-      mail,
-    })
-  }
-
-  private pendingWakeFor(domain: DshBotsDomain, job: SchedulerJobRecord, event: ActivityEventRecord | undefined): PendingWake | undefined {
-    if (job.activityId === undefined || event === undefined) return undefined
-    const sidecar = domain.table('activity_sidecar').get(job.activityId) as unknown as ActivitySidecarRecord | undefined
-    const idempotencyKey = `activity:${job.activityId}:event:${event.eventId}`
+  /** Build the generic dead-job wake intent; one outbox row per (job, attempts, code). */
+  private deadWakeFor(job: SchedulerJobRecord, code: string, at: number, budget?: BudgetState): PendingWake {
+    void at
+    const idempotencyKey = `job:${job.jobId}:dead:${String(job.attempts)}:${safeCode(code)}`
+    const budgetText = budget === undefined
+      ? ''
+      : ` tokens=${String(budget.tokens)}${budget.maxTokens === undefined ? '' : ` maxTokens=${String(budget.maxTokens)}`} costMicros=${String(budget.costMicros)}`
+    const kind = budget === undefined ? 'worker/dead' : 'activity/budget-exceeded'
+    const fact = truncateSummaryBytes(`job ${job.jobId} dead code=${safeCode(code)} attempts=${String(job.attempts)}${budgetText}`, 280)
     return {
       input: {
         botId: job.botId,
-        activityId: job.activityId,
+        ...(job.issueId === undefined ? {} : { issueId: job.issueId }),
+        ...(job.workerRunId === undefined ? {} : { workerRunId: job.workerRunId }),
         kind: 'wake',
         idempotencyKey,
-        digestItem: wakeDigestItemFromEvent(event, sidecar, idempotencyKey),
-        sourceEventId: event.eventId,
+        digestItem: {
+          ...(job.issueId === undefined ? {} : { issueId: job.issueId }),
+          ...(job.workerRunId === undefined ? {} : { workerRunId: job.workerRunId }),
+          kind,
+          fact,
+          requiredAction: budget === undefined
+            ? 'Inspect the failed job or worker result in Matter ISS/Timeline and decide the next step.'
+            : 'Review the worker budget from the DSH usage projection and decide the next step.',
+          idempotencyKey,
+        },
       },
     }
   }
@@ -1048,48 +994,9 @@ export class BotScheduler {
     } catch (error) {
       this.log('warn', 'wake-enqueue-failed', {
         botId: pending.input.botId,
-        ...(pending.input.activityId === undefined ? {} : { activityId: pending.input.activityId }),
+        ...(pending.input.issueId === undefined ? {} : { issueId: pending.input.issueId }),
         code: safeCode(isRecord(error) ? error.code : undefined),
       })
-    }
-  }
-
-  private async checkBudget(job: SchedulerJobRecord): Promise<BudgetState | undefined> {
-    if (job.activityId === undefined) return undefined
-    await this.deps.activity.ensureInitialized()
-    return await this.deps.queue.run(async () => {
-      const domain = await this.deps.activity.openDomainForWrite()
-      return this.checkBudgetInDomain(domain, job)
-    })
-  }
-
-  private checkBudgetInDomain(domain: DshBotsDomain, job: SchedulerJobRecord): BudgetState | undefined {
-    if (job.activityId === undefined) return undefined
-    const sidecar = domain.table('activity_sidecar').get(job.activityId) as unknown as ActivitySidecarRecord | undefined
-    if (sidecar === undefined) return undefined
-    const budget = sidecar.budget
-    if (budget === undefined || (budget.maxTokens === undefined && budget.maxCostMicros === undefined)) return undefined
-    let tokens = 0
-    let costMicros = 0
-    for (const [, row] of domain.table('activity_usage').entries()) {
-      const usage = row as unknown as ActivityUsageRecord
-      const matchesActivity = usage.activityId === job.activityId
-      const matchesRun = job.workerRunId !== undefined && usage.workerRunId === job.workerRunId
-      if (!matchesActivity && !matchesRun) continue
-      tokens += (usage.input ?? 0) + (usage.output ?? 0) + (usage.reasoning ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0)
-      costMicros += usage.costMicros ?? 0
-    }
-    const tokenExceeded = budget.maxTokens !== undefined && tokens > budget.maxTokens
-    const costExceeded = budget.maxCostMicros !== undefined && costMicros > budget.maxCostMicros
-    const exceeded = tokenExceeded || costExceeded
-    return {
-      activityId: job.activityId,
-      tokens,
-      costMicros,
-      ...(budget.maxTokens === undefined ? {} : { maxTokens: budget.maxTokens }),
-      ...(budget.maxCostMicros === undefined ? {} : { maxCostMicros: budget.maxCostMicros }),
-      exceeded,
-      ...(exceeded ? { reason: tokenExceeded && costExceeded ? 'tokens+cost' : tokenExceeded ? 'tokens' : 'cost' } : {}),
     }
   }
 
@@ -1113,7 +1020,7 @@ export class BotScheduler {
 
   private log(level: 'info' | 'warn' | 'debug', event: string, fields: Record<string, unknown>): void {
     const parts = [`dsh-bots scheduler ${event}`]
-    for (const key of ['botId', 'activityId', 'jobId', 'code', 'durationMs']) {
+    for (const key of ['botId', 'issueId', 'jobId', 'code', 'durationMs']) {
       const value = fields[key]
       if (value !== undefined) parts.push(`${key}=${String(value)}`)
     }

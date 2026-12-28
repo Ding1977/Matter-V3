@@ -1,0 +1,125 @@
+Matter Bots S8b — 执行主机 SSH（L2）隔离验收与测试证据（2026-12-26）
+
+环境与安全
+- 安装版：/Users/dylan/AItools/apps/DeepSeek Harness.app（runtime/cli/bin/dsh --version = 0.4.0-alpha.1）
+- 安装版 app.asar 中核对到以下包（版本均 0.4.0-alpha.1）：
+  @deepseek-ai/dsh-exec-host、dsh-exec-host-ssh、dsh-exec-host-ssh-config、dsh-exec-host-policy、
+  dsh-fs-exec-host、dsh-client-ui-exec-host、dsh-api-remote-access、dsh-api-remotes、dsh-client-remote-connection。
+  dsh-client-ui-exec-host README 明确「Shipped profiles leave it disabled」；其 package.json exports 指向
+  lib/index.js、client.js、typert.*；bundle cordis.patch.yml 插入 exec-host/exec-host-ssh-config/exec-host-policy/client-ui-exec-host 四行。
+- 临时 DSH_HOME + 临时 HOME（独立 ~/.ssh/config 仅假 alias），使用后清理；未读写真实 ~/.dsh/profiles、~/.ssh/config、
+  known_hosts、系统 sshd、生产 Matter/Orca、真实模型/凭据；未修改仓库外文件。
+- 临时 profile bundles：@deepseek-ai/dsh-base、@deepseek-ai/dsh-web-app、@deepseek-ai/dsh-timeline、
+  @matter/dsh-bots（link: 当前 worktree 插件）、@deepseek-ai/dsh-client-ui-exec-host、临时 probe driver（仅本次验证，已删除）。
+- 临时 HOME/.ssh/config 内容（仅假 alias，未建立 SSH 连接）：
+    Host s8b-fake
+      HostName 127.0.0.1
+      User s8b
+
+1) --dump-config 组合核对（节选）
+# == @matter/dsh-bots, patched by <TMP>/dsh/profiles/web/cordis.patch.yml
+- id: dsh-bots
+  name: '@matter/dsh-bots'
+  config:
+    botsRoot: <TMP>/bots
+    worktree:
+      basePath: <TMP>/worktrees
+    execHost:
+      enabled: true
+      aliases:
+        - s8b-fake
+# == @matter/dsh-bots
+---
+# == @deepseek-ai/dsh-client-ui-exec-host
+- id: exec-host
+  name: '@deepseek-ai/dsh-exec-host'
+# == @deepseek-ai/dsh-client-ui-exec-host, patched by <TMP>/dsh/profiles/web/cordis.patch.yml
+- id: exec-host-ssh-config
+  name: '@deepseek-ai/dsh-exec-host-ssh-config'
+  config:
+    hosts:
+      - s8b-fake
+# == @deepseek-ai/dsh-client-ui-exec-host
+- id: exec-host-policy
+  name: '@deepseek-ai/dsh-exec-host-policy'
+- id: client-ui-exec-host
+  name: '@deepseek-ai/dsh-client-ui-exec-host'
+  config:
+    workspaces: !!js dshPath('data', 'client-ui-exec-host', 'workspaces')
+
+2) 隔离 web profile 启动日志（token 已脱敏）
+dsh web: http://127.0.0.1:57730/?token=<redacted>
+
+3) 临时 probe driver 结果（真实 dshBots/execHosts/execHostPolicy/execHostOption 服务；本地 createBot + 远程 hostId 预检）
+{
+  "execHosts": {
+    "handles": [
+      "ssh-s8b-fake"
+    ],
+    "displayNames": [
+      "s8b-fake"
+    ]
+  },
+  "execHostPolicy": true,
+  "execHostOption": true,
+  "dshBotsService": true,
+  "elapsedMs": 616,
+  "initial": {
+    "revision": 0,
+    "bots": 0
+  },
+  "createdLocal": {
+    "id": "bot_1b1d58bc-a5d8-439f-a99b-a366a9c83576",
+    "hostId": "local",
+    "homeSessionState": "ready"
+  },
+  "detail": {
+    "hostId": "local",
+    "homeDir": "<TMP>/bots/iso-local",
+    "homeSessionState": "ready",
+    "rev": 2
+  },
+  "badAliasError": {
+    "code": "bots/invalid",
+    "reason": "alias-not-allowed",
+    "field": "hostId"
+  },
+  "unsupportedError": {
+    "code": "bots/invalid",
+    "reason": "unsupported-host",
+    "field": "hostId"
+  },
+  "badFormatError": {
+    "code": "bots/invalid",
+    "reason": "missing-alias",
+    "field": "hostId"
+  }
+}
+4) 插件门禁（plugins/dsh-bots npm run check = build + typecheck + test）
+- generate-typert: wrote 5 artifact(s) for @matter/dsh-bots
+- build: host + Typert artifacts + client shell (317 KiB)
+- tsc --noEmit -p tsconfig.test.json: ok
+- node:test: tests 236, suites 0, pass 236, fail 0, cancelled 0, skipped 0, todo 0
+- 其中 S8b 新增 test/exec-host.test.ts 7 项（229 原有全部保留）：
+  1. host identity helpers validate hostIds and produce host-qualified keys
+  2. remote Bot creation rejects disabled, invalid, unregistered, unreachable hosts explicitly without local fallback
+  3. createBot on ssh host prepares remote home, places Home session on that host, and isolates host identities
+  4. WorktreeManager creates, preflights, and removes remote worktrees through exec-host with host-qualified identity
+  5. remote DshAdapter Worker session selects the execution host and never falls back to local
+  6. remote Worker uses remote worktree and keeps worker_runs/Activity/outbox state on the origin host
+  7. remote Worker rejects unsupported external adapters and disabled execHost at startRun
+
+5) 根文档门禁（worktree 根目录）
+- pnpm -s run verify-md-wrap: ok
+- pnpm -s run verify-md-links: ok
+- pnpm -s run verify-doc-budgets: ok
+
+6) S8b 新增/修改依赖（plugins/dsh-bots/package.json + package-lock.json）
+- @deepseek-ai/dsh-exec-host 0.4.0-alpha.1
+- @deepseek-ai/dsh-fs-exec-host 0.4.0-alpha.1
+- @deepseek-ai/dsh-fs 0.4.0-alpha.1
+
+边界
+- 本机没有已提供且安全的真实 SSH 目标；未做真实 SSH 连接、远程 daemon 引导/已知主机信任/真机远程 Bot/Worker 冒烟。
+- 远程文件/命令/工作树/会话放置契约使用 fake execHosts 注册表在当前测试进程内对临时本地目录执行真实
+  dsh-fs-exec-host 与 exec-host 远程函数验证；不连接任何真实主机。

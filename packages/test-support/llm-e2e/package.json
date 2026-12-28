@@ -16,8 +16,8 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-llm": "0.4.0-alpha.1",
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-llm": "0.4.0-rc.1",
     "@matter/llm-accounting": "workspace:*",
     "@matter/llm-accounting-controller": "workspace:*",
     "@matter/llm-agent": "workspace:*",

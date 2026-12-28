@@ -1,0 +1,85 @@
+{
+  "url": "http://127.0.0.1:51977/?token=<redacted>",
+  "startedAt": "2026-12-28T03:21:10.213Z",
+  "screenshots": [
+    "01-agent-channel-panel-dark.png",
+    "02-channel-link-tab.png",
+    "04-light.png",
+    "03-channel-link-narrow-390.png",
+    "05-en.png"
+  ],
+  "channelPanelFacts": {
+    "present": true,
+    "text": "Agent Channels Matter API http://127.0.0.1:51978 Matter 账号登录 PAT（暂存） PAT 连接 刷新 已加载 1 个频道，实时更新已连接 · 实时 频道 CHN-1 · R5 Isolated Channel 选择频道",
+    "channelButtons": [
+      "Matter 账号登录",
+      "PAT（暂存）",
+      "连接",
+      "刷新",
+      "CHN-1 · R5 Isolated Channel"
+    ],
+    "slotErrors": 0
+  },
+  "agentChannelPanel": true,
+  "botsPanelTabs": true,
+  "channelLinkFacts": {
+    "present": true,
+    "state": "ready",
+    "rows": [
+      "room_12741f9f-4a3f-4456-88f6-2c96265df44d"
+    ],
+    "channels": [
+      "CHN-1"
+    ],
+    "unmapped": 0,
+    "openButton": true,
+    "text": "房间只保留到 Agent Channel 频道的映射与房间策略；群聊消息、请求、审批与用量由 Agent Channel 拥有。 打开 Agent Channel 面板 房间 Matter 频道 房间策略 成员 Bot R5 Ops Room room_12741f9f-4a3f-4456-88f6-2c96265df44d CHN-1 仅 @ 回复 · 深度 3 bot_3cbcb364-5536-49dc-8dd2-1ac2e72091f8",
+    "groupsPanelPresent": false,
+    "slotErrors": 0
+  },
+  "channelLinkTab": true,
+  "jumpToAgentChannels": true,
+  "emptyStateOk": true,
+  "lightFacts": {
+    "bodyBg": "rgb(255, 255, 255)",
+    "bodyColor": "rgb(15, 17, 21)",
+    "linkState": "ready",
+    "hasRow": 1,
+    "slotErrors": 0
+  },
+  "lightTheme": true,
+  "narrowFacts": {
+    "innerWidth": 390,
+    "scrollWidth": 390,
+    "noHorizontalOverflow": true,
+    "botsPanel": true,
+    "tabs": [
+      "bots",
+      "channelLinks"
+    ],
+    "linkState": "ready",
+    "slotErrors": 0
+  },
+  "narrowNoOverflow": true,
+  "enFacts": {
+    "tabs": [
+      "Bot list",
+      "Channel links"
+    ],
+    "linkState": "ready",
+    "cjkInChrome": false,
+    "hasRoomPolicy": true,
+    "slotErrors": 0
+  },
+  "englishCopy": true,
+  "consoleErrors": [],
+  "expectedAuthProbeErrors": [
+    "error: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "error: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "slotErrors": 0,
+  "ok": true,
+  "finishedAt": "2026-12-28T03:21:47.439Z"
+}

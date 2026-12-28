@@ -1,0 +1,41 @@
+{
+  "url": "http://127.0.0.1:64314/?token=<redacted>",
+  "startedAt": "2026-12-26T08:30:20.732Z",
+  "welcomeClicked": false,
+  "loginDialogVisibleBeforeDismiss": 1,
+  "loginDialogVisibleAfterDismiss": 0,
+  "afterDismissText": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n更多\n工作区\n暂无会话\n更多\n探索未至之境\n预览版\n选择工作区\n标准模式\n选择一个工作区开始",
+  "presetClicked": true,
+  "presetButtonText": "标准模式",
+  "menuItems": [
+    "标准模式处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。",
+    "聊天模式接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。",
+    "PTC 模式包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。",
+    "极简模式Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。",
+    "创造模式用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。",
+    "Probe BotIsolated V0 native probe preset"
+  ],
+  "options": [],
+  "listbox": [],
+  "buttonsAfter": [
+    "",
+    "",
+    "新会话⌥⌘N",
+    "插件",
+    "自动化任务",
+    "",
+    "更多",
+    "",
+    "",
+    "",
+    "更多",
+    "选择工作区",
+    "标准模式",
+    "",
+    ""
+  ],
+  "bodyTail": "新会话\n⌥\n⌘\nN\n插件\n自动化任务\n更多\n工作区\n暂无会话\n更多\n探索未至之境\n预览版\n选择工作区\n标准模式\n选择一个工作区开始\n标准模式\n处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。\n聊天模式\n接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。\nPTC 模式\n包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。\n极简模式\nAgent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。\n创造模式\n用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。\nProbe Bot\nIsolated V0 native probe preset",
+  "probeBotVisibleInMenu": true,
+  "consoleMessages": [],
+  "finishedAt": "2026-12-26T08:30:26.694Z"
+}

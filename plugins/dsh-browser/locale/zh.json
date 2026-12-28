@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "浏览器",
+    "description": "面向 DSH Desktop 的本地 Chromium 浏览器标签、完整页面能力与 Agent 工具。",
+    "detail": "docs/DETAIL.md"
+  }
+}

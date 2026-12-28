@@ -12,7 +12,7 @@
  */
 
 import type { Block, InlineNode, Mark } from "@matter/blocks"
-import { parseBlockArray } from "@matter/blocks"
+import { parseBlockArray, walkBlocks } from "@matter/blocks"
 import type { OurABlock, OurRich } from "./contract/types.ts"
 import { isOurAType } from "./contract/blocks.ts"
 import type { OurMark } from "./contract/marks.ts"
@@ -28,12 +28,18 @@ export function parseHostBlocks(blocksJson: string): readonly Block[] {
 }
 
 /**
- * Whether every host block belongs to the editable block subset.
+ * Whether every host block belongs to the editable block subset, walking
+ * container children recursively (an unsupported child inside a toggle makes
+ * the whole tree non-editable).
  * @param blocks - host blocks.
- * @returns true when all blocks can be represented by the editor schema.
+ * @returns true when all blocks (and nested children) can be represented by the editor schema.
  */
 export function isEditableHostBlocks(blocks: readonly Block[]): boolean {
-  return blocks.every((block) => isOurAType(block.type))
+  let editable = true
+  walkBlocks(blocks, (block) => {
+    if (!isOurAType(block.type)) editable = false
+  })
+  return editable
 }
 
 /** Convert a host inline mark to our editor mark; null when unrepresentable. */
@@ -194,6 +200,13 @@ function hostBlockToOur(block: Block): OurABlock | undefined {
         rich: hostInlineToOur(block.inline),
         ...(block.tone === undefined ? {} : { tone: block.tone }),
       }
+    case "toggle":
+      return {
+        id: block.id,
+        type: "toggle",
+        title: block.title,
+        children: hostBlocksToOur(block.children),
+      }
     default:
       return undefined
   }
@@ -221,7 +234,8 @@ export function hostBlocksToOur(blocks: readonly Block[]): readonly OurABlock[] 
  * @returns host blocks ready for updateContent.
  */
 export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly Block[]): readonly Block[] {
-  const previousById = new Map(previous.map((block) => [block.id, block]))
+  const previousById = new Map<string, Block>()
+  walkBlocks(previous, (block) => { previousById.set(block.id, block) })
   const usedIds = new Set<string>()
   let generated = 0
   const identity = (raw: string): { readonly id: string; readonly rev: number } => {
@@ -236,7 +250,7 @@ export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly
     usedIds.add(id)
     return { id, rev: (previousById.get(original)?.rev ?? 0) + 1 }
   }
-  return blocks.map((block) => {
+  const convert = (block: OurABlock): Block => {
     const { id, rev } = identity(block.id)
     switch (block.type) {
       case "paragraph":
@@ -279,6 +293,9 @@ export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly
           inline: ourRichToHost(block.rich),
           ...(block.tone === undefined ? {} : { tone: block.tone }),
         }
+      case "toggle":
+        return { id, rev, type: "toggle", title: block.title, children: block.children.map(convert) }
     }
-  })
+  }
+  return blocks.map(convert)
 }

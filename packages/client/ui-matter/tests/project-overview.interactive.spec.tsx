@@ -91,6 +91,50 @@ describe("ProjectOverviewEditor", () => {
     expect(container.textContent).not.toContain(t("editorUnsupportedBlocks"))
   })
 
+  it("mounts the editable editor for a toggle-bearing overview", async () => {
+    const blocksJson = JSON.stringify([
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "更多",
+        children: [{ id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "子段落" }] }],
+      },
+    ])
+    const source = {
+      getDocumentForEditor: (_documentId: string) =>
+        Promise.resolve({ id: "DOC-15", md: "", blocksJson, contentRev: 1 }),
+    } as unknown as MatterIssueSource
+    await act(async () => {
+      root.render(<ProjectOverviewEditor source={source} documentId="DOC-15" t={t} editable />)
+    })
+    await flush()
+    expect(container.querySelector('[data-overview-readonly="true"]')).toBeNull()
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector(".bn-toggle-frame")).toBeTruthy()
+    expect(container.textContent).toContain("更多")
+    expect(container.textContent).toContain("子段落")
+    expect(container.textContent).not.toContain(t("editorUnsupportedBlocks"))
+  })
+
+  it("keeps a toggle with an unsupported child read-only in the overview", async () => {
+    const blocksJson = JSON.stringify([
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "更多",
+        children: [{ id: "m1", rev: 1, type: "mermaid", code: "graph TD" }],
+      },
+    ])
+    const source = {
+      getDocumentForEditor: (_documentId: string) =>
+        Promise.resolve({ id: "DOC-16", md: "", blocksJson, contentRev: 1 }),
+    } as unknown as MatterIssueSource
+    await act(async () => {
+      root.render(<ProjectOverviewEditor source={source} documentId="DOC-16" t={t} editable />)
+    })
+    await flush()
+    expect(container.querySelector('[data-overview-readonly="true"]')).toBeTruthy()
+    expect(container.querySelector('[data-readonly-container="toggle"]')).toBeTruthy()
+    expect(container.querySelector('[data-readonly-unsupported="mermaid"]')?.textContent).toContain("graph TD")
+    expect(container.textContent).toContain(t("editorUnsupportedBlocks"))
+  })
+
   it("mounts the editable editor for a table-bearing overview", async () => {
     const blocksJson = JSON.stringify([
       { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },

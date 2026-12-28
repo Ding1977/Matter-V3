@@ -35,8 +35,9 @@ import {
   Minus,
   Pilcrow,
   Table,
+  ListCollapse,
 } from "lucide-react"
-import { calloutLabelsOf } from "./editor-labels.ts"
+import { calloutLabelsOf, toggleLabelsOf } from "./editor-labels.ts"
 import css from "./slash-menu.module.css"
 
 /** One slash menu row with its stable key and category. */
@@ -74,6 +75,7 @@ const SLASH_ORDER: readonly {
   { key: "bullet_list", group: "list", hint: "-" },
   { key: "numbered_list", group: "list", hint: "1." },
   { key: "check_list", group: "list", hint: "[]" },
+  { key: "toggle_list", group: "list", hint: "▸" },
   { key: "image", group: "media", hint: "" },
   { key: "quote", group: "block", hint: ">" },
   { key: "callout", group: "block", hint: "" },
@@ -121,6 +123,7 @@ const SLASH_ICONS: Readonly<Record<string, ReactElement>> = {
   bullet_list: <List size={16} strokeWidth={1.5} aria-hidden="true" />,
   numbered_list: <ListOrdered size={16} strokeWidth={1.5} aria-hidden="true" />,
   check_list: <ListTodo size={16} strokeWidth={1.5} aria-hidden="true" />,
+  toggle_list: <ListCollapse size={16} strokeWidth={1.5} aria-hidden="true" />,
   image: <Image size={16} strokeWidth={1.5} aria-hidden="true" />,
   quote: <MessageSquareQuote size={16} strokeWidth={1.5} aria-hidden="true" />,
   callout: <MessageSquareWarning size={16} strokeWidth={1.5} aria-hidden="true" />,
@@ -202,6 +205,30 @@ function slashKeySupported(schema: SlashSchemaLike | undefined, key: string): bo
 }
 
 /**
+ * Override the built-in toggle row's display copy with Matter's localized
+ * labels (BlockNote's default row inserts `toggleListItem` already, so only the
+ * title/subtext/aliases are replaced when the schema supports it).
+ * @param editor - current BlockNote editor.
+ * @param item - the default toggle row, when present.
+ * @returns the toggle row with localized copy.
+ */
+function localizedToggleItem(editor: unknown, item: SlashMenuItem | undefined): SlashMenuItem {
+  const labels = toggleLabelsOf(editor)
+  const base: SlashMenuItem = item ?? {
+    key: "toggle_list",
+    title: labels.title,
+    onItemClick: () => { insertOrUpdateBlockForSlashMenu(editor as never, { type: "toggleListItem" } as never) },
+  }
+  if (labels.title === "") return base
+  return {
+    ...base,
+    title: labels.title,
+    ...(labels.subtext === "" ? {} : { subtext: labels.subtext }),
+    ...(labels.aliases.length === 0 ? {} : { aliases: [...labels.aliases] }),
+  }
+}
+
+/**
  * Build the filtered slash rows for one query.
  * @param editor - current BlockNote editor.
  * @param query - text typed after `/`.
@@ -216,6 +243,11 @@ export function slashItemsFor(editor: unknown, query: string, commands: readonly
     const calloutItem = calloutSlashItem(editor)
     byKey.set(calloutItem.key, calloutItem)
     supported.push(calloutItem)
+  }
+  if (slashKeySupported(schema, "toggle_list")) {
+    const toggleItem = localizedToggleItem(editor, byKey.get("toggle_list"))
+    byKey.set(toggleItem.key, toggleItem)
+    if (!supported.some((item) => item.key === toggleItem.key)) supported.push(toggleItem)
   }
   const ordered: SlashMenuItem[] = []
   const placed = new Set<string>()

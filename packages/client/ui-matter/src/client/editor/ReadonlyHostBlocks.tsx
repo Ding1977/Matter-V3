@@ -2,12 +2,14 @@
  * Read-only renderer for host block trees the editable editor cannot round-trip.
  *
  * The block editor only owns the editable subset (paragraph, heading, lists,
- * todo, quote, divider, code, image, table, callout). When a document contains
- * other blocks (for example mermaid or toggle), the editor boundary degrades to
- * this renderer instead of throwing, so stored content stays visible without
- * opening an edit surface that could silently flatten it. Rendering of table
- * and callout blocks remains available here for callers that show a host tree
- * read-only.
+ * todo, quote, divider, code, image, table, callout, toggle). When a document
+ * contains other blocks (for example mermaid, or a toggle whose children hold
+ * an unsupported block), the editor boundary degrades to this renderer instead
+ * of throwing, so stored content stays visible without opening an edit surface
+ * that could silently flatten it. Container children (toggle, columns,
+ * syncedBlock) are expanded recursively; unknown blocks still show their
+ * labeled fallback note. Rendering of table and callout blocks remains
+ * available here for callers that show a host tree read-only.
  *
  * @module @matter/ui-matter/client/editor/ReadonlyHostBlocks
  */
@@ -127,6 +129,15 @@ function fallbackText(raw: Record<string, unknown>): string {
   return ""
 }
 
+/** Render the children of a host container recursively. */
+function ReadonlyChildren({ blocks }: { readonly blocks: readonly Block[] }): ReactNode {
+  return (
+    <div className={css.containerChildren}>
+      {blocks.map(child => <ReadonlyBlock key={child.id} block={child} />)}
+    </div>
+  )
+}
+
 /** Render one host block. */
 function ReadonlyBlock({ block }: { readonly block: Block }): ReactNode {
   switch (block.type) {
@@ -184,6 +195,25 @@ function ReadonlyBlock({ block }: { readonly block: Block }): ReactNode {
         </div>
       )
     }
+    case "toggle":
+      return (
+        <div className={css.container} data-readonly-container="toggle" role="group">
+          {block.title === "" ? null : <div className={css.toggleTitle}>{block.title}</div>}
+          <ReadonlyChildren blocks={block.children} />
+        </div>
+      )
+    case "columns":
+      return (
+        <div className={css.container} data-readonly-container="columns" role="group">
+          <ReadonlyChildren blocks={block.children} />
+        </div>
+      )
+    case "syncedBlock":
+      return (
+        <div className={css.container} data-readonly-container="syncedBlock" role="group">
+          <ReadonlyChildren blocks={block.children} />
+        </div>
+      )
     default: {
       const raw = block as unknown as Record<string, unknown>
       const blockType = typeof raw["type"] === "string" ? raw["type"] : "unknown"

@@ -239,6 +239,216 @@ describe("body editor host bridge", () => {
     expect(exportMarkdown(reparsed)).toBe(markdown)
   })
 
+  it("round-trips toggle host blocks with nested children, tables, callouts and lists", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      {
+        id: "tg1", rev: 2, type: "toggle", title: "外层",
+        children: [
+          { id: "p1", rev: 5, type: "paragraph", inline: [{ type: "text", text: "子段落" }] },
+          {
+            id: "tg2", rev: 3, type: "toggle", title: "内层",
+            children: [
+              { id: "p2", rev: 1, type: "paragraph", inline: [{ type: "text", text: "孙段落" }] },
+              { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },
+            ],
+          },
+          { id: "co1", rev: 1, type: "callout", tone: "warn", inline: [{ type: "text", text: "提示" }] },
+          { id: "l1", rev: 1, type: "bulletList", items: [[{ type: "text", text: "项一" }], [{ type: "text", text: "项二" }]] },
+        ],
+      },
+      { id: "p3", rev: 1, type: "paragraph", inline: [{ type: "text", text: "尾段" }] },
+    ]))
+    expect(isEditableHostBlocks(host)).toBe(true)
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    expect(editor.document.map((block) => block.type)).toEqual(["toggleListItem", "paragraph"])
+    const roundTripped = readBodyEditor(editor)
+    expect(roundTripped[0]).toMatchObject({ id: "tg1", type: "toggle", title: "外层" })
+    const toggle = roundTripped[0]
+    if (toggle?.type === "toggle") {
+      expect(toggle.children.map((child) => child.type)).toEqual(["paragraph", "toggle", "callout", "bulletList"])
+      const inner = toggle.children[1]
+      expect(inner).toMatchObject({ id: "tg2", type: "toggle", title: "内层" })
+      if (inner?.type === "toggle") {
+        expect(inner.children.map((child) => child.type)).toEqual(["paragraph", "table"])
+      }
+    }
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+    expect(saved[0]).toMatchObject({ id: "tg1", rev: 3, type: "toggle", title: "外层" })
+    if (saved[0]?.type === "toggle") {
+      expect(saved[0].children.map((child) => [child.id, child.rev, child.type])).toEqual([
+        ["p1", 6, "paragraph"],
+        ["tg2", 4, "toggle"],
+        ["co1", 2, "callout"],
+        ["l1", 2, "bulletList"],
+      ])
+      const inner = saved[0].children[1]
+      if (inner?.type === "toggle") {
+        expect(inner.children.map((child) => [child.id, child.rev, child.type])).toEqual([
+          ["p2", 2, "paragraph"],
+          ["t1", 2, "table"],
+        ])
+      }
+    }
+    expect(saved[1]).toMatchObject({ id: "p3", rev: 2, type: "paragraph" })
+  })
+
+  it("keeps toggle titles as plain text, ignores the BN open state, and survives special characters and multi-line titles", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      { id: "tg1", rev: 1, type: "toggle", title: "标题 <b>&\n第二行", children: [] },
+      { id: "tg2", rev: 1, type: "toggle", title: "", children: [] },
+      { id: "tg3", rev: 1, type: "toggle", title: "原始", children: [] },
+    ]))
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    editor.updateBlock(editor.document[0]!.id, { props: { isOpen: true } } as never)
+    expect(readBodyEditor(editor)).toMatchObject([
+      { id: "tg1", type: "toggle", title: "标题 <b>&\n第二行" },
+      { id: "tg2", type: "toggle", title: "" },
+      { id: "tg3", type: "toggle", title: "原始" },
+    ])
+    // Marks and links typed inside the title lose their semantics (plain text only).
+    editor.updateBlock(editor.document[2]!.id, {
+      content: [
+        { type: "text", text: "粗体", styles: { bold: true } },
+        { type: "text", text: "普通", styles: { italic: true } },
+      ],
+    } as never)
+    const roundTripped = readBodyEditor(editor)
+    expect(roundTripped).toMatchObject([
+      { id: "tg1", type: "toggle", title: "标题 <b>&\n第二行" },
+      { id: "tg2", type: "toggle", title: "" },
+      { id: "tg3", type: "toggle", title: "粗体普通" },
+    ])
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+    expect(saved[0]).toMatchObject({ id: "tg1", rev: 2, type: "toggle", title: "标题 <b>&\n第二行" })
+    expect("isOpen" in (saved[0] as Record<string, unknown>)).toBe(false)
+    expect(saved[1]).toMatchObject({ id: "tg2", rev: 2, type: "toggle", title: "" })
+    expect(saved[2]).toMatchObject({ id: "tg3", rev: 2, type: "toggle", title: "粗体普通" })
+  })
+
+  it("refuses a toggle whose children contain an unsupported block", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "外层",
+        children: [
+          { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "子段落" }] },
+          { id: "m1", rev: 1, type: "mermaid", code: "graph TD" },
+        ],
+      },
+    ]))
+    expect(isEditableHostBlocks(host)).toBe(false)
+    expect(() => hostBlocksToOur(host)).toThrow(/unsupported block type/)
+  })
+
+  it("assigns a fresh id and rev 1 for a newly added nested toggle child and bumps existing ids", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "外层",
+        children: [{ id: "p1", rev: 3, type: "paragraph", inline: [{ type: "text", text: "原" }] }],
+      },
+    ]))
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    const toggle = editor.document[0]!
+    editor.insertBlocks([{ type: "paragraph", content: "新增子块" }], toggle.id, "last-child")
+    const roundTripped = readBodyEditor(editor)
+    expect(roundTripped).toMatchObject([
+      {
+        id: "tg1", type: "toggle", title: "外层",
+        children: [
+          { id: "p1", type: "paragraph" },
+          { type: "paragraph" },
+        ],
+      },
+    ])
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+    expect(saved[0]?.type).toBe("toggle")
+    if (saved[0]?.type === "toggle") {
+      expect(saved[0].rev).toBe(2)
+      expect(saved[0].children[0]).toMatchObject({ id: "p1", rev: 4 })
+      expect(saved[0].children[1]?.id).not.toBe("p1")
+      expect(saved[0].children[1]?.rev).toBe(1)
+    }
+  })
+
+  it("flattens nested BlockNote list items into one host list as before", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      { id: "l1", rev: 1, type: "bulletList", items: [[{ type: "text", text: "项一" }]] },
+    ]))
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    const [first] = editor.document
+    editor.insertBlocks([{ type: "bulletListItem", content: "子项" }], first!.id, "last-child")
+    const roundTripped = readBodyEditor(editor)
+    expect(roundTripped).toHaveLength(1)
+    expect(roundTripped[0]).toMatchObject({ id: "l1", type: "bulletList" })
+    if (roundTripped[0]?.type === "bulletList") {
+      expect(roundTripped[0].items.map((item) => item[0]?.text)).toEqual(["项一", "子项"])
+    }
+  })
+
+  it("flushes indented children of a non-toggle block as following sibling blocks", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "父" }] },
+    ]))
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    editor.insertBlocks([{ type: "paragraph", content: "缩进子块" }], editor.document[0]!.id, "last-child")
+    const roundTripped = readBodyEditor(editor)
+    expect(roundTripped.map((block) => block.type)).toEqual(["paragraph", "paragraph"])
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+    expect(saved).toHaveLength(2)
+    expect(saved[1]?.type).toBe("paragraph")
+  })
+
+  it("lifts toggle children to sibling blocks when a toggle becomes a paragraph", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "标题",
+        children: [{ id: "p1", rev: 3, type: "paragraph", inline: [{ type: "text", text: "子段落" }] }],
+      },
+    ]))
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    const block = editor.document[0]!
+    editor.replaceBlocks([block.id], [
+      { id: block.id, type: "paragraph", content: block.content } as never,
+      ...(block.children as never[]),
+    ])
+    const roundTripped = readBodyEditor(editor)
+    expect(roundTripped).toMatchObject([
+      { id: "tg1", type: "paragraph" },
+      { id: "p1", type: "paragraph" },
+    ])
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(roundTripped, host))))
+    expect(saved.map((entry) => [entry.id, entry.rev, entry.type])).toEqual([
+      ["tg1", 2, "paragraph"],
+      ["p1", 4, "paragraph"],
+    ])
+  })
+
+  it("keeps nested toggle markdown stable after an editor edit and save", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      {
+        id: "outer", rev: 1, type: "toggle", title: "外",
+        children: [
+          { id: "inner", rev: 1, type: "toggle", title: "内", children: [
+            { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "内容" }] },
+          ] },
+        ],
+      },
+    ]))
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    editor.updateBlock(editor.document[0]!.id, { content: [{ type: "text", text: "改后外", styles: {} }] } as never)
+    const saved = parseBlockArray(JSON.parse(JSON.stringify(ourBlocksToHost(readBodyEditor(editor), host))))
+    expect(saved[0]).toMatchObject({ type: "toggle", title: "改后外" })
+    const markdown = exportMarkdown(saved)
+    expect(markdown).toContain("<summary>改后外</summary>")
+    expect(markdown).toContain("<summary>内</summary>")
+    const reparsed = parseMarkdown(markdown, { createBlockId: () => "new-id" })
+    expect(reparsed[0]?.type).toBe("toggle")
+    if (reparsed[0]?.type === "toggle") {
+      expect(reparsed[0].title).toBe("改后外")
+      expect(reparsed[0].children[0]?.type).toBe("toggle")
+    }
+    expect(exportMarkdown(reparsed)).toBe(markdown)
+  })
+
   it("keeps table handles available but disables merge, split and cell color features the host cannot store", () => {
     const editor = bootBodyEditor([])
     expect(editor.schema.blockSpecs.table).toBeTruthy()

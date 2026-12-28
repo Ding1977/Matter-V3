@@ -228,6 +228,90 @@ describe("IssueBodyEditor", () => {
     expect(callout).toMatchObject({ id: "co1", rev: 2, type: "callout", tone: "success" })
   })
 
+  it("mounts the editable editor for a toggle-bearing body and saves the toggle", async () => {
+    const source = createSampleIssueSource()
+    const updates: { readonly blocksJson?: string; readonly baseContentRev?: number }[] = []
+    source.getForEditor = () => Promise.resolve({
+      id: "ISS-1",
+      md: "",
+      blocksJson: JSON.stringify([
+        {
+          id: "tg1", rev: 1, type: "toggle", title: "更多",
+          children: [
+            { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "子段落" }] },
+            { id: "tg2", rev: 1, type: "toggle", title: "内层", children: [] },
+          ],
+        },
+        { id: "p2", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+      ]),
+      contentRev: 1,
+    })
+    source.updateContent = (request) => {
+      updates.push({ blocksJson: request.blocksJson, baseContentRev: request.baseContentRev })
+      return Promise.resolve({ ...detail().issue, contentRev: 2 })
+    }
+    await act(async () => {
+      root.render(<IssueBodyEditor source={source} issueId="ISS-1" md="" t={t} onSaved={() => undefined} />)
+    })
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+    expect(container.textContent).not.toContain("暂不支持编辑")
+    expect(container.querySelector(".bn-editor")).toBeTruthy()
+    expect(container.querySelector(".bn-toggle-frame")).toBeTruthy()
+    expect(container.textContent).toContain("更多")
+    expect(container.textContent).toContain("子段落")
+    expect(container.textContent).toContain("内层")
+    type EditorHost = HTMLElement & {
+      editor?: {
+        editorView?: {
+          dispatch: (tr: unknown) => void
+          posAtDOM: (node: Node, offset: number) => number
+          state: { tr: { insertText: (text: string, pos: number) => unknown } }
+        }
+      }
+    }
+    const editable = container.querySelector<EditorHost>(".tiptap.ProseMirror")
+    const view = editable?.editor?.editorView
+    expect(view).toBeTruthy()
+    const title = container.querySelector(".bn-toggle-slot .bn-inline-content") as HTMLElement
+    expect(title).toBeTruthy()
+    await act(async () => {
+      view!.dispatch(view!.state.tr.insertText("改", view!.posAtDOM(title, 0) + 2))
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    await act(async () => {
+      const section = container.querySelector('[data-matter-body-editor="inline"]') as HTMLElement
+      section.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }))
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    expect(updates.length).toBeGreaterThan(0)
+    const saved = JSON.parse(updates.at(-1)!.blocksJson ?? "[]") as { readonly id?: string; readonly type: string; readonly title?: string; readonly rev?: number; readonly children?: { readonly type: string; readonly rev?: number }[] }[]
+    const toggle = saved.find((block) => block.type === "toggle")
+    expect(toggle).toMatchObject({ id: "tg1", rev: 2, type: "toggle", title: "更多改" })
+    expect(toggle?.children?.map((child) => child.type)).toEqual(["paragraph", "toggle"])
+    expect(saved.find((block) => block.id === "p2")).toMatchObject({ rev: 2 })
+  })
+
+  it("still reports unsupported for a toggle containing an unsupported child", async () => {
+    const source = createSampleIssueSource()
+    source.getForEditor = () => Promise.resolve({
+      id: "ISS-1",
+      md: "",
+      blocksJson: JSON.stringify([
+        {
+          id: "tg1", rev: 1, type: "toggle", title: "更多",
+          children: [{ id: "m1", rev: 1, type: "mermaid", code: "flowchart LR" }],
+        },
+      ]),
+      contentRev: 1,
+    })
+    await act(async () => {
+      root.render(<IssueBodyEditor source={source} issueId="ISS-1" md="正文" t={t} onSaved={() => undefined} />)
+    })
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+    expect(container.textContent).toContain("暂不支持编辑")
+    expect(container.querySelector(".bn-editor")).toBeNull()
+  })
+
   it("renders the BlockNote editor inline in the detail without manual save controls", async () => {
     await act(async () => {
       root.render(<IssueDetailView source={createSampleIssueSource()} t={t} issueId="ISS-18" />)

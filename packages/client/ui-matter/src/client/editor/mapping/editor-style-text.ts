@@ -508,6 +508,25 @@ const ADAPT_18 = `
 }
 `
 
+/**
+ * 折叠块：BlockNote 0.57 自带 `toggleListItem` 的箭头按钮（`.bn-toggle-button`）
+ * 与展开态保持上游结构，只把颜色/悬停对齐 DSH token（次要色 → hover 交互底）。
+ * 选择器限定在 `.bn-toggle-frame` 内且要求块内容为 `toggleListItem`，不碰列表/标题。
+ */
+const ADAPT_19 = `
+.bn-root[data-color-scheme="light"] .bn-toggle-frame:has(.bn-block-content[data-content-type="toggleListItem"]) > .bn-toggle-button,
+.bn-root[data-color-scheme="dark"] .bn-toggle-frame:has(.bn-block-content[data-content-type="toggleListItem"]) > .bn-toggle-button {
+  color: var(--dsw-alias-label-tertiary);
+}
+@media (hover: hover) {
+  .bn-root[data-color-scheme="light"] .bn-toggle-frame:has(.bn-block-content[data-content-type="toggleListItem"]) > .bn-toggle-button:hover,
+  .bn-root[data-color-scheme="dark"] .bn-toggle-frame:has(.bn-block-content[data-content-type="toggleListItem"]) > .bn-toggle-button:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+`
+
 /** 元素层适配全串（按说明段顺序拼接）。 */
 export const blockNoteElementAdaptCss: string = [
   ADAPT_0,
@@ -528,6 +547,8 @@ export const blockNoteElementAdaptCss: string = [
   ADAPT_15,
   ADAPT_16,
   ADAPT_17,
+  ADAPT_18,
+  ADAPT_19,
 ].join("\n")
 
 /**

@@ -6,7 +6,10 @@ import {
   hostBlocksToOur,
   isEditableHostBlocks,
   ourBlocksToHost,
+  ourBlocksToHostWithReport,
   parseHostBlocks,
+  parseHostBlocksWithReport,
+  unsupportedBlocksReport,
 } from "../src/client/editor/host-bridge.ts"
 
 /** A host block tree covering every editable prose type. */
@@ -584,6 +587,70 @@ describe("body editor host bridge", () => {
     const emptyWritten = ourBlocksToHost(emptyRoundTrip, emptyHost)
     expect(emptyWritten.some((block) => block.type === "issueRef")).toBe(false)
     expect(parseBlockArray(JSON.parse(JSON.stringify(emptyWritten))).map((block) => block.type)).toEqual(["paragraph"])
+  })
+
+  it("reports dropped unfilled reference drafts from ourBlocksToHostWithReport while keeping ourBlocksToHost unchanged", () => {
+    const host = parseHostBlocks(JSON.stringify([
+      { id: "ir1", rev: 1, type: "issueRef", ref: "ISS-1" },
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }] },
+    ]))
+    const editor = bootBodyEditor(hostBlocksToOur(host))
+    // A brand-new empty ref is dropped; an empty ref on a previously saved
+    // block preserves the stored ref and is not counted as dropped.
+    editor.insertBlocks([{ type: "docRef", props: { ref: "" } }] as never, editor.document[1]!.id, "after")
+    const roundTripped = readBodyEditor(editor)
+    const report = ourBlocksToHostWithReport(roundTripped, host)
+    expect(report.droppedEmptyRefs).toBe(1)
+    expect(report.blocks.some((block) => block.type === "docRef")).toBe(false)
+    expect(ourBlocksToHost(roundTripped, host)).toEqual(report.blocks)
+
+    // Empty refs nested in toggle children are counted too.
+    const nestedEditor = bootBodyEditor(hostBlocksToOur(parseHostBlocks(JSON.stringify([
+      { id: "tg1", rev: 1, type: "toggle", title: "集合", children: [] },
+    ]))))
+    const toggle = nestedEditor.document[0]!
+    nestedEditor.insertBlocks([{ type: "issueRef", props: { ref: "" } }] as never, toggle.id, "last-child")
+    const nestedReport = ourBlocksToHostWithReport(readBodyEditor(nestedEditor), parseHostBlocks(JSON.stringify([
+      { id: "tg1", rev: 1, type: "toggle", title: "集合", children: [] },
+    ])))
+    expect(nestedReport.droppedEmptyRefs).toBe(1)
+
+    // Filled refs produce no dropped count.
+    const filledEditor = bootBodyEditor(hostBlocksToOur(host))
+    filledEditor.insertBlocks([{ type: "docRef", props: { ref: "DOC-2" } }] as never, filledEditor.document[0]!.id, "after")
+    expect(ourBlocksToHostWithReport(readBodyEditor(filledEditor), host).droppedEmptyRefs).toBe(0)
+  })
+
+  it("classifies unsupported block types and compat drift diagnostics", () => {
+    const editable = parseHostBlocksWithReport(JSON.stringify([
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "正文" }] },
+    ]))
+    expect(unsupportedBlocksReport(editable.blocks, editable.diagnostics)).toEqual({
+      unsupportedTypes: [], droppedBlocks: 0, droppedInline: 0, strippedFields: 0, futureVersion: false,
+    })
+
+    const drifting = parseHostBlocksWithReport(JSON.stringify({
+      blocksVersion: 3,
+      blocks: [
+        { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "说明" }], schemaVersion: 2, extra: 1 },
+        { id: "u1", rev: 1, type: "futureWidget", payload: 1 },
+        { id: "m1", rev: 1, type: "mermaid", code: "graph TD" },
+        {
+          id: "tg1", rev: 1, type: "toggle", title: "更多",
+          children: [
+            { id: "v1", rev: 1, type: "view", ref: "saved-views/table", kind: "table" },
+            { id: "p2", rev: 1, type: "paragraph", inline: [{ type: "text", text: "子段落" }] },
+          ],
+        },
+      ],
+    }))
+    expect(unsupportedBlocksReport(drifting.blocks, drifting.diagnostics)).toEqual({
+      unsupportedTypes: ["mermaid", "view"],
+      droppedBlocks: 1,
+      droppedInline: 0,
+      strippedFields: 2,
+      futureVersion: true,
+    })
   })
 
   it("keeps reference blocks editable inside a toggle child list and refuses an unsupported sibling", () => {

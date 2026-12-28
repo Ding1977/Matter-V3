@@ -9,7 +9,9 @@
  * preview toggle; no reference resolution or network request happens inside
  * the block in this round. `ref: ""` is an editorial draft placeholder only:
  * `host-bridge.ts` drops unfilled reference blocks when writing host blocks, so
- * the host's `ref: string(min1)` validation is never violated.
+ * the host's `ref: string(min1)` validation is never violated. While the ref is
+ * empty the card marks the input `aria-invalid` and shows a visible hint that
+ * the draft will not be saved; the editor reports the dropped count on save.
  *
  * @module @matter/ui-matter/client/editor/reference-block
  */
@@ -79,13 +81,20 @@ function ReferenceCard(props: ReferenceCardProps): ReactNode {
     if (draft !== refValue) onCommit({ ref: draft })
   }
   const previewOn = preview !== false
+  const unfilled = refValue === ""
   const togglePreview = (): void => {
     // Omitted and explicit `true` both render as on; a click writes an explicit
     // boolean, so `undefined -> false` and `true -> false` / `false -> true`.
     onCommit({ preview: preview === false })
   }
   return (
-    <div className={css.card} data-kind={kind} data-preview={preview === undefined ? "default" : preview ? "on" : "off"} contentEditable={false}>
+    <div
+      className={css.card}
+      data-kind={kind}
+      data-preview={preview === undefined ? "default" : preview ? "on" : "off"}
+      data-empty={unfilled ? "true" : undefined}
+      contentEditable={false}
+    >
       <span className={css.leading} aria-hidden="true">
         {kind === "issueRef"
           ? <Ticket size={16} strokeWidth={1.6} aria-hidden="true" />
@@ -98,6 +107,7 @@ function ReferenceCard(props: ReferenceCardProps): ReactNode {
         value={draft}
         placeholder={labels.placeholder}
         aria-label={labels.refLabel}
+        aria-invalid={editable && unfilled ? true : undefined}
         disabled={!editable}
         onChange={(event) => { setDraft(event.target.value) }}
         onBlur={commit}
@@ -108,6 +118,9 @@ function ReferenceCard(props: ReferenceCardProps): ReactNode {
           }
         }}
       />
+      {editable && unfilled
+        ? <span className={css.emptyHint} role="note" data-reference-empty-hint="">{labels.emptyHint}</span>
+        : null}
       {editable
         ? (
           <button

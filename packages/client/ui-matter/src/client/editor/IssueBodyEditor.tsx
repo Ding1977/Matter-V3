@@ -1,7 +1,16 @@
 /**
  * Inline issue body editor: mounts BlockNote directly in the detail page,
  * autosaves block-tree changes through updateContent, and falls back to the
- * Markdown projection when a source cannot edit or a body has unsupported blocks.
+ * Markdown projection when a source cannot edit or is still loading.
+ *
+ * When the stored tree cannot be edited (known blocks outside the editable
+ * subset, or schema drift from a newer client), the section degrades to a
+ * read-only host-block rendering with a top banner that classifies the reason
+ * (unsupported block types, hidden unknown blocks, ignored unknown fields,
+ * newer stored format). Reference blocks (`issueRef` / `docRef`) whose ref is
+ * still empty are visible drafts that the host schema rejects; the card marks
+ * them as unsaved and the section shows a top status bar with the dropped
+ * count instead of letting them disappear on the next reload.
  *
  * Conflict handling: a save that fails with a stale `contentRev` pauses
  * autosave (`blocked`) and makes the editor read-only until the user reloads.
@@ -20,7 +29,7 @@ import { FormattingToolbarController, SideMenuController } from "@blocknote/reac
 import type { Block } from "@matter/blocks"
 import type { DocumentDto, IssueDetailDto, IssueDto, MatterIssueSource } from "../contract/index.ts"
 import type { Translate } from "../locale.ts"
-import { FileText } from "lucide-react"
+import { FileText, Lock, TriangleAlert } from "lucide-react"
 import { IssueBodyProjection } from "../views/IssueBodyProjection.tsx"
 import { IssueLinksDialog } from "../views/IssueLinksDialog.tsx"
 import { IssueReferenceBody } from "../views/IssueReferenceBody.tsx"
@@ -30,7 +39,17 @@ import { CompactFormattingToolbar } from "./CompactFormattingToolbar.tsx"
 import { MatterSlashMenuController, type MatterSlashCommand } from "./slash-menu.tsx"
 import { bootBodyEditor, readBodyEditor } from "./editor.ts"
 import { installEditorStyles } from "./editor-styles.ts"
-import { hasBlockDrift, hostBlocksToOur, isEditableHostBlocks, ourBlocksToHost, parseHostBlocks, parseHostBlocksWithReport } from "./host-bridge.ts"
+import {
+  hasBlockDrift,
+  hostBlocksToOur,
+  isEditableHostBlocks,
+  ourBlocksToHostWithReport,
+  parseHostBlocks,
+  parseHostBlocksWithReport,
+  unsupportedBlocksReport,
+  type UnsupportedBlocksReport,
+} from "./host-bridge.ts"
+import { ReadonlyHostBlocks } from "./ReadonlyHostBlocks.tsx"
 import { saveErrorOf, type SaveError } from "./save-error.ts"
 import { EditorErrorAlert, EditorRemoteUpdateNotice } from "./EditorNotices.tsx"
 import { useEditorLiveChange, type LiveEditorPayload } from "./editor-live.ts"
@@ -78,7 +97,11 @@ export interface IssueBodyEditorProps {
 type EditorLoad =
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly message: string }
-  | { readonly status: "unsupported" }
+  | {
+    readonly status: "unsupported"
+    readonly blocks: readonly Block[]
+    readonly report: UnsupportedBlocksReport
+  }
   | {
     readonly status: "ready"
     readonly blocks: readonly OurABlock[]
@@ -100,28 +123,57 @@ function messageOf(error: unknown): string {
 /** Validated payload ready to render in place. */
 type ReadyPayload = Extract<EditorLoad, { readonly status: "ready" }>
 
+/** Read-only fallback state for a tree that cannot be edited in place. */
+type UnsupportedPayload = Extract<EditorLoad, { readonly status: "unsupported" }>
+
 /**
  * Validate one editor payload with schema-drift and editability checks.
+ *
+ * Schema drift (dropped unknown block or stripped unknown field) means the
+ * stored tree holds content this editor cannot write back: degrade to
+ * read-only instead of silently replacing it on the next save. The parsed
+ * tree travels with the unsupported state so the read-only view renders the
+ * known blocks (tables, callouts, toggles, references) instead of raw
+ * Markdown, and the report classifies why it degraded.
  * @param payload - blocksJson/md/contentRev read from the source.
- * @returns ready load state, or `unsupported` when the tree cannot be written back.
+ * @returns ready load state, or `unsupported` with the parsed tree and report.
  */
-function readyPayloadOf(payload: LiveEditorPayload): ReadyPayload | undefined {
+function readyPayloadOf(payload: LiveEditorPayload): ReadyPayload | UnsupportedPayload {
   const parsed = parseHostBlocksWithReport(payload.blocksJson)
   const host = parsed.blocks
-  // Schema drift (dropped unknown block or stripped unknown field) means
-  // the stored tree holds content this editor cannot write back: degrade
-  // to read-only instead of silently replacing it on the next save.
   if (hasBlockDrift(parsed.diagnostics)) {
     console.warn("[ui-matter] stored blocks drifted from the current schema:", parsed.diagnostics)
-    return undefined
+    return { status: "unsupported", blocks: host, report: unsupportedBlocksReport(host, parsed.diagnostics) }
   }
-  if (!isEditableHostBlocks(host)) return undefined
+  if (!isEditableHostBlocks(host)) {
+    return { status: "unsupported", blocks: host, report: unsupportedBlocksReport(host, parsed.diagnostics) }
+  }
   return {
     status: "ready",
     blocks: hostBlocksToOur(host),
     host,
     contentRev: payload.contentRev,
   }
+}
+
+/**
+ * Localized degradation lines for a read-only fallback, ordered from the main
+ * reason to secondary drift details. The first line is the primary reason.
+ * @param report - categorized unsupported/drift counts.
+ * @param t - dictionary lookup.
+ * @returns one or more human-readable status lines.
+ */
+function degradationLines(report: UnsupportedBlocksReport, t: Translate): readonly string[] {
+  const lines: string[] = []
+  if (report.unsupportedTypes.length > 0) {
+    lines.push(t("editorDegradedUnsupportedType", { types: report.unsupportedTypes.join(", ") }))
+  }
+  if (report.droppedBlocks > 0) lines.push(t("editorDegradedDroppedBlocks", { count: report.droppedBlocks }))
+  if (report.droppedInline > 0) lines.push(t("editorDegradedDroppedInline", { count: report.droppedInline }))
+  if (report.strippedFields > 0) lines.push(t("editorDegradedStrippedFields", { count: report.strippedFields }))
+  if (report.futureVersion) lines.push(t("editorDegradedFutureVersion"))
+  if (lines.length === 0) lines.push(t("editorDegradedUnsupportedTypeGeneric"))
+  return lines
 }
 
 /**
@@ -148,6 +200,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
   const [error, setError] = useState<SaveError | null>(null)
   const [remoteUpdate, setRemoteUpdate] = useState(false)
   const [blocked, setBlocked] = useState(false)
+  const [droppedEmptyRefs, setDroppedEmptyRefs] = useState(0)
   const [linksOpen, setLinksOpen] = useState(false)
   const closeLinks = useCallback((): void => { setLinksOpen(false) }, [])
   const slashCommands = useMemo<readonly MatterSlashCommand[]>(() => documentMode
@@ -195,6 +248,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     setError(null)
     setRemoteUpdate(false)
     setBlocked(false)
+    setDroppedEmptyRefs(0)
     if (!canEdit) return
     let alive = true
     if (draftMode) {
@@ -220,11 +274,6 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       if (!alive) return
       try {
         const next = readyPayloadOf(editor)
-        if (next === undefined) {
-          loadedTargetRef.current = targetId
-          setLoad({ status: "unsupported" })
-          return
-        }
         loadedTargetRef.current = targetId
         setLoad(next)
       } catch (caught: unknown) {
@@ -266,9 +315,10 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     const state = stateRef.current
     const liveEditor = editorRef.current
     if (liveEditor === null) return
-    const host = ourBlocksToHost(readBodyEditor(liveEditor), state.host)
-    state.host = host
-    draftChangeRef.current?.(JSON.stringify(host))
+    const written = ourBlocksToHostWithReport(readBodyEditor(liveEditor), state.host)
+    state.host = written.blocks
+    if (!disposedRef.current) setDroppedEmptyRefs(written.droppedEmptyRefs)
+    draftChangeRef.current?.(JSON.stringify(written.blocks))
   }, [])
 
   const saveNow = useCallback(async (): Promise<void> => {
@@ -296,7 +346,11 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       setRemoteUpdate(false)
     }
     try {
-      const host = ourBlocksToHost(readBodyEditor(liveEditor), state.host)
+      // Unfilled reference drafts are dropped from the host tree (the host
+      // schema requires a non-empty ref); report the count so the author sees
+      // what was not saved instead of losing the cards on the next reload.
+      const written = ourBlocksToHostWithReport(readBodyEditor(liveEditor), state.host)
+      const host = written.blocks
       const updated = documentMode
         ? await (update as NonNullable<typeof updateDocument>).call(source, {
           documentId: targetId,
@@ -321,6 +375,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
         }
         return
       }
+      setDroppedEmptyRefs(written.droppedEmptyRefs)
       if (documentMode) onDocumentSaved?.(updated as DocumentDto)
       else onSaved?.(updated as IssueDto)
       if (state.changeSeq !== seq) {
@@ -383,9 +438,9 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
     if (draftMode || !canEdit) return
     try {
       const next = readyPayloadOf(payload)
-      if (next === undefined) {
+      if (next.status === "unsupported") {
         loadedTargetRef.current = targetId
-        setLoad({ status: "unsupported" })
+        setLoad(next)
         return
       }
       const state = stateRef.current
@@ -436,6 +491,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
   }, [])
 
   const editorLocked = blocked && !draftMode
+  const degradedLines = load.status === "unsupported" ? degradationLines(load.report, t) : []
 
   // BlockNote's Mantine view carries deeply inferred schema generics; keep the
   // rendering boundary loosely typed like the official shared view factory.
@@ -476,6 +532,14 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
           </div>
         )
         : null}
+      {canEdit && droppedEmptyRefs > 0
+        ? (
+          <div className={css.refsNotice} role="status" data-editor-empty-refs="true">
+            <TriangleAlert size={14} strokeWidth={1.8} aria-hidden="true" className={css.noticeIcon} />
+            <span>{t("editorEmptyRefsDropped", { count: droppedEmptyRefs })}</span>
+          </div>
+        )
+        : null}
       {!canEdit
         ? (documentMode
           ? <IssueBodyProjection md={md} t={t} />
@@ -498,10 +562,20 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
       {canEdit && load.status === "unsupported"
         ? (
           <>
-            {documentMode
-              ? <IssueBodyProjection md={md} t={t} />
-              : <IssueReferenceBody source={source} issueId={targetId} md={md} t={t} />}
-            <p className={css.notice} role="status">{t("editorUnsupportedBlocks")}</p>
+            <div className={css.degradedBanner} role="status" data-editor-degraded="true">
+              <span className={css.noticeIcon} aria-hidden="true">
+                <Lock size={14} strokeWidth={1.8} aria-hidden="true" />
+              </span>
+              <span className={css.degradedBadge}>{t("editorDegradedReadonly")}</span>
+              <span className={css.degradedBody}>
+                {degradedLines.map((line, index) => (
+                  <span key={index} className={index === 0 ? css.degradedPrimary : css.degradedDetail}>{line}</span>
+                ))}
+              </span>
+            </div>
+            {load.blocks.length === 0
+              ? <p className={css.degradedEmpty}>{t("descriptionEmpty")}</p>
+              : <ReadonlyHostBlocks blocks={load.blocks} ariaLabel={t("detailTabBody")} className={css.degradedBlocks} />}
           </>
         )
         : null}

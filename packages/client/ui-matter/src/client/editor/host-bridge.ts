@@ -13,6 +13,8 @@
  * `ref` and the optional `preview` omission; a reference block whose `ref` is
  * still empty in the editor is an unfilled draft and is dropped on save (the
  * host requires `ref: string(min1)`), so no invalid host document is emitted.
+ * `ourBlocksToHostWithReport` reports how many unfilled references were
+ * dropped so the editor can tell the author instead of silently losing them.
  */
 
 import type { Block, BlockCompatDiagnostic, InlineNode, Mark, StoredBlocksResult } from "@matter/blocks"
@@ -58,6 +60,63 @@ export function parseHostBlocks(blocksJson: string): readonly Block[] {
  */
 export function hasBlockDrift(diagnostics: readonly BlockCompatDiagnostic[]): boolean {
   return diagnostics.length > 0
+}
+
+/**
+ * Structured reason a stored tree degraded to read-only: known blocks outside
+ * the editable subset, unknown blocks dropped by the compat reader, or unknown
+ * fields stripped from known blocks. Multiple reasons can be present at once.
+ */
+export interface UnsupportedBlocksReport {
+  /** Known but non-editable block types (for example `mermaid`, `view`), unique in document order. */
+  readonly unsupportedTypes: readonly string[]
+  /** Number of unknown block types dropped by the compat reader. */
+  readonly droppedBlocks: number
+  /** Number of unknown inline nodes or marks dropped by the compat reader. */
+  readonly droppedInline: number
+  /** Number of unknown fields stripped from known blocks, inline nodes or marks. */
+  readonly strippedFields: number
+  /** True when the stored envelope declared a newer `blocksVersion`. */
+  readonly futureVersion: boolean
+}
+
+/**
+ * Classify why a parsed host tree cannot be edited in place.
+ *
+ * Non-editable known blocks come from the parsed (post-compat) tree; drift
+ * counts come from the compat diagnostics. A tree that is editable with no
+ * diagnostics reports every count as zero.
+ * @param blocks - parsed host blocks (unknown types already dropped).
+ * @param diagnostics - compat diagnostics from {@link parseHostBlocksWithReport}.
+ * @returns the categorized reason counts.
+ */
+export function unsupportedBlocksReport(
+  blocks: readonly Block[],
+  diagnostics: readonly BlockCompatDiagnostic[],
+): UnsupportedBlocksReport {
+  const unsupportedTypes: string[] = []
+  walkBlocks(blocks, (block) => {
+    if (!isOurAType(block.type) && !unsupportedTypes.includes(block.type)) unsupportedTypes.push(block.type)
+  })
+  let droppedBlocks = 0
+  let droppedInline = 0
+  let strippedFields = 0
+  let futureVersion = false
+  for (const diagnostic of diagnostics) {
+    switch (diagnostic.kind) {
+      case "unknown-type":
+        if (diagnostic.inlineType !== undefined) droppedInline += 1
+        else droppedBlocks += 1
+        break
+      case "unknown-field":
+        strippedFields += diagnostic.fields !== undefined && diagnostic.fields.length > 0 ? diagnostic.fields.length : 1
+        break
+      case "future-version":
+        futureVersion = true
+        break
+    }
+  }
+  return { unsupportedTypes, droppedBlocks, droppedInline, strippedFields, futureVersion }
 }
 
 /**
@@ -274,6 +333,21 @@ export function hostBlocksToOur(blocks: readonly Block[]): readonly OurABlock[] 
 }
 
 /**
+ * Result of converting editor blocks to host blocks, including how many
+ * unfilled reference drafts were left out of the written tree.
+ */
+export interface OurBlocksToHostResult {
+  /** Host blocks ready for updateContent. */
+  readonly blocks: readonly Block[]
+  /**
+   * Number of reference blocks (`issueRef` / `docRef`) dropped because their
+   * editor `ref` was empty and no previously saved ref could be preserved.
+   * Also counts such blocks nested inside toggle children.
+   */
+  readonly droppedEmptyRefs: number
+}
+
+/**
  * Convert edited blocks back to host blocks, assigning stable ids and bumped
  * per-block revisions against the previous host document.
  * @param blocks - editor blocks.
@@ -281,10 +355,27 @@ export function hostBlocksToOur(blocks: readonly Block[]): readonly OurABlock[] 
  * @returns host blocks ready for updateContent.
  */
 export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly Block[]): readonly Block[] {
+  return ourBlocksToHostWithReport(blocks, previous).blocks
+}
+
+/**
+ * Convert edited blocks back to host blocks and report unfilled reference
+ * drafts that were dropped.
+ *
+ * Reference blocks whose ref is still empty (`ref: string(min1)` in the host
+ * schema) are unfilled drafts and are omitted from the written host tree; a
+ * previously saved ref is kept when the editor cleared it, so editing never
+ * emits an invalid host document or silently deletes a stored reference.
+ * @param blocks - editor blocks.
+ * @param previous - host blocks originally loaded into the editor.
+ * @returns written host blocks and the dropped unfilled-reference count.
+ */
+export function ourBlocksToHostWithReport(blocks: readonly OurABlock[], previous: readonly Block[]): OurBlocksToHostResult {
   const previousById = new Map<string, Block>()
   walkBlocks(previous, (block) => { previousById.set(block.id, block) })
   const usedIds = new Set<string>()
   let generated = 0
+  let droppedEmptyRefs = 0
   const identity = (raw: string): { readonly id: string; readonly rev: number } => {
     const original = raw.trim()
     let id = original
@@ -300,7 +391,10 @@ export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly
   const convert = (block: OurABlock): Block | undefined => {
     if (block.type === "issueRef" || block.type === "docRef") {
       const ref = block.ref === "" ? preservedRef(block, previousById) : block.ref
-      if (ref === undefined) return undefined
+      if (ref === undefined) {
+        droppedEmptyRefs += 1
+        return undefined
+      }
       const { id, rev } = identity(block.id)
       return block.preview === undefined
         ? { id, rev, type: block.type, ref }
@@ -355,11 +449,8 @@ export function ourBlocksToHost(blocks: readonly OurABlock[], previous: readonly
         }
     }
   }
-  // Reference blocks whose ref is still empty (`ref: string(min1)` in the host
-  // schema) are unfilled drafts and are omitted from the written host tree; a
-  // previously saved ref is kept when the editor cleared it, so editing never
-  // emits an invalid host document or silently deletes a stored reference.
-  return blocks.map(convert).filter((block): block is Block => block !== undefined)
+  const written = blocks.map(convert).filter((block): block is Block => block !== undefined)
+  return { blocks: written, droppedEmptyRefs }
 }
 
 /**

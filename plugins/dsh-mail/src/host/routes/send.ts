@@ -11,6 +11,7 @@ export const sendRoutes: Route[] = [
 { path: '/api/mail/send/request', mode: 'POST', schema: z.object({ draftId: id, expectedRevision: revision, requestId: rid.optional() }).strict(), run: a => a },
 { path: '/api/mail/send/get', mode: 'POST', schema: z.object({ requestId: id }).strict(), run: a => a },
 { path: '/api/mail/send/list', mode: 'POST', schema: z.object({ draftId: id.optional() }).strict(), run: a => a },
+{ path: '/api/mail/send/pending-count', mode: 'POST', schema: z.object({}).strict(), run: a => a },
 { path: '/api/mail/send/confirm', mode: 'POST', schema: z.object({ requestId: id, expectedRevision: revision, expectedDigest: z.string().min(1).max(MAX) }).strict(), run: a => a },
 { path: '/api/mail/send/decline', mode: 'POST', schema: z.object({ requestId: id }).strict(), run: a => a },
 { path: '/api/mail/send/resolve-unknown', mode: 'POST', schema: z.object({ jobId: id, outcome: z.enum(['sent', 'failed']) }).strict(), run: a => a },

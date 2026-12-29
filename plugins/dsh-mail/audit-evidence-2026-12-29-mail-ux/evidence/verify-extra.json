@@ -1,0 +1,116 @@
+{
+  "geom1440": {
+    "panes": [
+      {
+        "pane": "list",
+        "w": 380,
+        "h": 844
+      },
+      {
+        "pane": "reading",
+        "w": 780,
+        "h": 844
+      }
+    ],
+    "listColW": 224,
+    "overflowX": false
+  },
+  "composeOpen": {
+    "box": {
+      "w": 640,
+      "h": 530
+    },
+    "textareas": 1,
+    "rows": 1,
+    "firstFocused": "BUTTON",
+    "inputs": [
+      {
+        "id": "mail-compose-to",
+        "h": 32,
+        "radius": "12px"
+      },
+      {
+        "id": "mail-compose-subject",
+        "h": 32,
+        "radius": "12px"
+      },
+      {
+        "id": "mail-compose-attachment",
+        "h": 1,
+        "radius": "0px"
+      }
+    ],
+    "hint": "还需填写收件人；可以先保存草稿，发送前会提醒你。"
+  },
+  "composeNoRecipient": {
+    "status": [
+      "已保存草稿"
+    ],
+    "alertText": [],
+    "hint": "还需填写收件人；可以先保存草稿，发送前会提醒你。",
+    "hasInvalid": false,
+    "rows": 1,
+    "textareas": 1,
+    "errorText": ""
+  },
+  "noRecipientApi": [
+    "200 drafts/create {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"kind\":\"new\",\"requestId\":\"c6d88fc4-781f-4aeb-9304-b4aa2d37f0b5\",\"to\":[],\"cc\":[],\"bcc\":[],\"su",
+    "200 drafts/update {\"draftId\":\"0d7dd3edaa8a6cc5c3b6dad1da64fa47\",\"expectedRevision\":1,\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"draft-1\",\"rev\":35,"
+  ],
+  "addParagraph": {
+    "before": 1,
+    "after": 3
+  },
+  "closed": true,
+  "afterCloseText": "邮件 写邮件 收件箱 2 封邮件 Alice <alice@example.net> 12-17 Welcome to the mock mailbox Bob <bob@example.net> 12-16 Re: Quarterly report and invoice 阅读",
+  "railAfterDraft": "刷新 收件箱 草稿 已发送 垃圾邮件 已删除 归档 Projects 发送审核",
+  "fileInputCount": 1,
+  "attachment": {
+    "items": [
+      "mail-attach-test.txt 1 KB"
+    ],
+    "errors": []
+  },
+  "attachApi": [
+    "200 drafts/attachment-add {\"draftId\":\"5352cdf387fca714fdb1aa1c7e3bab65\",\"expectedRevision\":1,\"filename\":\"mail-attach-test.txt\",\"contentType\":\"text/plain\",\"dataBase64\""
+  ],
+  "attachClosed": true,
+  "draftsList": {
+    "heading": "草稿",
+    "rows": [
+      "bob@example.net 01:23 Attachment check",
+      "（无收件人） 01:23 （无主题）"
+    ]
+  },
+  "draftOpen": {
+    "previewTitle": "草稿 bob@example.net Attachment check 收件人 bob@example.net 抄送 （无） 更新时间 2026-12-29 01:23:23",
+    "iframe": true
+  },
+  "narrow": {
+    "innerW": 390,
+    "scrollW": 390,
+    "overflowX": false,
+    "panes": [
+      "reading"
+    ],
+    "layout": "two-pane",
+    "mobilePane": "reading"
+  },
+  "errors": [],
+  "light": {
+    "bg": "rgb(255, 255, 255)",
+    "layout": "two-pane",
+    "railList": true
+  },
+  "en": {
+    "text": "Mail Compose Inbox 2 message(s) Alice <alice@example.net> 12-17 Welcome to the mock mailbox Bob <bob@example.net> 12-16 Re: Quarterly report and invoice Read AI Select a message from the list.",
+    "rail": "Refresh Inbox Drafts 2 Sent Junk Trash Archive Projects Send review"
+  },
+  "enCjk": false,
+  "enCompose": {
+    "text": "Read AI Select a message from the list.",
+    "hint": "Add a recipient before sending; you can keep editing and save the draft meanwhile."
+  },
+  "enComposeCjk": false,
+  "enErrors": []
+}

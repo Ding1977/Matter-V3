@@ -106,7 +106,7 @@ async function resolveRoute(access: LlmServiceAccess): Promise<ResolvedRoute> {
     throw new MailError('capability_unavailable', 'The DSH model registry could not be read.')
   }
   if (providers.length === 0) {
-    throw new MailError('capability_unavailable', 'No AI model provider is configured in DSH.')
+    throw new MailError('capability_unavailable', 'No AI model provider is configured in DSH.', { reason: 'no_model' })
   }
   const preferred = defaultSelection(defaultModel)
   if (preferred && providers.some(provider => provider.id === preferred.provider)) return preferred
@@ -119,7 +119,7 @@ async function resolveRoute(access: LlmServiceAccess): Promise<ResolvedRoute> {
       // A failing provider catalog must not hide another working provider route.
     }
   }
-  throw new MailError('capability_unavailable', 'No AI model is available from the configured DSH providers.')
+  throw new MailError('capability_unavailable', 'No AI model is available from the configured DSH providers.', { reason: 'no_model' })
 }
 
 function failureCode(error: unknown): string {
@@ -135,15 +135,15 @@ function mapLlmFailure(code: string): MailError {
     return new MailError('rate_limited', 'The AI provider is busy or out of quota. Try again later.')
   }
   if (code === 'CONTEXT_WINDOW_EXCEEDED') {
-    return new MailError('invalid_request', 'This mail content is too long for the selected AI model.')
+    return new MailError('invalid_request', 'This mail content is too long for the selected AI model.', { reason: 'too_long' })
   }
   if (code === 'AUTH' || code === 'INVALID_CREDENTIAL' || code === 'ACCOUNT_SIGN_IN_REQUIRED'
     || code === 'ACCOUNT_TOKEN_INVALID' || code === 'MISSING_CREDENTIAL' || code === 'NO_CREDENTIAL_STORE') {
-    return new MailError('capability_unavailable', 'The AI provider is not configured. Check DSH model settings.')
+    return new MailError('capability_unavailable', 'The AI provider is not configured. Check DSH model settings.', { reason: 'no_model' })
   }
   if (code === 'NO_ADAPTER' || code === 'UNKNOWN_MODEL' || code === 'NO_DISCOVERY' || code === 'DISCOVERY_FAILED'
     || code.startsWith('INVALID_MODEL') || code === 'MODEL_UNSUPPORTED') {
-    return new MailError('capability_unavailable', 'The selected AI model is not available in DSH.')
+    return new MailError('capability_unavailable', 'The selected AI model is not available in DSH.', { reason: 'no_model' })
   }
   if (code === 'ABORTED' || code === 'TIMEOUT') {
     return new MailError('unavailable', 'The AI request timed out. Try again.')

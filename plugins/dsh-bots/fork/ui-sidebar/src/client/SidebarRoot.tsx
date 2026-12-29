@@ -6,7 +6,7 @@
  * column; drag range 264–420 → list column 208–364). The Conversation rail entry
  * shows the official `sidebar.workspaces` browser in the same mounted instance;
  * a feature entry may fill the list column through the fork-only keyed slot
- * `sidebar.rail.list` (Bots registers its Bot list keyed `dsh-bots`); an entry
+ * `sidebar.rail.list` (Bots and Mail register their lists keyed `dsh-bots` / `dsh-mail`); an entry
  * without a keyed registration shows a neutral empty state. The rail lists the
  * fixed lead entries followed by user-pinned panels (persisted by `panel-pins.ts`
  * in the fork storage key); user-pinned rail rows carry an unpin action and More
@@ -39,7 +39,7 @@ export const CONVERSATION_ENTRY_ID = '__conversation__'
 
 /** Rail lead entries in fixed order; every other panel stays reachable through More. */
 export const RAIL_ENTRY_IDS: readonly string[] = [
-  'dsh-bots', 'matter-issues', 'matter-projects', 'agent-channels',
+  'dsh-bots', 'matter-issues', 'matter-projects', 'agent-channels', 'dsh-mail',
 ]
 
 /** Format complete-build metadata for the local brand badge. */

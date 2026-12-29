@@ -390,8 +390,8 @@ export class MailStore implements MailRepository {
   }
 
   updateMessageFromBody(messageId: string, fields: MessageBodyHeaderPatch): void {
-    this.run("UPDATE messages SET subject = ?, from_json = ?, to_json = ?, cc_json = ?, bcc_json = ?, reply_to_json = ?, rfc_message_id = ?, in_reply_to = ?, references_json = ?, date = ?, body_state = 'hydrated', has_attachments = ?, updated_at = ? WHERE id = ?",
-      fields.subject, fields.from_json, fields.to_json, fields.cc_json, fields.bcc_json, fields.reply_to_json,
+    this.run("UPDATE messages SET subject = ?, preview = ?, from_json = ?, to_json = ?, cc_json = ?, bcc_json = ?, reply_to_json = ?, rfc_message_id = ?, in_reply_to = ?, references_json = ?, date = ?, body_state = 'hydrated', has_attachments = ?, updated_at = ? WHERE id = ?",
+      fields.subject, fields.preview, fields.from_json, fields.to_json, fields.cc_json, fields.bcc_json, fields.reply_to_json,
       fields.rfc_message_id, fields.in_reply_to, fields.references_json, fields.date, fields.has_attachments,
       fields.updated_at, messageId)
   }

@@ -108,16 +108,54 @@ export function splitAddressList(value: string): string[] {
   return items.flatMap(item => item.includes('<') || item.startsWith('"') ? [item] : item.split(/[\t ]+/).filter(Boolean))
 }
 
-/** Localize known host error codes; unknown faults keep their host text. */
+/**
+ * Localize known host error codes; a stable `detail.reason` refines the sentence
+ * (AI model missing, AI disabled, content too long, pending delivery) so the user
+ * gets an actionable next step instead of a generic invalid-request line.
+ */
 export function errorText(e: unknown, tr?: Translate): string {
   const code = e && typeof e === 'object' ? (e as { code?: unknown }).code : undefined
   const message = e instanceof Error ? e.message : copy(e)
   const detail = (e as { detail?: unknown } | null)?.detail
-  const server = detail && typeof detail === 'object' ? (detail as { serverCode?: unknown }).serverCode : undefined
-  if (tr && typeof code === 'string' && code !== '') {
-    const localized = tr(`error.code.${code}`, '')
-    if (localized && localized !== `error.code.${code}`) return localized
+  const record = detail && typeof detail === 'object' ? detail as { serverCode?: unknown; reason?: unknown } : undefined
+  const server = record?.serverCode
+  const reason = typeof record?.reason === 'string' ? record.reason : ''
+  if (tr) {
+    const reasonKey = reason === 'no_model' ? 'ai.error.noModel'
+      : reason === 'ai_disabled' ? 'ai.error.disabled'
+        : reason === 'too_long' ? 'ai.error.tooLong'
+          : reason === 'pending_delivery' ? 'accounts.error.pendingDelivery'
+            : ''
+    if (reasonKey !== '') {
+      const refined = tr(reasonKey, '')
+      if (refined && refined !== reasonKey) return refined
+    }
+    if (typeof code === 'string' && code !== '') {
+      const localized = tr(`error.code.${code}`, '')
+      if (localized && localized !== `error.code.${code}`) return localized
+    }
   }
   return typeof server === 'string' && server !== '' ? `${message} (${server})` : message
 }
 export function isConflict(e: unknown): boolean { return !!e && typeof e === 'object' && (e as { code?: unknown }).code === 'revision_conflict' }
+
+/** Subject prefixes that already mark a reply/forward; used to avoid stacking `回复：Re:`. */
+const REPLY_SUBJECT_PREFIXES = [/^re\s*[:：]/i, /^\u56de\u590d\s*[:：]/, /^re:/i]
+const FORWARD_SUBJECT_PREFIXES = [/^fwd?\s*[:：]/i, /^\u8f6c\u53d1\s*[:：]/]
+
+/**
+ * Prefix a reply/forward subject once; an already-prefixed subject keeps its original text.
+ * @param kind - reply/reply_all/forward.
+ * @param subject - original message subject.
+ * @param replyPrefix - localized reply prefix (`回复：`, `Re: `).
+ * @param forwardPrefix - localized forward prefix (`转发：`, `Fwd: `).
+ */
+export function prefixedSubject(kind: 'reply' | 'reply_all' | 'forward', subject: unknown, replyPrefix: string, forwardPrefix: string): string {
+  const original = copy(subject).trim()
+  if (kind === 'forward') {
+    if (FORWARD_SUBJECT_PREFIXES.some(pattern => pattern.test(original))) return original
+    return `${forwardPrefix}${original}`
+  }
+  if (REPLY_SUBJECT_PREFIXES.some(pattern => pattern.test(original))) return original
+  return `${replyPrefix}${original}`
+}

@@ -20,8 +20,9 @@ export const QUOTE_BLOCK_PREFIX = 'quote-'
  */
 export function preserveQuotedBlocks(current: readonly Block[], incoming: readonly Block[]): Block[] {
   const quotes = current.filter(block => block.id.startsWith(QUOTE_BLOCK_PREFIX))
-  if (quotes.length === 0) return [...incoming]
-  return [...incoming.filter(block => !block.id.startsWith(QUOTE_BLOCK_PREFIX)), ...quotes]
+  // User-owned blocks always survive; a submitted quote-* block is never trusted to replace the server quote.
+  const user = incoming.filter(block => !block.id.startsWith(QUOTE_BLOCK_PREFIX))
+  return quotes.length === 0 ? user : [...user, ...quotes]
 }
 
 /**

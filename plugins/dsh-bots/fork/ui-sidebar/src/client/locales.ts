@@ -15,7 +15,7 @@ export const zh = {
   'rail.conversation': '对话',
   'rail.label': '全局导航',
   'rail.emptyTitle': '暂无列表',
-  'rail.emptyHint': '这个入口没有二级列表；从左侧图标进入主面板。',
+  'rail.emptyHint': '这个入口没有自己的列表；点左侧图标即可打开主面板。',
 } satisfies Record<string, string>
 
 /** The sidebar namespace key union. */
@@ -36,7 +36,7 @@ export const en = {
   'rail.conversation': 'Conversation',
   'rail.label': 'Global navigation',
   'rail.emptyTitle': 'No list here',
-  'rail.emptyHint': 'This entry has no secondary list; open the panel from the rail icon.',
+  'rail.emptyHint': 'This entry has no list of its own; click the rail icon to open the panel.',
 } satisfies Record<SidebarKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -55,7 +55,7 @@ export const ja = {
   'rail.conversation': '会話',
   'rail.label': 'グローバルナビゲーション',
   'rail.emptyTitle': 'リストはありません',
-  'rail.emptyHint': 'この入口にサブリストはありません。レールのアイコンからパネルを開きます。',
+  'rail.emptyHint': 'この入口には専用のリストがありません。レールのアイコンをクリックするとパネルが開きます。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish copy, checked against the English keys. */
@@ -74,7 +74,7 @@ export const es = {
   'rail.conversation': 'Conversación',
   'rail.label': 'Navegación global',
   'rail.emptyTitle': 'Sin lista',
-  'rail.emptyHint': 'Esta entrada no tiene una lista secundaria; abre el panel desde el icono de la barra.',
+  'rail.emptyHint': 'Esta entrada no tiene lista propia; haz clic en el icono de la barra para abrir el panel.',
 } satisfies Record<keyof typeof en, string>
 
 /** French copy, checked against the English keys. */
@@ -93,7 +93,7 @@ export const fr = {
   'rail.conversation': 'Conversation',
   'rail.label': 'Navigation globale',
   'rail.emptyTitle': 'Aucune liste',
-  'rail.emptyHint': "Cette entrée n'a pas de liste secondaire ; ouvrez le panneau depuis l'icône de la barre.",
+  'rail.emptyHint': "Cette entrée n'a pas de liste propre ; cliquez sur l'icône de la barre pour ouvrir le panneau.",
 } satisfies Record<keyof typeof en, string>
 
 /** German copy, checked against the English keys. */
@@ -112,7 +112,7 @@ export const de = {
   'rail.conversation': 'Unterhaltung',
   'rail.label': 'Globale Navigation',
   'rail.emptyTitle': 'Keine Liste',
-  'rail.emptyHint': 'Dieser Eintrag hat keine Unterliste; öffnen Sie den Bereich über das Symbol in der Leiste.',
+  'rail.emptyHint': 'Dieser Eintrag hat keine eigene Liste; klicken Sie auf das Symbol in der Leiste, um den Bereich zu öffnen.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian copy, checked against the English keys. */
@@ -131,7 +131,7 @@ export const ru = {
   'rail.conversation': 'Диалог',
   'rail.label': 'Глобальная навигация',
   'rail.emptyTitle': 'Списка нет',
-  'rail.emptyHint': 'У этого пункта нет вложенного списка; откройте панель по значку на панели навигации.',
+  'rail.emptyHint': 'У этого пункта нет собственного списка; нажмите значок на панели навигации, чтобы открыть раздел.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese copy, checked against the English keys. */
@@ -150,7 +150,7 @@ export const pt = {
   'rail.conversation': 'Conversa',
   'rail.label': 'Navegação global',
   'rail.emptyTitle': 'Sem lista',
-  'rail.emptyHint': 'Esta entrada não tem lista secundária; abra o painel pelo ícone da barra.',
+  'rail.emptyHint': 'Esta entrada não tem uma lista própria; clique no ícone da barra para abrir o painel.',
 } satisfies Record<keyof typeof en, string>
 
 /** Build a simple test translator over one bank with `{name}` interpolation. */

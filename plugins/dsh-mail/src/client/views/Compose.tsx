@@ -8,7 +8,7 @@
  * request, never straight to the queue.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Sparkles, X } from 'lucide-react'
+import { Paperclip, Sparkles, Trash2, X } from 'lucide-react'
 import { BlockEditor } from './BlockEditor.tsx'
 import { isEditableHostBlocks } from '../domain/editor-blocks.ts'
 import { renderEmailHtml } from '../../vendor/blocks/render-html.ts'
@@ -17,10 +17,9 @@ import type { MailApi } from '../contract/api.ts'
 import type { AiActionResponse, AiReviewResult } from '../contract/ai.ts'
 import type { MailLocale } from '../domain/locale.ts'
 import { useMailTranslator } from '../domain/i18n.tsx'
-import { isBlankBlocks } from '../../domain/block-guards.ts'
 import { plainTextToBlocks } from '../../domain/plain-blocks.ts'
 import { DraftSaver, flushDraft, type DraftFields as Fields } from '../domain/draft-save.ts'
-import { errorText, splitAddressList } from '../domain/format.ts'
+import { bytes, errorText, fileToBase64, splitAddressList } from '../domain/format.ts'
 import { Button, IconButton } from './ui.tsx'
 import styles from './Compose.module.css'
 
@@ -33,6 +32,19 @@ export interface ComposeSeed {
   readonly cc?: string
   readonly subject?: string
   readonly body?: string
+  /** Stored draft already exists (for example a reply opened from drafts); quote blocks stay read-only. */
+  readonly draftId?: string
+  readonly revision?: number
+  readonly blocks?: readonly Block[]
+  readonly attachments?: readonly ComposeAttachment[]
+}
+
+/** Attachment row shown in the compose window. */
+export interface ComposeAttachment {
+  readonly id: string
+  readonly filename: string
+  readonly contentType?: string
+  readonly size?: number
 }
 
 export interface ComposeProps {
@@ -45,6 +57,16 @@ export interface ComposeProps {
 }
 
 type Status = 'idle' | 'saving' | 'saved' | 'error'
+
+/** Seed blocks for a new/reply/forward window; an empty body still gets one editable paragraph row. */
+function initialBlocks(seed: ComposeSeed): Block[] {
+  if (seed.blocks !== undefined && seed.blocks.length > 0) {
+    return [...seed.blocks, { id: 'draft-new-1', rev: 1, type: 'paragraph', inline: [] }]
+  }
+  const parsed = plainTextToBlocks(seed.body ?? '', { idPrefix: 'draft' })
+  if (parsed.length > 0) return parsed
+  return [{ id: 'draft-1', rev: 1, type: 'paragraph', inline: [] }]
+}
 
 /**
  * Render the compose window.
@@ -59,9 +81,7 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
   const [showCc, setShowCc] = useState((seed.cc ?? '') !== '')
   const [showBcc, setShowBcc] = useState(false)
   const [subject, setSubject] = useState(seed.subject ?? '')
-  const [blocks, setBlocks] = useState<Block[]>(() =>
-    plainTextToBlocks(seed.body ?? '', { idPrefix: 'draft' })
-  )
+  const [blocks, setBlocks] = useState<Block[]>(() => initialBlocks(seed))
   const blocksRef = useRef(blocks)
   blocksRef.current = blocks
   const [touched, setTouched] = useState(false)
@@ -70,6 +90,10 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
   const [status, setStatus] = useState<Status>('idle')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
+  const [attachments, setAttachments] = useState<ComposeAttachment[]>([...(seed.attachments ?? [])])
+  const [closeFailed, setCloseFailed] = useState(false)
+  const [attachmentBusy, setAttachmentBusy] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
   const [checking, setChecking] = useState(false)
   const [checkResult, setCheckResult] = useState<AiReviewResult | null>(null)
   const [checkError, setCheckError] = useState('')
@@ -117,6 +141,18 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
   const saver = saverRef.current
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; checkAbort.current?.abort(); if (timer.current) clearTimeout(timer.current); timer.current = null } }, [])
+
+  // Reply/forward drafts get the server-owned quote only after the host creates the draft.
+  // Create it as soon as the window opens so the read-only quote is visible below the user row from the start.
+  useEffect(() => {
+    if (seed.kind === 'new' || seed.draftId !== undefined) return
+    const initial = setTimeout(() => {
+      if (alive.current && !sendingRef.current && !closingRef.current) void saver.save(payload())
+    }, 150)
+    return () => clearTimeout(initial)
+    // Mount-only: the seed kind/draftId do not change for one window instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const payload = (): Fields => ({
     to: splitAddressList(toRef.current),
@@ -171,28 +207,84 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
     setter(value)
   }
 
+  // Keep the editor's real block tree (including empty paragraph rows). Blankness only
+  // decides whether a send is allowed; normalizing here swallowed the user's only row.
   const editBlocks = (next: readonly Block[]) => {
-    const normalized = isBlankBlocks(next) ? [] : [...next]
-    blocksRef.current = normalized
+    const copy = [...next]
+    blocksRef.current = copy
     markEdited()
-    setBlocks(normalized)
+    setBlocks(copy)
   }
 
-  const flushClose = async (): Promise<void> => {
+  const flushClose = async (force = false): Promise<void> => {
     if (sending || sendingRef.current || closingRef.current) return
     // A new, untouched window closes without creating an empty draft.
     if (!touchedRef.current && saver.draftId === null) {
       onClose()
       return
     }
+    // A failed save never traps the window: the second close (or the explicit discard button) closes it.
+    if (force || closeFailed) { onClose(); return }
     closingRef.current = true
     cancelTimer()
     try {
       const saved = await flushDraft(saver, payload)
       if (!alive.current) return
       if (saved) onClose()
+      else if (alive.current) setCloseFailed(true)
     } finally {
       closingRef.current = false
+    }
+  }
+
+  const addAttachment = async (file: File | undefined): Promise<void> => {
+    if (fileRef.current) fileRef.current.value = ''
+    if (!file || sending || attachmentBusy) return
+    if (file.size === 0) { setError(tr('drafts.error.emptyFile')); return }
+    const id = await saver.save(payload())
+    if (!id) { if (alive.current) setError(tr('compose.attachment.needSaved')); return }
+    setAttachmentBusy(true)
+    setError('')
+    try {
+      if (file.size > 32 * 1024 * 1024) throw new Error(tr('compose.attachment.tooLarge'))
+      const dataBase64 = await fileToBase64(file)
+      const updated = await apiRef.current('drafts/attachment-add', {
+        draftId: id,
+        expectedRevision: saver.revision,
+        filename: file.name,
+        contentType: file.type || 'application/octet-stream',
+        dataBase64,
+      }) as { revision?: unknown; attachments?: ComposeAttachment[] } | null
+      if (!alive.current) return
+      saver.adoptRevision(typeof updated?.revision === 'number' ? updated.revision : saver.revision + 1)
+      if (Array.isArray(updated?.attachments)) setAttachments(updated.attachments)
+    } catch (e) {
+      if (alive.current) {
+        const raw = e instanceof Error ? e.message : ''
+        setError(raw.includes('attachment size is invalid') || raw.includes('too many attachments') ? tr('compose.attachment.tooLarge') : errorText(e, tr))
+      }
+    } finally {
+      if (alive.current) setAttachmentBusy(false)
+    }
+  }
+
+  const removeAttachment = async (attachmentId: string): Promise<void> => {
+    if (!saver.draftId || sending || attachmentBusy) return
+    setAttachmentBusy(true)
+    setError('')
+    try {
+      const updated = await apiRef.current('drafts/attachment-remove', {
+        draftId: saver.draftId,
+        attachmentId,
+        expectedRevision: saver.revision,
+      }) as { revision?: unknown; attachments?: ComposeAttachment[] } | null
+      if (!alive.current) return
+      saver.adoptRevision(typeof updated?.revision === 'number' ? updated.revision : saver.revision + 1)
+      setAttachments(Array.isArray(updated?.attachments) ? updated.attachments : attachments.filter(item => item.id !== attachmentId))
+    } catch (e) {
+      if (alive.current) setError(errorText(e, tr))
+    } finally {
+      if (alive.current) setAttachmentBusy(false)
     }
   }
 
@@ -255,6 +347,8 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
 
   const editable = isEditableHostBlocks(blocks)
   const readonlyPreviewHtml = editable ? '' : renderEmailHtml(blocks, { title: subject.replace(/[\r\n]/g, ' '), preview: true })
+  const recipientCount = splitAddressList(to).length + splitAddressList(cc).length + splitAddressList(bcc).length
+  const missingRecipient = recipientCount === 0
   const label = tr(`compose.title.${seed.kind}`)
   const severity = (value: string) => tr(`compose.severity.${value}`)
   return <section className={styles.window} aria-label={label}>
@@ -281,6 +375,30 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
         <label className={styles.rowLabel} htmlFor="mail-compose-subject">{tr('compose.subject')}</label>
         <input id="mail-compose-subject" className={styles.rowInput} value={subject} onChange={e => edit(subjectRef, setSubject)(e.currentTarget.value)} disabled={sending} autoComplete="off" />
       </div>
+      {missingRecipient ? <p className={styles.recipientHint} data-compose-recipient-hint="" role="status">{tr('compose.recipientNeeded')}</p> : null}
+      <div className={styles.attachments} data-compose-attachments="">
+        <div className={styles.attachmentTools}>
+          <input
+            ref={fileRef}
+            id="mail-compose-attachment"
+            className={styles.fileInput}
+            type="file"
+            aria-label={tr('compose.attachment.add')}
+            disabled={sending || attachmentBusy}
+            onChange={event => { void addAttachment(event.currentTarget.files?.[0]) }}
+          />
+          <button type="button" className={styles.attachButton} disabled={sending || attachmentBusy} onClick={() => { fileRef.current?.click() }}>
+            <Paperclip size={14} aria-hidden />
+            <span>{tr('compose.attachment.add')}</span>
+          </button>
+          <span className={styles.attachmentHint}>{tr('compose.attachment.hint')}</span>
+        </div>
+        {attachments.length > 0 ? <ul className={styles.attachmentList}>{attachments.map(item => <li key={item.id} className={styles.attachmentItem}>
+          <span className={styles.attachmentName} title={item.filename}>{item.filename}</span>
+          {typeof item.size === 'number' ? <span className={styles.attachmentSize}>{bytes(item.size)}</span> : null}
+          <IconButton size="sm" variant="danger" label={tr('compose.attachment.remove')} disabled={sending || attachmentBusy} onClick={() => { void removeAttachment(item.id) }}><Trash2 size={13} aria-hidden /></IconButton>
+        </li>)}</ul> : null}
+      </div>
       <div className={styles.bodyRow}>
         {editable
           ? <div className={styles.bodyEditorScroll}>
@@ -290,6 +408,7 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
               editable={!sending}
               ariaLabel={tr('compose.body')}
               tr={(key, params) => tr(key, undefined, params)}
+              readOnlyBlock={block => block.id.startsWith('quote-')}
             />
           </div>
           : <div className={styles.bodyReadonly}>
@@ -327,10 +446,16 @@ export function Compose({ api, seed, onClose, onBusy, onSentRequest }: ComposePr
             : null}
     </section> : null}
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
+    {status === 'error' && missingRecipient ? <p className={styles.error} role="status">{tr('compose.recipientNeeded')}</p> : null}
+    {closeFailed ? <div className={styles.closeFailed} role="alert">
+      <span>{tr('compose.closeFailed')}</span>
+      <Button variant="ghost" size="sm" onClick={() => { onClose() }}>{tr('compose.discardAndClose')}</Button>
+      <Button variant="secondary" size="sm" onClick={() => { setCloseFailed(false); void flushClose(true) }}>{tr('compose.retrySave')}</Button>
+    </div> : null}
     <footer className={styles.foot}>
       <Button variant="primary" size="md" busy={sending} onClick={() => { void send() }}>{tr('compose.submitReview')}</Button>
       <Button variant="secondary" size="md" icon={<Sparkles size={15} aria-hidden />} busy={checking} disabled={sending} onClick={() => { void checkDraft() }}>{tr('compose.aiCheck')}</Button>
-      <span className={styles.status}>{status === 'saving' ? tr('compose.saving') : status === 'saved' ? tr('compose.saved') : status === 'error' ? tr('compose.saveFailed') : ''}</span>
+      <span className={styles.status}>{attachmentBusy ? tr('compose.attachment.busy') : status === 'saving' ? tr('compose.saving') : status === 'saved' ? tr('compose.saved') : status === 'error' ? tr('compose.saveFailed') : ''}</span>
     </footer>
   </section>
 }

@@ -58,7 +58,7 @@
   flex: none;
   color: var(--dsw-alias-label-tertiary);
   font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12px;
+  font: var(--dsw-font-xxs-12);
   line-height: 1.6;
 }
 
@@ -80,7 +80,7 @@
   overflow-wrap: anywhere;
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12px;
+  font: var(--dsw-font-xxs-12);
   line-height: 1.6;
   white-space: pre-wrap;
 }

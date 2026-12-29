@@ -291,17 +291,30 @@ export function createAskTools(deps: AskToolDeps): BotToolDefinition[] {
       const caller = await callerOf(exec)
       return await withAskErrors(async () => {
         await requireOwnedIssue(caller.botId, args.issueId)
-        const page = await matter.getIssueActivity({ issueId: args.issueId, limit: 100 })
         let latestAskSeq: number | undefined
         const answers: MatterActivityItem[] = []
-        for (const item of page.items) {
-          const payload = parsePayloadJson(item)
-          if (payload === undefined || payload.askId !== args.askId) continue
-          if (item.eventType === 'bots/ask') {
-            if (latestAskSeq === undefined || item.seq > latestAskSeq) latestAskSeq = item.seq
-          } else if (item.eventType === 'bots/answer') {
-            answers.push(item)
+        let beforeSeq: number | undefined
+        // Newest-first pages; stop once both the latest ask and a later answer
+        // are seen, or the page cap (10 x 100 rows) is reached.
+        for (let pageIndex = 0; pageIndex < 10; pageIndex += 1) {
+          const page = await matter.getIssueActivity({
+            issueId: args.issueId,
+            limit: 100,
+            ...(beforeSeq === undefined ? {} : { beforeSeq }),
+          })
+          for (const item of page.items) {
+            const payload = parsePayloadJson(item)
+            if (payload === undefined || payload.askId !== args.askId) continue
+            if (item.eventType === 'bots/ask') {
+              if (latestAskSeq === undefined || item.seq > latestAskSeq) latestAskSeq = item.seq
+            } else if (item.eventType === 'bots/answer') {
+              answers.push(item)
+            }
           }
+          const askSeq = latestAskSeq
+          if (askSeq !== undefined && answers.some(item => item.seq > askSeq)) break
+          if (page.nextBeforeSeq === undefined || page.items.length === 0) break
+          beforeSeq = page.nextBeforeSeq
         }
         // An answer counts only when it is later than the latest ask for this
         // askId; without an ask row in the page the earliest answer wins.

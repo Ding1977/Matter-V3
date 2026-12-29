@@ -153,7 +153,8 @@ export class FakeMatterServer {
   private channelApprovalSeq = 0
   private sseClients = new Set<ServerResponse>()
   readonly issueAssignees: Array<{ issueId: string; memberIds: readonly string[] }> = []
-  readonly timelineRows: Array<{ uid: string; issueId: string; item: Record<string, unknown>; payload: Record<string, unknown> }> = []
+  readonly timelineRows: Array<{ uid: string; issueId: string; row?: Record<string, unknown>; item: Record<string, unknown>; payload: Record<string, unknown> }> = []
+  readonly answerAskRequests: Array<{ requestId: string; issueId: string; askId: string; choices?: readonly string[]; text?: string }> = []
   readonly failNextApi = new Set<string>()
   private activitySeq = 0
   private started = false
@@ -573,6 +574,132 @@ export class FakeMatterServer {
     return issue
   }
 
+  /** Normalize one stored activity row to the wire `getActivity` item shape. */
+  private activityView(row: { item: Record<string, unknown>; payload: Record<string, unknown> }): Record<string, unknown> {
+    const item = row.item
+    return {
+      id: String(item.id ?? ''),
+      source: 'matter',
+      kind: String(item.kind ?? 'event'),
+      eventType: String(item.eventType ?? ''),
+      seq: Number(item.seq ?? 0),
+      actorId: String(item.actorId ?? ''),
+      at: Number(item.at ?? 0),
+      ...(typeof item.payloadJson === 'string' ? { payloadJson: item.payloadJson } : {}),
+    }
+  }
+
+  /** Aggregate per-issue secondary states from `timelineRows`, most recent row first. */
+  listBotStates(): Record<string, unknown>[] {
+    const issues = new Map<string, { rows: Array<{ uid: string; issueId: string; row?: Record<string, unknown>; item: Record<string, unknown>; payload: Record<string, unknown> }> }>()
+    for (const row of this.timelineRows) {
+      const entry = issues.get(row.issueId) ?? { rows: [] }
+      entry.rows.push(row)
+      issues.set(row.issueId, entry)
+    }
+    const states: Record<string, unknown>[] = []
+    for (const [issueId, group] of issues) {
+      const rows = group.rows.filter(row => String(row.item.eventType ?? '').startsWith('bots/'))
+      const bySeq = [...rows].sort((left, right) => Number(left.item.seq) - Number(right.item.seq))
+      const stateRows = bySeq.filter(row => row.item.eventType === 'bots/state')
+      const latestState = stateRows.at(-1)
+      const statePayload = latestState?.payload ?? {}
+      const state = typeof statePayload.state === 'string' ? statePayload.state : undefined
+      if (latestState === undefined && !bySeq.some(row => row.item.eventType === 'bots/ask')) continue
+      const since = typeof statePayload.since === 'number'
+        ? statePayload.since
+        : latestState === undefined ? undefined : Number(latestState.item.at ?? 0)
+      // latest `bots/ask` per askId, unanswered when no later `bots/answer` shares the askId
+      const asks = new Map<string, { row: typeof bySeq[number]; payload: Record<string, unknown> }>()
+      for (const row of bySeq) {
+        if (row.item.eventType !== 'bots/ask') continue
+        const askId = typeof row.payload.askId === 'string' ? row.payload.askId : undefined
+        if (askId === undefined) continue
+        asks.set(askId, { row, payload: row.payload })
+      }
+      let ask: Record<string, unknown> | undefined
+      for (const [askId, candidate] of asks) {
+        const answered = bySeq.some(row => row.item.eventType === 'bots/answer'
+          && row.payload.askId === askId
+          && Number(row.item.seq) > Number(candidate.row.item.seq))
+        if (answered) continue
+        ask = candidate.payload
+        break
+      }
+      const issue = this.issues.get(issueId)
+      const actorId = typeof latestState?.item.actorId === 'string' ? latestState.item.actorId : undefined
+      if (state === undefined && ask === undefined) continue
+      states.push({
+        issueId,
+        issueTitle: issue?.title ?? issueId,
+        ...(state === undefined ? {} : { state }),
+        ...(since === undefined ? {} : { since }),
+        ...(ask === undefined ? {} : { ask }),
+        ...(actorId === undefined ? {} : { actorId }),
+      })
+    }
+    // Most recent bot activity first.
+    states.sort((left, right) => {
+      const leftSeq = Math.max(...(issues.get(String(left.issueId))?.rows ?? []).map(row => Number(row.item.seq)))
+      const rightSeq = Math.max(...(issues.get(String(right.issueId))?.rows ?? []).map(row => Number(row.item.seq)))
+      return rightSeq - leftSeq
+    })
+    return states
+  }
+
+  /** Record one owner answer against the latest open ask for `askId`. */
+  answerAsk(issueId: string, askId: string, request: Record<string, unknown>): Record<string, unknown> {
+    // Insertion order is append order (mirrors Matter's `seq`); sort by it so a
+    // re-asked id picks the latest ask and an answer only covers a later ask.
+    const rows = this.timelineRows
+      .map((row, index) => ({ row, index }))
+      .filter(entry => entry.row.issueId === issueId)
+      .sort((left, right) => left.index - right.index)
+      .map(entry => entry.row)
+    const asks = rows.filter(row => row.item.eventType === 'bots/ask' && row.payload.askId === askId)
+    const latestAsk = asks.at(-1)
+    if (latestAsk === undefined) return { ok: false, code: 'ask-not-found' }
+    const latestIndex = rows.lastIndexOf(latestAsk)
+    const existing = rows.slice(latestIndex + 1).find(row => row.item.eventType === 'bots/answer' && row.payload.askId === askId)
+    if (existing !== undefined) {
+      return { ok: false, code: 'ask-already-answered', answeredAt: Number(existing.item.at ?? 0), duplicate: true }
+    }
+    const at = Date.now()
+    this.activitySeq += 1
+    const answerPayload: Record<string, unknown> = {
+      askId,
+      ...(Array.isArray(request.choices) ? { choices: request.choices } : {}),
+      ...(typeof request.text === 'string' ? { text: request.text } : {}),
+      by: 'owner',
+      at,
+    }
+    const answerItem = {
+      id: `matter:activity:${String(this.activitySeq)}`,
+      source: 'matter',
+      kind: 'event',
+      eventType: 'bots/answer',
+      seq: this.activitySeq,
+      actorId: 'owner',
+      at,
+      payloadJson: JSON.stringify(answerPayload),
+    }
+    this.timelineRows.push({ uid: `bots:answer:${issueId}:${askId}:fake`, issueId, item: answerItem, payload: answerPayload })
+    this.activitySeq += 1
+    const statePayload = { state: 'working', by: 'owner', since: at, reason: 'answer' }
+    const stateItem = {
+      id: `matter:activity:${String(this.activitySeq)}`,
+      source: 'matter',
+      kind: 'event',
+      eventType: 'bots/state',
+      seq: this.activitySeq,
+      actorId: 'owner',
+      at,
+      payloadJson: JSON.stringify(statePayload),
+    }
+    this.timelineRows.push({ uid: `bots:state:${issueId}:${askId}:answer:fake`, issueId, item: stateItem, payload: statePayload })
+    return { ok: true, answeredAt: at, duplicate: false }
+  }
+
   pushRawSse(text: string): void {
     for (const res of this.sseClients) {
       try { res.write(text) } catch { /* closed */ }
@@ -663,7 +790,13 @@ export class FakeMatterServer {
       this.handleSse(req, res, url)
       return
     }
-    if (req.method === 'POST' && (url.pathname === '/api/matterIssues/setAssignees' || url.pathname === '/api/matterIssues/appendBotTimeline')) {
+    if (req.method === 'POST' && (
+      url.pathname === '/api/matterIssues/setAssignees'
+      || url.pathname === '/api/matterIssues/appendBotTimeline'
+      || url.pathname === '/api/matterIssues/listBotStates'
+      || url.pathname === '/api/matterIssues/answerAsk'
+      || url.pathname === '/api/matterIssues/getActivity'
+    )) {
       await this.handleIssueWriteApi(req, res, url.pathname)
       return
     }
@@ -710,6 +843,67 @@ export class FakeMatterServer {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { args?: Record<string, unknown> }
     const request = (body.args?.request ?? {}) as Record<string, unknown>
     try {
+      if (pathname === '/api/matterIssues/listBotStates') {
+        if (this.failNextApi.has('listBotStates')) {
+          this.failNextApi.delete('listBotStates')
+          res.writeHead(503, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: { code: 'gateway/bad-request', message: 'injected unavailable' } }))
+          return
+        }
+        const limit = typeof request.limit === 'number' ? Math.min(100, Math.max(1, Math.floor(request.limit))) : 100
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, value: this.listBotStates() .slice(0, limit) }))
+        return
+      }
+      if (pathname === '/api/matterIssues/answerAsk') {
+        if (this.failNextApi.has('answerAsk')) {
+          this.failNextApi.delete('answerAsk')
+          res.writeHead(503, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: { code: 'gateway/bad-request', message: 'injected unavailable' } }))
+          return
+        }
+        const issueId = String(request.issueId ?? '')
+        const askId = String(request.askId ?? '')
+        const requestId = String(request.requestId ?? '')
+        this.answerAskRequests.push({ requestId, issueId, askId, choices: Array.isArray(request.choices) ? request.choices.filter((v): v is string => typeof v === 'string') : undefined, text: typeof request.text === 'string' ? request.text : undefined })
+        const answered = this.answerAsk(issueId, askId, request)
+        if (answered.ok === false && answered.code === 'ask-not-found') {
+          // Mirror the real controller's `issue/invalid` with reason ask-not-found;
+          // an already-answered ask is a normal value result carrying `code`.
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: { code: 'issue/invalid', message: 'invalid askId: ask-not-found', details: { field: 'askId', reason: 'ask-not-found' } } }))
+          return
+        }
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, value: answered }))
+        return
+      }
+      if (pathname === '/api/matterIssues/getActivity') {
+        if (this.failNextApi.has('getActivity')) {
+          this.failNextApi.delete('getActivity')
+          res.writeHead(503, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: { code: 'gateway/bad-request', message: 'injected unavailable' } }))
+          return
+        }
+        const issueId = String(request.issueId ?? '')
+        const limit = typeof request.limit === 'number' ? Math.min(100, Math.max(1, Math.floor(request.limit))) : 20
+        const beforeSeq = typeof request.beforeSeq === 'number' ? request.beforeSeq : undefined
+        const rows = this.timelineRows
+          .filter(row => row.issueId === issueId && (beforeSeq === undefined || Number(row.item.seq) < beforeSeq))
+          .sort((left, right) => Number(left.item.seq) - Number(right.item.seq))
+        const pageRows = rows.slice(Math.max(0, rows.length - limit))
+        const oldest = pageRows[0]
+        const hasOlder = rows.length > pageRows.length
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({
+          ok: true,
+          value: {
+            items: [...pageRows].reverse().map(row => this.activityView(row)),
+            ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: Number(oldest.item.seq) } : {}),
+          },
+        }))
+        return
+      }
       if (pathname === '/api/matterIssues/setAssignees') {
         if (this.failNextApi.has('setAssignees')) {
           this.failNextApi.delete('setAssignees')
@@ -738,7 +932,16 @@ export class FakeMatterServer {
         }
         const issueId = String(request.issueId ?? '')
         this.requireIssue(issueId)
-        const uid = `${String(request.event) === 'bots/step' ? 'bots:step' : 'bots:report'}:${String(request.sourceId ?? '')}`
+        const event = String(request.event ?? '')
+        const uidPrefix: Record<string, string> = {
+          'bots/step': 'bots:step',
+          'bots/report': 'bots:report',
+          'bots/state': 'bots:state',
+          'bots/ask': 'bots:ask',
+          'bots/answer': 'bots:answer',
+          'bots/wait': 'bots:wait',
+        }
+        const uid = `${uidPrefix[event] ?? event}:${String(request.sourceId ?? '')}`
         const existing = this.timelineRows.find(row => row.uid === uid)
         if (existing !== undefined) {
           res.writeHead(200, { 'content-type': 'application/json' })
@@ -749,8 +952,8 @@ export class FakeMatterServer {
         const item = {
           id: `matter:activity:${String(this.activitySeq)}`,
           source: 'matter',
-          kind: 'event',
-          eventType: String(request.event),
+          kind: event === 'bots/ask' ? 'ask' : event === 'bots/wait' ? 'wait' : 'event',
+          eventType: event,
           seq: this.activitySeq,
           actorId: String(request.actorId ?? 'USR-bot'),
           at: Number(request.at ?? Date.now()),

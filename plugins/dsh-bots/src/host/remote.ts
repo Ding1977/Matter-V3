@@ -8,8 +8,11 @@
  * `setIssueStatus`, `addIssueComment`) plus `listIssueIntents`. R5 removed the
  * self-built group message/request/send methods, the four group room CRUD
  * methods, `listAutomationRuns`, and `ingestAutomationEvent`; the read-only
- * `listChannelLinks` projects the room↔Agent Channel mapping. Bot lifecycle
- * logic lives in BotRegistry and this facade only validates and maps failures.
+ * `listChannelLinks` projects the room↔Agent Channel mapping. The secondary
+ * state/ask pair (`listIssueStates`, `answerAsk`) reads and answers Matter
+ * `bots/*` timeline events; a first successful answer wakes the owning Bot
+ * through BotWake. Bot lifecycle logic lives in BotRegistry and this facade
+ * only validates and maps failures.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'

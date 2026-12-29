@@ -214,6 +214,8 @@ export interface MailRepository {
   setFolderUidValidity(folderId: string, uidValidity: string): void
   setFolderTotal(folderId: string, total: number): void
   recountFolderTotal(folderId: string): void
+  /** Recompute a folder's unread count from its cached present messages. */
+  recountFolderUnseen(folderId: string): void
 
   // Messages
 

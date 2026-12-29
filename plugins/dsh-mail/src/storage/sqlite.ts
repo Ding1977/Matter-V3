@@ -341,6 +341,10 @@ export class MailStore implements MailRepository {
     this.run('UPDATE folders SET total = (SELECT count(*) FROM messages WHERE folder_id = folders.id AND present = 1) WHERE id = ?', folderId)
   }
 
+  recountFolderUnseen(folderId: string): void {
+    this.run('UPDATE folders SET unseen = (SELECT count(*) FROM messages WHERE folder_id = folders.id AND present = 1 AND seen = 0) WHERE id = ?', folderId)
+  }
+
   // ---------------------------------------------------------------- port: messages
 
   messageByUid(folderId: string, uidValidity: string, uid: number): { id: string } | undefined {

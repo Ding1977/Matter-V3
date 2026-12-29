@@ -17,7 +17,36 @@
 
 import { createElement, type CSSProperties, type ReactNode } from "react"
 import type { Block, InlineNode, Mark } from "@matter/blocks"
+import { CircleCheck, CircleX, FileText, Info, Ticket, TriangleAlert } from "lucide-react"
+import type { CalloutTone, ReferenceKind } from "./contract/blocks.ts"
+import { en as enDictionary, zh as zhDictionary } from "../locale.ts"
 import css from "./readonly-blocks.module.css"
+
+/** UI locale used by the read-only renderer for localized badges. */
+export type ReadonlyLocale = "zh" | "en"
+
+/** Pick one copy key for a read-only locale. */
+function readonlyText(locale: ReadonlyLocale, key: string): string {
+  const source = locale === "en" ? enDictionary : zhDictionary
+  return source[key] ?? enDictionary[key] ?? ""
+}
+
+/** Tone icon matching the editable callout renderer. */
+function toneIcon(tone: CalloutTone): ReactNode {
+  switch (tone) {
+    case "info": return <Info size={16} strokeWidth={1.6} aria-hidden="true" />
+    case "warn": return <TriangleAlert size={16} strokeWidth={1.6} aria-hidden="true" />
+    case "success": return <CircleCheck size={16} strokeWidth={1.6} aria-hidden="true" />
+    case "error": return <CircleX size={16} strokeWidth={1.6} aria-hidden="true" />
+  }
+}
+
+/** Kind icon for a read-only reference chip. */
+function referenceIcon(kind: ReferenceKind): ReactNode {
+  return kind === "issueRef"
+    ? <Ticket size={14} strokeWidth={1.6} aria-hidden="true" />
+    : <FileText size={14} strokeWidth={1.6} aria-hidden="true" />
+}
 
 /** Props for {@link ReadonlyHostBlocks}. */
 export interface ReadonlyHostBlocksProps {
@@ -27,6 +56,8 @@ export interface ReadonlyHostBlocksProps {
   readonly ariaLabel?: string
   /** Extra class applied to the read-only root. */
   readonly className?: string
+  /** UI locale for localized reference badges (defaults to `"zh"`). */
+  readonly locale?: ReadonlyLocale
 }
 
 /** Schemes an ordinary link may use; anything else renders as literal text. */
@@ -131,16 +162,16 @@ function fallbackText(raw: Record<string, unknown>): string {
 }
 
 /** Render the children of a host container recursively. */
-function ReadonlyChildren({ blocks }: { readonly blocks: readonly Block[] }): ReactNode {
+function ReadonlyChildren({ blocks, locale }: { readonly blocks: readonly Block[]; readonly locale: ReadonlyLocale }): ReactNode {
   return (
     <div className={css.containerChildren}>
-      {blocks.map(child => <ReadonlyBlock key={child.id} block={child} />)}
+      {blocks.map(child => <ReadonlyBlock key={child.id} block={child} locale={locale} />)}
     </div>
   )
 }
 
 /** Render one host block. */
-function ReadonlyBlock({ block }: { readonly block: Block }): ReactNode {
+function ReadonlyBlock({ block, locale }: { readonly block: Block; readonly locale: ReadonlyLocale }): ReactNode {
   switch (block.type) {
     case "paragraph":
       return <p className={css.paragraph}><InlineNodes nodes={block.inline} /></p>
@@ -189,44 +220,59 @@ function ReadonlyBlock({ block }: { readonly block: Block }): ReactNode {
     case "table":
       return <ReadonlyTable rows={block.rows} />
     case "callout": {
-      const tone = block.tone ?? "info"
+      const tone: CalloutTone = block.tone === "warn" || block.tone === "success" || block.tone === "error" ? block.tone : "info"
       return (
         <div className={css.callout} data-tone={tone} role="note">
-          <InlineNodes nodes={block.inline} />
+          <span className={css.calloutIcon} aria-hidden="true">{toneIcon(tone)}</span>
+          <span className={css.calloutBody}><InlineNodes nodes={block.inline} /></span>
         </div>
       )
     }
-    case "toggle":
+    case "toggle": {
+      const count = block.children.length
       return (
         <div className={css.container} data-readonly-container="toggle" role="group">
-          {block.title === "" ? null : <div className={css.toggleTitle}>{block.title}</div>}
-          <ReadonlyChildren blocks={block.children} />
+          {block.title === "" ? null : (
+            <div className={css.toggleTitle}>
+              <span className={css.toggleChevron} aria-hidden="true">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M4 2.5 8.5 6 4 9.5Z" /></svg>
+              </span>
+              <span>{block.title}</span>
+              {count > 0
+                ? <span className={css.toggleCount} data-readonly-toggle-count={String(count)}>{readonlyText(locale, "toggleChildCount").replace("{count}", String(count))}</span>
+                : null}
+            </div>
+          )}
+          <ReadonlyChildren blocks={block.children} locale={locale} />
         </div>
       )
+    }
     case "issueRef":
       return (
-        <div className={css.reference} data-reference-kind="issueRef" role="note">
-          <span className={css.referenceKind}>{block.type}</span>
+        <div className={css.reference} data-reference-kind="issueRef" role="note" title={`${readonlyText(locale, "referenceIssueTooltip")} ${block.ref}`}>
+          <span className={css.referenceIcon} aria-hidden="true">{referenceIcon("issueRef")}</span>
+          <span className={css.referenceKind}>{readonlyText(locale, "referenceIssueTitle")}</span>
           <span className={css.referenceRef}>{block.ref}</span>
         </div>
       )
     case "docRef":
       return (
-        <div className={css.reference} data-reference-kind="docRef" role="note">
-          <span className={css.referenceKind}>{block.type}</span>
+        <div className={css.reference} data-reference-kind="docRef" role="note" title={`${readonlyText(locale, "referenceDocTooltip")} ${block.ref}`}>
+          <span className={css.referenceIcon} aria-hidden="true">{referenceIcon("docRef")}</span>
+          <span className={css.referenceKind}>{readonlyText(locale, "referenceDocTitle")}</span>
           <span className={css.referenceRef}>{block.ref}</span>
         </div>
       )
     case "columns":
       return (
         <div className={css.container} data-readonly-container="columns" role="group">
-          <ReadonlyChildren blocks={block.children} />
+          <ReadonlyChildren blocks={block.children} locale={locale} />
         </div>
       )
     case "syncedBlock":
       return (
         <div className={css.container} data-readonly-container="syncedBlock" role="group">
-          <ReadonlyChildren blocks={block.children} />
+          <ReadonlyChildren blocks={block.children} locale={locale} />
         </div>
       )
     default: {
@@ -250,11 +296,11 @@ function ReadonlyBlock({ block }: { readonly block: Block }): ReactNode {
  * @returns the read-only block group.
  */
 export function ReadonlyHostBlocks(props: ReadonlyHostBlocksProps): ReactNode {
-  const { blocks, ariaLabel, className } = props
+  const { blocks, ariaLabel, className, locale = "zh" } = props
   const rootClass = className === undefined ? css.root : `${css.root} ${className}`
   return (
     <div className={rootClass} role="group" aria-label={ariaLabel} data-matter-readonly-blocks="">
-      {blocks.map(block => <ReadonlyBlock key={block.id} block={block} />)}
+      {blocks.map(block => <ReadonlyBlock key={block.id} block={block} locale={locale} />)}
     </div>
   )
 }

@@ -83,3 +83,12 @@
   line-height: 1;
   letter-spacing: -0.02em;
 }
+
+/* F4 notice: inline formatting is disabled inside table cells / toggle titles. */
+.plainOnlyHint {
+  padding: 0 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  line-height: 28px;
+  white-space: nowrap;
+}

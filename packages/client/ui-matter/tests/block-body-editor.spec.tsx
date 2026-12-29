@@ -12,6 +12,61 @@ import { installDomShims } from "./dom-env.ts"
 
 const STYLE_REGISTRY = Symbol.for("@matter/ui-matter/editor-styles")
 
+/** Minimal ProseMirror node shape the editor probes walk. */
+interface ProbeNode {
+  readonly isText?: boolean
+  readonly text?: string
+  readonly type: { readonly name: string }
+  readonly childCount: number
+  readonly marks?: readonly { readonly type: { readonly name: string } }[]
+}
+
+/** Minimal ProseMirror state shape the editor probes read. */
+interface ProbeState {
+  readonly doc: {
+    readonly descendants: (fn: (node: ProbeNode, pos: number) => void) => void
+    readonly resolve: (pos: number) => unknown
+  }
+  readonly tr: { readonly setSelection: (selection: unknown) => unknown }
+  readonly selection: { readonly constructor: { near: (pos: unknown) => unknown } }
+}
+
+/** Minimal BlockNote/ProseMirror editor shape the editor probes drive. */
+interface ProbeEditor {
+  readonly view: {
+    readonly state: ProbeState
+    readonly dispatch: (tr: unknown) => void
+  }
+}
+
+/** Read the BlockNote editor attached to the rendered ProseMirror host element. */
+function probeEditorOf(container: HTMLElement): ProbeEditor {
+  const editable = container.querySelector<HTMLElement & { editor?: ProbeEditor }>(".tiptap.ProseMirror")
+  const editor = editable?.editor
+  expect(editor).toBeTruthy()
+  return editor!
+}
+
+/** Place the ProseMirror selection on the text node equal to `text` (near its start). */
+function selectProbeText(editor: ProbeEditor, text: string): void {
+  let pos = -1
+  editor.view.state.doc.descendants((node, p) => {
+    if (node.isText === true && node.text === text) pos = p
+  })
+  expect(pos).toBeGreaterThanOrEqual(0)
+  const selection = editor.view.state.selection.constructor.near(editor.view.state.doc.resolve(pos + 1))
+  editor.view.dispatch(editor.view.state.tr.setSelection(selection))
+}
+
+/** JSON mark names on the text node equal to `text`. */
+function marksOfProbeText(editor: ProbeEditor, text: string): string {
+  let out = ""
+  editor.view.state.doc.descendants((node) => {
+    if (node.isText === true && node.text === text) out = JSON.stringify((node.marks ?? []).map((mark) => mark.type.name))
+  })
+  return out
+}
+
 /** Drop the shared style ownership registry between isolated tests. */
 function clearStyleRegistry(): void {
   delete (globalThis as unknown as Record<symbol, unknown>)[STYLE_REGISTRY]
@@ -155,7 +210,7 @@ describe("BlockBodyEditor", () => {
     expect(container.querySelector('[data-readonly-unsupported="mermaid"]')?.textContent).toContain("graph TD")
   })
 
-  it("renders a tone-less callout as info and does not emit a change without edits", async () => {
+  it("renders a tone-less callout as info, hides the tone picker until opened, and emits no change without edits", async () => {
     const onChange = vi.fn()
     const blocks = hostBlocks([
       { id: "co1", rev: 1, type: "callout", inline: [{ type: "text", text: "无语气" }] },
@@ -166,8 +221,11 @@ describe("BlockBodyEditor", () => {
     expect(container.querySelector(".bn-editor")).toBeTruthy()
     const card = container.querySelector("[data-tone]")
     expect(card?.getAttribute("data-tone")).toBe("info")
-    const pressed = container.querySelector('[role="group"] button[aria-pressed="true"]')
-    expect(pressed?.getAttribute("title")).toBe("Info")
+    // The tone picker is no longer a permanent 4-button row: only the current-tone trigger shows at rest.
+    expect(container.querySelector('[data-callout-tone-menu]')).toBeNull()
+    const trigger = container.querySelector<HTMLButtonElement>("[data-callout-tone-trigger]")
+    expect(trigger?.getAttribute("aria-label")).toBe("Callout tone: Info")
+    expect(container.querySelectorAll('[data-callout-tone-menu] [aria-pressed="true"]')).toHaveLength(0)
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
     expect(onChange).not.toHaveBeenCalled()
   })
@@ -184,8 +242,15 @@ describe("BlockBodyEditor", () => {
     expect(container.querySelector(".bn-editor")).toBeTruthy()
     expect(container.querySelector("[data-tone]")).toBeTruthy()
     expect(container.textContent).toContain("提示内容")
-    const toneButtons = container.querySelectorAll('[role="group"] button')
-    expect(toneButtons.length).toBeGreaterThanOrEqual(4)
+    // The tone choices live behind the trigger: open the picker, then pick "错误".
+    const trigger = container.querySelector<HTMLButtonElement>("[data-callout-tone-trigger]")
+    expect(trigger).toBeTruthy()
+    await act(async () => {
+      trigger!.click()
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    const toneButtons = container.querySelectorAll('[data-callout-tone-menu] button')
+    expect(toneButtons).toHaveLength(4)
     const errorButton = Array.from(toneButtons).find((button) => button.getAttribute("aria-label")?.includes("错误") || button.getAttribute("title") === "Error")
     expect(errorButton).toBeTruthy()
     await act(async () => {
@@ -212,24 +277,29 @@ describe("BlockBodyEditor", () => {
     expect(container.querySelector('[data-matter-readonly-blocks=""]')).toBeNull()
     expect(container.querySelectorAll('[data-content-type="issueRef"]')).toHaveLength(1)
     expect(container.querySelectorAll('[data-content-type="docRef"]')).toHaveLength(1)
-    expect(container.textContent).toContain("工单引用")
-    expect(container.textContent).toContain("文档引用")
-    const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('[data-content-type="issueRef"] input, [data-content-type="docRef"] input'))
-    expect(inputs).toHaveLength(2)
-    expect(inputs[0]?.value).toBe("ISS-123")
-    expect(inputs[1]?.value).toBe("DOC-456")
+    // Chips show only the icon + ref at rest: no permanent input, badge or preview button.
+    const issueChip = container.querySelector<HTMLButtonElement>('[data-content-type="issueRef"] [data-reference-chip]')
+    const docChip = container.querySelector<HTMLButtonElement>('[data-content-type="docRef"] [data-reference-chip]')
+    expect(issueChip?.textContent).toContain("ISS-123")
+    expect(docChip?.textContent).toContain("DOC-456")
+    expect(container.querySelectorAll('[data-content-type="issueRef"] input, [data-content-type="docRef"] input')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-reference-popover]')).toHaveLength(0)
+    expect(issueChip?.getAttribute("title")).toContain("ISS-123")
     expect(onChange).not.toHaveBeenCalled()
-    const previewButton = container.querySelector<HTMLButtonElement>('[data-content-type="docRef"] button')
-    expect(previewButton?.getAttribute("aria-pressed")).toBe("true")
-    // Edit the issueRef ref: input commits on blur/Enter.
+    // Clicking the issueRef chip opens the popover editor; Enter commits the ref.
     await act(async () => {
-      const input = inputs[0]!
+      issueChip!.click()
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
+    })
+    const popoverInput = container.querySelector<HTMLInputElement>('[data-content-type="issueRef"] [data-reference-popover] input')
+    expect(popoverInput?.value).toBe("ISS-123")
+    await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set
-      setter?.call(input, "ISS-999")
-      input.dispatchEvent(new Event("input", { bubbles: true }))
+      setter?.call(popoverInput, "ISS-999")
+      popoverInput!.dispatchEvent(new Event("input", { bubbles: true }))
     })
     await act(async () => {
-      inputs[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+      popoverInput!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
       await new Promise((resolve) => { setTimeout(resolve, 30) })
     })
     expect(onChange).toHaveBeenCalled()
@@ -237,7 +307,15 @@ describe("BlockBodyEditor", () => {
     const savedIssue = emitted.find((block) => block.type === "issueRef")
     expect(savedIssue).toMatchObject({ id: "ir1", rev: 2, type: "issueRef", ref: "ISS-999" })
     expect("preview" in (savedIssue as Record<string, unknown>)).toBe(false)
-    // Toggle the docRef preview off (rev bumps again against the emitted snapshot).
+    expect(container.querySelector('[data-reference-popover]')).toBeNull()
+    // Open the docRef popover and toggle the preview off there.
+    await act(async () => {
+      docChip!.click()
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
+    })
+    const previewButton = container.querySelector<HTMLButtonElement>('[data-content-type="docRef"] [data-reference-popover] button')
+    expect(previewButton?.getAttribute("aria-pressed")).toBe("true")
+    expect(previewButton?.getAttribute("aria-label")).toBe("隐藏预览卡片")
     await act(async () => {
       previewButton!.click()
       await new Promise((resolve) => { setTimeout(resolve, 30) })
@@ -245,7 +323,11 @@ describe("BlockBodyEditor", () => {
     emitted = onChange.mock.calls.at(-1)?.[0] as readonly Block[]
     const savedDoc = emitted.find((block) => block.type === "docRef")
     expect(savedDoc).toMatchObject({ id: "dr1", rev: 4, type: "docRef", ref: "DOC-456", preview: false })
-    expect(container.querySelector<HTMLButtonElement>('[data-content-type="docRef"] button')?.getAttribute("aria-pressed")).toBe("false")
+    expect(container.querySelector<HTMLButtonElement>('[data-content-type="docRef"] [data-reference-popover] button')?.getAttribute("aria-pressed")).toBe("false")
+    expect(container.querySelector<HTMLButtonElement>('[data-content-type="docRef"] [data-reference-popover] button')?.getAttribute("aria-label")).toBe("显示预览卡片")
+    // Preview-off is visible on the chip itself, not only inside the popover.
+    expect(container.querySelector('[data-content-type="docRef"] [data-preview="off"]')).toBeTruthy()
+    expect(container.querySelector('[data-content-type="docRef"] [data-preview="off"] [data-reference-chip]')?.getAttribute("title")).toContain("预览关闭")
   })
 
   it("keeps reference blocks insertable, removable and copyable through BlockNote's full-HTML clipboard", async () => {
@@ -298,11 +380,19 @@ describe("BlockBodyEditor", () => {
     })
     const issueCard = container.querySelector('[data-content-type="issueRef"] [data-empty="true"]')
     expect(issueCard).toBeTruthy()
-    expect(issueCard?.textContent).toContain("No id — won’t be saved")
-    expect(issueCard?.querySelector<HTMLInputElement>("input")?.getAttribute("aria-invalid")).toBe("true")
-    // A filled card stays clean.
+    const issueChip = issueCard?.querySelector<HTMLButtonElement>("[data-reference-chip]")
+    expect(issueChip?.textContent).toContain("Reference work item")
+    expect(issueChip?.getAttribute("aria-invalid")).toBe("true")
+    // Opening the empty draft's popover shows the input + unsaved hint.
+    await act(async () => {
+      issueChip!.click()
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
+    })
+    expect(issueCard?.querySelector<HTMLInputElement>("[data-reference-popover] input")?.getAttribute("aria-invalid")).toBe("true")
+    expect(issueCard?.querySelector("[data-reference-empty-hint]")?.textContent).toBe("No id — won’t be saved")
+    // A filled chip stays clean.
     expect(container.querySelector('[data-content-type="docRef"] [data-empty]')).toBeNull()
-    expect(container.querySelector('[data-content-type="docRef"] input')?.getAttribute("aria-invalid")).toBeNull()
+    expect(container.querySelector('[data-content-type="docRef"] [data-reference-chip]')?.getAttribute("aria-invalid")).toBeNull()
     // The emitted host tree still omits the unfilled draft (host schema min(1)).
     const emitted = (onChange.mock.calls.at(-1)?.[0] ?? []) as readonly { readonly type: string }[]
     expect(emitted.some((block) => block.type === "issueRef")).toBe(false)
@@ -320,10 +410,136 @@ describe("BlockBodyEditor", () => {
     expect(container.querySelector(".bn-editor")).toBeTruthy()
     const card = container.querySelector('[data-content-type="docRef"]')
     expect(card).toBeTruthy()
-    expect(card?.textContent).toContain("Document reference")
-    expect(card?.querySelector<HTMLInputElement>("input")?.getAttribute("aria-label")).toBe("Document reference id")
-    expect(card?.querySelector<HTMLButtonElement>("button")?.getAttribute("aria-label")).toBe("Show preview card")
+    const chip = card?.querySelector<HTMLButtonElement>("[data-reference-chip]")
+    expect(chip?.textContent).toContain("DOC-456")
+    expect(chip?.getAttribute("title")).toBe("Document DOC-456 (preview off)")
     expect(card?.querySelector("[data-preview]")?.getAttribute("data-preview")).toBe("off")
+    // The ref input and preview toggle live in the popover opened by clicking the chip.
+    await act(async () => {
+      chip!.click()
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
+    })
+    expect(card?.querySelector<HTMLInputElement>("[data-reference-popover] input")?.getAttribute("aria-label")).toBe("Document reference id")
+    expect(card?.querySelector<HTMLButtonElement>("[data-reference-popover] button")?.getAttribute("aria-label")).toBe("Show preview card")
+  })
+
+  it("opens toggles by default, persists only an explicit collapse to localStorage, and shows the child count while collapsed", async () => {
+    window.localStorage.clear()
+    const onChange = vi.fn()
+    const blocks = hostBlocks([
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "更多",
+        children: [
+          { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "子一" }] },
+          { id: "p2", rev: 1, type: "paragraph", inline: [{ type: "text", text: "子二" }] },
+        ],
+      },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={onChange} />)
+    })
+    const frame = container.querySelector<HTMLElement>(".bn-toggle-frame")
+    const button = container.querySelector<HTMLButtonElement>(".bn-toggle-button")
+    expect(frame?.getAttribute("data-toggle-open")).toBe("true")
+    expect(button?.getAttribute("aria-expanded")).toBe("true")
+    expect(button?.getAttribute("aria-label")).toBe("收起")
+    expect(container.querySelector(".matter-toggle-count")?.textContent).toBe("")
+    expect(window.localStorage.getItem("toggle-tg1")).toBeNull()
+    // Collapse: view state goes to localStorage, the count appears in the title row.
+    await act(async () => {
+      button!.click()
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    expect(container.querySelector(".bn-toggle-frame")?.getAttribute("data-toggle-open")).toBe("false")
+    expect(container.querySelector(".bn-toggle-button")?.getAttribute("aria-expanded")).toBe("false")
+    expect(container.querySelector(".bn-toggle-button")?.getAttribute("aria-label")).toBe("展开")
+    expect(container.querySelector(".matter-toggle-count")?.textContent).toBe("2 项")
+    expect(window.localStorage.getItem("toggle-tg1")).toBe("false")
+    // Expanding clears the count again.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(".bn-toggle-button")!.click()
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+    })
+    expect(container.querySelector(".bn-toggle-frame")?.getAttribute("data-toggle-open")).toBe("true")
+    expect(container.querySelector(".matter-toggle-count")?.textContent).toBe("")
+    expect(window.localStorage.getItem("toggle-tg1")).toBe("true")
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("shows the localized child count in English for a collapsed toggle", async () => {
+    window.localStorage.clear()
+    window.localStorage.setItem("toggle-tg1", "false")
+    const blocks = hostBlocks([
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "More",
+        children: [{ id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "child" }] }],
+      },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={() => undefined} locale="en" />)
+    })
+    expect(container.querySelector(".matter-toggle-count")?.textContent).toBe("1 items")
+    expect(container.querySelector(".bn-toggle-button")?.getAttribute("aria-label")).toBe("Expand")
+  })
+
+  it("creates a plain paragraph child when pressing Enter in an open toggle title instead of nesting another toggle", async () => {
+    window.localStorage.clear()
+    const blocks = hostBlocks([
+      { id: "tg1", rev: 1, type: "toggle", title: "标题", children: [] },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={() => undefined} />)
+    })
+    expect(container.querySelector(".bn-toggle-frame")?.getAttribute("data-toggle-open")).toBe("true")
+    const editable = container.querySelector(".tiptap.ProseMirror") as HTMLElement
+    const pm = probeEditorOf(container)
+    selectProbeText(pm, "标题")
+    editable.focus()
+    await act(async () => {
+      editable.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }))
+      await new Promise((resolve) => { setTimeout(resolve, 40) })
+    })
+    const seen: { type: string; text: string }[] = []
+    pm.view.state.doc.descendants((node) => { seen.push({ type: node.type.name, text: node.text ?? "" }) })
+    // The toggle keeps its title and gains a plain paragraph child; no second toggle node is created.
+    expect(seen.filter((entry) => entry.type === "toggleListItem")).toHaveLength(1)
+    expect(seen.filter((entry) => entry.type === "paragraph")).toHaveLength(1)
+  })
+
+  it("blocks inline-mark shortcuts inside table cells and toggle titles while leaving prose editable", async () => {
+    const blocks = hostBlocks([
+      { id: "p1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "普通段落" }] },
+      {
+        id: "tg1", rev: 1, type: "toggle", title: "折叠标题",
+        children: [{ id: "c1", rev: 1, type: "paragraph", inline: [{ type: "text", text: "子段落" }] }],
+      },
+      { id: "t1", rev: 1, type: "table", rows: [["列一", "列二"], ["甲", "乙"]] },
+    ])
+    await act(async () => {
+      root.render(<BlockBodyEditor blocks={blocks} onChange={() => undefined} />)
+    })
+    const editable = container.querySelector(".tiptap.ProseMirror") as HTMLElement
+    const pm = probeEditorOf(container)
+    const marksOf = (text: string): string => marksOfProbeText(pm, text)
+    const pressBold = async (text: string): Promise<KeyboardEvent> => {
+      selectProbeText(pm, text)
+      editable.focus()
+      const event = new KeyboardEvent("keydown", { key: "b", code: "KeyB", keyCode: 66, ctrlKey: true, metaKey: true, bubbles: true, cancelable: true })
+      await act(async () => {
+        editable.dispatchEvent(event)
+        await new Promise((resolve) => { setTimeout(resolve, 20) })
+      })
+      return event
+    }
+    // Table cell and toggle title: the shortcut is consumed, no bold mark lands.
+    expect((await pressBold("列一")).defaultPrevented).toBe(true)
+    expect(marksOf("列一")).toBe("[]")
+    expect((await pressBold("折叠标题")).defaultPrevented).toBe(true)
+    expect(marksOf("折叠标题")).toBe("[]")
+    // Ordinary prose and toggle children are not intercepted: the guard lets
+    // the keydown through (BlockNote's own mark shortcut handling decides marks).
+    expect((await pressBold("普通段落")).defaultPrevented).toBe(false)
+    expect((await pressBold("子段落")).defaultPrevented).toBe(false)
   })
 
   it("mounts the editable editor for table-bearing host blocks and saves the table", async () => {

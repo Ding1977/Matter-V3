@@ -27,6 +27,23 @@ import type {
 } from "@blocknote/core"
 import { createCalloutBlockSpec } from "../callout-block.tsx"
 import { createDocRefBlockSpec, createIssueRefBlockSpec } from "../reference-block.tsx"
+import { matterToggleKeyboard, renderMatterToggleFrame } from "../toggle-block.ts"
+
+/**
+ * BlockNote's built-in `toggleListItem` with Matter's frame and keyboard
+ * overrides: open by default (only an explicit collapse is remembered in
+ * localStorage), child count and state-aware arrow label while collapsed, and
+ * Enter in the title starting a plain paragraph child instead of nesting
+ * another toggle.
+ */
+const toggleListItemSpec: typeof defaultBlockSpecs.toggleListItem = {
+  ...defaultBlockSpecs.toggleListItem,
+  implementation: {
+    ...defaultBlockSpecs.toggleListItem.implementation,
+    experimental_keyboard: matterToggleKeyboard,
+    renderFrame: renderMatterToggleFrame,
+  },
+}
 
 /** Block specs exposed by the body editor (callout and the reference blocks are custom BlockNote specs; toggleListItem is built in). */
 const blockSpecs = {
@@ -41,7 +58,7 @@ const blockSpecs = {
   image: defaultBlockSpecs.image,
   table: defaultBlockSpecs.table,
   callout: createCalloutBlockSpec(),
-  toggleListItem: defaultBlockSpecs.toggleListItem,
+  toggleListItem: toggleListItemSpec,
   issueRef: createIssueRefBlockSpec(),
   docRef: createDocRefBlockSpec(),
 }

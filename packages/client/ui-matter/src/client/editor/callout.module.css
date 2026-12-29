@@ -1,4 +1,4 @@
-/* Editable callout block: inner layout and tone picker (box chrome lives in editor-style-text). */
+/* Editable callout block: inner layout and tone picker (box chrome lives in ADAPT_18). */
 
 .callout {
   position: relative;
@@ -14,7 +14,7 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  height: 22px;
+  height: var(--dsw-font-markdown-base-line-height);
   color: var(--dsw-alias-state-business-primary);
 }
 
@@ -27,14 +27,66 @@
   min-width: 0;
 }
 
-.picker {
+/*
+ * Tone picker: hidden at rest, shown while the callout is hovered, has focus
+ * inside it, or is selected. It is absolutely positioned over the card's right
+ * edge so the body keeps the full width on narrow (390px) screens.
+ */
+.pickerWrap {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 5;
+  display: inline-flex;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.callout:hover .pickerWrap,
+.callout:focus-within .pickerWrap,
+.callout:has(:focus-visible) .pickerWrap,
+.callout:has(.ProseMirror-selectednode) .pickerWrap {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.toneTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.toneTrigger:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .toneTrigger:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+}
+
+.toneMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 10;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  flex: none;
-  margin-inline-start: auto;
-  padding: 1px;
+  padding: 3px;
   border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-menu-surface-fill, var(--dsw-alias-bg-layer-2));
+  -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-prominent);
 }
 
 .toneButton {

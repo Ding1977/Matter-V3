@@ -5,6 +5,7 @@
 
 import { BlockNoteEditor } from "@blocknote/core"
 import type { OurABlock } from "./contract/types.ts"
+import { createPlainTextGuardExtension } from "./plain-text-guard.ts"
 import { bnBlocksToOur, ourBlockToBn } from "./mapping/blocks.ts"
 import type { BnEditor, BnPartialBlock } from "./mapping/schema.ts"
 import { blockNoteSchema } from "./mapping/schema.ts"
@@ -33,6 +34,7 @@ export function bootBodyEditor(blocks: readonly OurABlock[], dictionary?: Record
   return BlockNoteEditor.create({
     schema: blockNoteSchema,
     tables: MATTER_TABLE_SETTINGS,
+    extensions: [createPlainTextGuardExtension()],
     ...(dictionary === undefined ? {} : { dictionary: dictionary as never }),
     ...(initialContent.length === 0 ? {} : { initialContent: initialContent as never }),
   })

@@ -575,7 +575,7 @@ export function IssueBodyEditor(props: IssueBodyEditorProps): ReactNode {
             </div>
             {load.blocks.length === 0
               ? <p className={css.degradedEmpty}>{t("descriptionEmpty")}</p>
-              : <ReadonlyHostBlocks blocks={load.blocks} ariaLabel={t("detailTabBody")} className={css.degradedBlocks} />}
+              : <ReadonlyHostBlocks blocks={load.blocks} ariaLabel={t("detailTabBody")} className={css.degradedBlocks} locale={editorLocale === "en" ? "en" : "zh"} />}
           </>
         )
         : null}

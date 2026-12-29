@@ -450,35 +450,45 @@ const ADAPT_16 = `
 }
 `
 /**
- * 表格：对齐只读表格的官方 token 边框与字号（BN 默认 #ddd 硬边、700 表头）。
- * 只作用于 `[data-content-type="table"]`，不碰行/列手柄与单元格菜单浮层。
+ * 表格：通用表格样式（正文 14px/24px、表头 bg-layer-2 + 500、6px 10px 内距、
+ * 行 hover、列宽按内容自适应不锁 120px）。只作用于 `[data-content-type="table"]`，
+ * 不碰行/列手柄与单元格菜单浮层。
  */
 const ADAPT_17 = `
 .bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="table"] table,
 .bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="table"] table {
   border-collapse: collapse;
-  width: 100%;
+  table-layout: auto;
+  width: auto;
+  min-width: 0 !important;
+  --default-cell-min-width: 96px !important;
 }
 .bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="table"] th,
 .bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="table"] th,
 .bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="table"] td,
 .bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="table"] td {
   border: var(--dsh-hairline-width, 0.5px) solid var(--dsw-alias-border-l2);
-  padding: 5px 10px;
-  font-size: var(--dsw-font-markdown-small-font-size);
+  padding: 6px 10px;
+  font-size: var(--dsw-font-markdown-base-font-size);
   line-height: var(--dsw-font-markdown-base-line-height);
   vertical-align: top;
   overflow-wrap: anywhere;
 }
 .bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="table"] th,
 .bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="table"] th {
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsw-alias-bg-layer-2);
   font-weight: 500;
   text-align: left;
 }
+@media (hover: hover) {
+  .bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="table"] tbody tr:hover,
+  .bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="table"] tbody tr:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
 `
 /**
- * 提示块：按 tone 左边色条 + 浅底圆角卡，对齐只读 `ProjectedBody` 的 callout 样式。
+ * 提示块：按 tone 左边色条 + 浅底圆角卡，正文与段落同字号 14px/24px。
  * 只作用于 `[data-content-type="callout"]`，tone 通过块内 `[data-tone]` 属性选择，
  * 不碰其它块与浮层。
  */
@@ -491,7 +501,7 @@ const ADAPT_18 = `
   border-left: 2px solid var(--dsw-alias-state-business-primary);
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-1);
-  font-size: var(--dsw-font-markdown-small-font-size);
+  font-size: var(--dsw-font-markdown-base-font-size);
   line-height: var(--dsw-font-markdown-base-line-height);
 }
 .bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="callout"] > div[data-tone="warn"],
@@ -510,7 +520,8 @@ const ADAPT_18 = `
 
 /**
  * 折叠块：BlockNote 0.57 自带 `toggleListItem` 的箭头按钮（`.bn-toggle-button`）
- * 与展开态保持上游结构，只把颜色/悬停对齐 DSH token（次要色 → hover 交互底）。
+ * 与展开态保持上游结构，颜色/悬停对齐 DSH token（次要色 → hover 交互底）；
+ * 收起时标题行尾追加「· N 项」子项数（`.matter-toggle-count`，label-tertiary 12px）。
  * 选择器限定在 `.bn-toggle-frame` 内且要求块内容为 `toggleListItem`，不碰列表/标题。
  */
 const ADAPT_19 = `
@@ -525,12 +536,35 @@ const ADAPT_19 = `
     color: var(--dsw-alias-label-primary);
   }
 }
+/* Collapsed toggles show the child count after the title ("标题 · 3 项").
+   The count node lives in the frame chrome (not the content slot), and the
+   frame grid gets a third column so it sits right after the title. */
+.bn-root[data-color-scheme="light"] .bn-toggle-frame:has(.bn-block-content[data-content-type="toggleListItem"]:has(+ .bn-block-group)),
+.bn-root[data-color-scheme="dark"] .bn-toggle-frame:has(.bn-block-content[data-content-type="toggleListItem"]:has(+ .bn-block-group)) {
+  grid-template-columns: auto auto 1fr;
+}
+.bn-root[data-color-scheme="light"] .bn-toggle-frame > .matter-toggle-count,
+.bn-root[data-color-scheme="dark"] .bn-toggle-frame > .matter-toggle-count {
+  grid-row: 1;
+  grid-column: 3;
+  justify-self: start;
+  align-self: center;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  line-height: var(--dsw-font-markdown-base-line-height);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.bn-root[data-color-scheme="light"] .bn-toggle-frame > .matter-toggle-count:not(:empty)::before,
+.bn-root[data-color-scheme="dark"] .bn-toggle-frame > .matter-toggle-count:not(:empty)::before {
+  content: " \\00b7 ";
+}
 `
 
 /**
- * 引用块：工单引用 / 文档引用卡片外框（发丝边 + 浅底圆角卡，对齐只读引用块）。
- * 只作用于 `[data-content-type="issueRef"]` / `[data-content-type="docRef"]` 的块内容，
- * 不碰浮层或其它块。
+ * 引用块：去掉整宽卡片外框，块内容按 fit-content 渲染成行内引用芯片
+ * （芯片本体样式见 reference-block.module.css）；只作用于
+ * `[data-content-type="issueRef"]` / `[data-content-type="docRef"]` 的块内容。
  */
 const ADAPT_20 = `
 .bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="issueRef"],
@@ -538,11 +572,13 @@ const ADAPT_20 = `
 .bn-root[data-color-scheme="light"] .bn-block-content[data-content-type="docRef"],
 .bn-root[data-color-scheme="dark"] .bn-block-content[data-content-type="docRef"] {
   box-sizing: border-box;
-  margin: 0 0 8px;
-  padding: 6px 10px;
-  border: var(--dsh-hairline-width, 0.5px) solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-1);
+  margin: 0;
+  padding: 3px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  width: fit-content;
+  max-width: 100%;
 }
 `
 

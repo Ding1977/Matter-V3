@@ -7,9 +7,6 @@
  */
 
 import {
-  BasicTextStyleButton,
-  ColorStyleButton,
-  CreateLinkButton,
   FormattingToolbar,
   useBlockNoteEditor,
   useComponentsContext,
@@ -17,6 +14,7 @@ import {
   usePortalElement,
 } from "@blocknote/react"
 import {
+  Bold,
   ChevronDown,
   Code2,
   FileText,
@@ -26,6 +24,8 @@ import {
   Heading4,
   Heading5,
   Heading6,
+  Italic,
+  Link,
   List,
   ListOrdered,
   ListTodo,
@@ -33,6 +33,7 @@ import {
   ListCollapse,
   MessageSquareWarning,
   MoreHorizontal,
+  Palette,
   Strikethrough,
   Text,
   Ticket,
@@ -41,20 +42,27 @@ import {
 import type { ReactElement, ReactNode } from "react"
 import { AnnotationButton } from "./annotation.tsx"
 import type { ReferenceKind } from "./contract/blocks.ts"
-import { calloutLabelsOf, referenceLabelsOf, toggleLabelsOf } from "./editor-labels.ts"
+import { calloutLabelsOf, plainTextHintOf, referenceLabelsOf, toggleLabelsOf } from "./editor-labels.ts"
+import { selectionIsPlainTextOnly } from "./plain-text-guard.ts"
 import css from "./formatting-toolbar.module.css"
 
 /** Dictionary fields this toolbar reads. */
 interface ToolbarDictionary {
   readonly slash_menu: Readonly<Record<string, { readonly title: string }>>
   readonly formatting_toolbar: {
+    readonly bold: { readonly tooltip: string }
+    readonly italic: { readonly tooltip: string }
+    readonly code: { readonly tooltip: string }
     readonly underline: { readonly tooltip: string }
     readonly strike: { readonly tooltip: string }
     readonly text_style: { readonly label: string; readonly tooltip: string }
     readonly list: { readonly tooltip: string }
     readonly more: { readonly tooltip: string }
     readonly comment: { readonly tooltip: string }
+    readonly colors?: { readonly tooltip: string }
+    readonly link?: { readonly tooltip: string }
   }
+  readonly color_picker?: { readonly colors?: Readonly<Record<string, string>>; readonly text_title?: string }
 }
 
 /** One selected block shape needed for active-state checks. */
@@ -393,6 +401,173 @@ function MoreMenu(): ReactElement {
   )
 }
 
+/** Reason shown next to the toolbar while inline marks are disabled in table cells / toggle titles. */
+function PlainTextHint(): ReactElement | null {
+  const editor = useBlockNoteEditor()
+  const plainOnly = useEditorState({
+    editor,
+    selector: ({ editor }) => selectionIsPlainTextOnly(editor as never),
+  })
+  if (plainOnly !== true) return null
+  return <span className={css.plainOnlyHint} data-plain-text-only-hint="">{plainTextHintOf(editor)}</span>
+}
+
+/**
+ * Render one inline-mark button that is disabled inside table cells and toggle
+ * titles (the host keeps only plain text there, so the mark would be dropped
+ * on save). Outside those blocks it toggles the basic text style as usual.
+ */
+function InlineMarkButton(props: { readonly style: "bold" | "italic" | "code" }): ReactElement | null {
+  const editor = useBlockNoteEditor()
+  const Components = useComponentsContext()!
+  const dictionary = editor.dictionary as unknown as ToolbarDictionary
+  const state = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      if (!editor.isEditable) return undefined
+      const blocks = editor.getSelection()?.blocks || [editor.getTextCursorPosition().block]
+      if (!blocks.find((block) => block.content !== undefined)) return undefined
+      return {
+        active: props.style in editor.getActiveStyles(),
+        plainOnly: selectionIsPlainTextOnly(editor as never),
+      }
+    },
+  })
+  if (state === undefined) return null
+  const tooltip = dictionary.formatting_toolbar[props.style]?.tooltip ?? ""
+  const icon = props.style === "bold"
+    ? <Bold size={16} strokeWidth={1.5} aria-hidden="true" />
+    : props.style === "italic"
+      ? <Italic size={16} strokeWidth={1.5} aria-hidden="true" />
+      : <Code2 size={16} strokeWidth={1.5} aria-hidden="true" />
+  return (
+    <Components.FormattingToolbar.Button
+      className="bn-button"
+      data-test={props.style}
+      label={state.plainOnly ? plainTextHintOf(editor) : tooltip}
+      mainTooltip={state.plainOnly ? plainTextHintOf(editor) : tooltip}
+      icon={icon}
+      isSelected={state.active}
+      isDisabled={state.plainOnly}
+      onClick={() => {
+        if (state.plainOnly) return
+        editor.focus()
+        editor.toggleStyles({ [props.style]: true })
+      }}
+    />
+  )
+}
+
+/** Colour picker trigger: disabled inside plain-text-only blocks. */
+function ColorButton(): ReactElement | null {
+  const editor = useBlockNoteEditor()
+  const Components = useComponentsContext()!
+  const portalElement = usePortalElement()
+  const dictionary = editor.dictionary as unknown as ToolbarDictionary
+  const state = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      if (!editor.isEditable) return undefined
+      if (!("textColor" in editor.schema.styleSchema)) return undefined
+      const blocks = editor.getSelection()?.blocks || [editor.getTextCursorPosition().block]
+      if (!blocks.find((block) => block.content !== undefined)) return undefined
+      return {
+        plainOnly: selectionIsPlainTextOnly(editor as never),
+        color: editor.getActiveStyles().textColor || "default",
+      }
+    },
+  })
+  if (state === undefined) return null
+  if (state.plainOnly) {
+    return (
+      <Components.FormattingToolbar.Button
+        className="bn-button"
+        data-test="colors"
+        label={plainTextHintOf(editor)}
+        mainTooltip={plainTextHintOf(editor)}
+        icon={<Palette size={16} strokeWidth={1.5} aria-hidden="true" />}
+        isDisabled
+      />
+    )
+  }
+  const colors = editor.dictionary as unknown as {
+    readonly color_picker?: { readonly colors?: Readonly<Record<string, string>>; readonly text_title?: string }
+  }
+  const names = colors.color_picker?.colors ?? {}
+  const paletteOrder = ["default", "gray", "brown", "red", "orange", "yellow", "green", "blue", "purple", "pink"]
+  return (
+    <Components.Generic.Menu.Root portalElement={portalElement} position="bottom">
+      <Components.Generic.Menu.Trigger>
+        <Components.FormattingToolbar.Button
+          className="bn-button"
+          label={dictionary.formatting_toolbar.colors?.tooltip ?? ""}
+          mainTooltip={dictionary.formatting_toolbar.colors?.tooltip ?? ""}
+          icon={<Palette size={16} strokeWidth={1.5} aria-hidden="true" />}
+        />
+      </Components.Generic.Menu.Trigger>
+      <Components.Generic.Menu.Dropdown className={css.menu}>
+        {paletteOrder.map((name) => (
+          <Components.Generic.Menu.Item
+            key={name}
+            className={css.item}
+            checked={state.color === name}
+            onClick={() => {
+              editor.focus()
+              if (name === "default") editor.removeStyles({ textColor: name } as never)
+              else editor.addStyles({ textColor: name } as never)
+            }}
+          >
+            {names[name] ?? name}
+          </Components.Generic.Menu.Item>
+        ))}
+      </Components.Generic.Menu.Dropdown>
+    </Components.Generic.Menu.Root>
+  )
+}
+
+/** Link button: disabled inside plain-text-only blocks (the host keeps plain text). */
+function LinkButton(): ReactElement | null {
+  const editor = useBlockNoteEditor()
+  const Components = useComponentsContext()!
+  const dictionary = editor.dictionary as unknown as ToolbarDictionary
+  const state = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      if (!editor.isEditable) return undefined
+      if (!("link" in editor.schema.inlineContentSchema)) return undefined
+      const selection = editor.prosemirrorState.selection
+      if (selection.empty) return undefined
+      const blocks = editor.getSelection()?.blocks || [editor.getTextCursorPosition().block]
+      if (!blocks.find((block) => block.content !== undefined)) return undefined
+      return { plainOnly: selectionIsPlainTextOnly(editor as never) }
+    },
+  })
+  if (state === undefined) return null
+  const label = state.plainOnly
+    ? plainTextHintOf(editor)
+    : dictionary.formatting_toolbar.link?.tooltip ?? ""
+  return (
+    <Components.FormattingToolbar.Button
+      className="bn-button"
+      data-test="createLink"
+      label={label}
+      mainTooltip={label}
+      icon={<Link size={16} strokeWidth={1.5} aria-hidden="true" />}
+      isDisabled={state.plainOnly}
+      onClick={() => {
+        if (state.plainOnly) return
+        const url = window.prompt(dictionary.formatting_toolbar.link?.tooltip ?? "", "https://")
+        if (url === null) return
+        const view = editor.prosemirrorView
+        const linkType = editor.pmSchema.marks.link
+        if (linkType === undefined) return
+        const { from, to } = view.state.selection
+        editor.prosemirrorView.dispatch(view.state.tr.addMark(from, to, linkType.create({ href: url })))
+      }}
+    />
+  )
+}
+
 /**
  * Render the lightweight selection toolbar.
  * @returns the formatting toolbar element.
@@ -402,13 +577,14 @@ export function CompactFormattingToolbar(): ReactElement {
     <FormattingToolbar>
       <TextStyleMenu />
       <ListMenu />
-      <BasicTextStyleButton basicTextStyle="bold" />
-      <BasicTextStyleButton basicTextStyle="italic" />
-      <BasicTextStyleButton basicTextStyle="code" />
-      <ColorStyleButton />
-      <CreateLinkButton />
+      <InlineMarkButton style="bold" />
+      <InlineMarkButton style="italic" />
+      <InlineMarkButton style="code" />
+      <ColorButton />
+      <LinkButton />
       <MoreMenu />
       <AnnotationButton />
+      <PlainTextHint />
     </FormattingToolbar>
   )
 }

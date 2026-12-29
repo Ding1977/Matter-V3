@@ -1,58 +1,116 @@
-/* Editable reference block: inner layout and controls (card chrome lives in editor-style-text). */
+/* Editable reference block: compact inline chip + inline popover editor (outer block frame lives in ADAPT_20). */
 
-.card {
-  display: flex;
+.chipWrap {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
+  max-width: 100%;
   min-width: 0;
 }
 
-.leading {
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  max-width: 100%;
+  padding: 1px 8px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: var(--dsw-font-markdown-base-font-size);
+  line-height: 22px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chip:disabled {
+  cursor: default;
+}
+
+.chip:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .chip:not(:disabled):hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+/* Unfilled draft: a light dashed placeholder instead of a red error frame. */
+.chip[aria-invalid="true"] {
+  border: var(--dsh-hairline-width, 0.5px) dashed var(--dsw-alias-border-l3);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.chipIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  height: 22px;
+  height: 14px;
   color: var(--dsw-alias-state-business-primary);
 }
 
-.card[data-kind="docRef"] .leading {
+.chipWrap[data-kind="docRef"] .chipIcon {
   color: var(--dsw-alias-label-secondary);
 }
 
-/* Unfilled reference draft: the card stays visible locally but is dropped on
-   write, so mark it in the error tone and say so right on the card. */
-.card[data-empty="true"] .input {
-  border-color: var(--dsw-alias-state-error-primary);
-}
-
-.input[aria-invalid="true"] {
-  border-color: var(--dsw-alias-state-error-primary);
-}
-
-.emptyHint {
-  flex: none;
-  max-width: 42%;
-  color: var(--dsw-alias-label-primary);
-  font-size: 11px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.kindLabel {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: var(--dsw-radius-xs);
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-secondary);
-  font-size: 11px;
-  line-height: 1.6;
+.chipRef {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.chipPlaceholder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* Preview-off marker on the chip so the toggle state stays visible outside the popover. */
+.chipPreviewOff {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  line-height: 1;
+}
+
+.popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 240px;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 6px 8px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-menu-surface-fill, var(--dsw-alias-bg-layer-2));
+  -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-prominent);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  white-space: normal;
+}
+
 .input {
-  flex: 1 1 auto;
+  flex: 1 1 120px;
   min-width: 0;
   padding: 2px 6px;
   border: var(--dsh-hairline-width, 0.5px) solid var(--dsw-alias-border-l2);
@@ -60,7 +118,7 @@
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--dsw-font-markdown-small-font-size);
   line-height: 1.6;
 }
 
@@ -69,8 +127,12 @@
   outline-offset: 1px;
 }
 
-.input:disabled {
+.emptyHint {
+  flex: 1 0 100%;
   color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-markdown-small-font-size);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .previewButton {
@@ -81,7 +143,7 @@
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--dsw-font-markdown-small-font-size);
   line-height: 1.6;
   cursor: pointer;
 }

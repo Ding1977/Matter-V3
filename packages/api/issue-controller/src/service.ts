@@ -10,6 +10,7 @@
 
 import { parseBlockArray } from "@matter/blocks"
 import {
+  answerAsk,
   appendBotTimeline,
   IssueError,
   archiveLabel,
@@ -21,6 +22,7 @@ import {
   updateLabel,
   getIssue,
   linkDocument,
+  listBotStates,
   listIssueProperties,
   listIssues,
   listLabels,
@@ -35,7 +37,7 @@ import {
 } from "@matter/issue"
 import type { AsyncBackend } from "@matter/matter-http-client"
 import { teamScopeVisible } from "@matter/team"
-import { StorageError, type ActorContext, type IssueRecord, type MatterDb } from "@matter/storage"
+import { StorageError, type ActorContext, type ActivityRow, type IssueRecord, type MatterDb } from "@matter/storage"
 import type { MemberRole } from "@matter/vocab"
 import {
   toIssueActivityDto,
@@ -43,8 +45,12 @@ import {
   toIssueLinkDto,
   toIssuePropertyDto,
   toLabelDto,
+  type AnswerAskRequest,
+  type AnswerAskResult,
   type AppendBotTimelineRequest,
   type AppendBotTimelineResultDto,
+  type BotTimelineAnswerPayload,
+  type IssueBotStateDto,
   type IssueExternalLinkDto,
   type CreateIssuePropertyRequest,
   type CreateLabelRequest,
@@ -58,6 +64,7 @@ import {
   type IssueEditorDto,
   type IssueListFilters,
   type IssuePropertyDto,
+  type ListBotStatesRequest,
   type LinkDocumentRequest,
   type SetAssigneesRequest,
   type SetStatusRequest,
@@ -104,6 +111,21 @@ export class IssueService {
   private visibleIssue(caller: IssueCaller, record: IssueRecord): IssueRecord {
     if (!this.teamVisible(caller, record)) throw new StorageError("storage/not-found", `no issue ${record.id}`)
     return record
+  }
+
+  /**
+   * Resolve the deployment owner behind a caller; the DSH Remote surface marks
+   * the owner through `actor.kind === "owner"`, while the standalone server
+   * resolves the owner account as a member carrying the `owner` workspace role.
+   * @param caller - acting principal.
+   * @returns an owner actor context, or `undefined` when the caller is not the owner.
+   */
+  private ownerActorOf(caller: IssueCaller): ActorContext | undefined {
+    if (caller.actor.kind === "owner") return caller.actor
+    if (caller.role === "owner") {
+      return { kind: "owner", actorId: caller.actor.actorId, workspaceId: caller.actor.workspaceId }
+    }
+    return undefined
   }
 
   /**
@@ -182,7 +204,12 @@ export class IssueService {
     }
     const view = getIssue(this.db, caller.actor.workspaceId, request.issueId)
     this.visibleIssue(caller, view.issue)
-    const result = appendBotTimeline(this.db, caller.actor, {
+    // `bots/answer` is owner-only; the standalone server expresses the owner as
+    // a member with the `owner` role, so resolve the actor before the domain check.
+    const actor = request.event === "bots/answer"
+      ? this.ownerActorOf(caller) ?? caller.actor
+      : caller.actor
+    const result = appendBotTimeline(this.db, actor, {
       requestId: request.requestId,
       issueId: request.issueId,
       sourceKind: request.sourceKind as never,
@@ -193,9 +220,79 @@ export class IssueService {
       payload: request.payload as unknown as Readonly<Record<string, unknown>>,
     }, this.options())
     return {
-      item: toIssueActivityDto(result.row),
+      item: toIssueActivityDto(
+        result.row,
+        undefined,
+        request.event === "bots/ask" ? this.answerLookup(request.issueId) : undefined,
+      ),
       duplicate: result.duplicate,
     }
+  }
+
+  /**
+   * Answer one open `bots/ask` as the deployment owner. Non-owner callers get
+   * `issue/forbidden`; an answer that already exists for the ask id is
+   * returned as `ask-already-answered` without overwriting it.
+   * @param caller - acting principal; must be the deployment owner.
+   * @param request - issue, ask id, request id and the chosen keys and/or text.
+   * @returns the answer instant and whether the ask had already been answered.
+   */
+  answerAsk(caller: IssueCaller, request: AnswerAskRequest): AnswerAskResult {
+    const owner = this.ownerActorOf(caller)
+    if (owner === undefined) {
+      throw new IssueError("issue/forbidden", "only the deployment owner may answer a bot ask", { actorKind: caller.actor.kind })
+    }
+    if (request === null || typeof request !== "object" || Array.isArray(request)) {
+      throw new IssueError("issue/invalid", "invalid request: must-be-object", { field: "request", reason: "must-be-object" })
+    }
+    const view = getIssue(this.db, owner.workspaceId, request.issueId)
+    this.visibleIssue(caller, view.issue)
+    const result = answerAsk(this.db, owner, {
+      requestId: request.requestId,
+      issueId: request.issueId,
+      askId: request.askId,
+      ...(request.choices === undefined ? {} : { choices: request.choices }),
+      ...(request.text === undefined ? {} : { text: request.text }),
+    }, this.options())
+    if (result.duplicate) {
+      return { ok: false, code: "ask-already-answered", answeredAt: result.row.at, duplicate: true }
+    }
+    return { ok: true, answeredAt: result.row.at, duplicate: false }
+  }
+
+  /**
+   * Aggregate each visible issue's latest secondary state and unanswered ask
+   * from its `bots/*` activity rows, most recent bot activity first.
+   * @param caller - acting principal.
+   * @param request - optional result cap, defaults to 100.
+   * @returns per-issue secondary states visible to the caller.
+   */
+  listBotStates(caller: IssueCaller, request: ListBotStatesRequest = {}): readonly IssueBotStateDto[] {
+    const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 100)))
+    const workspaceId = caller.actor.workspaceId
+    const visible = new Set(listIssues(this.db, workspaceId)
+      .filter(record => this.teamVisible(caller, record))
+      .map(record => record.id))
+    return listBotStates(this.db, workspaceId, { limit: 1000 })
+      .filter(record => visible.has(record.issueId))
+      .slice(0, limit)
+  }
+
+  /**
+   * Build an ask-id to first-answer lookup for one issue's activity projection.
+   * @param issueId - work-item id.
+   * @returns resolver returning the first stored `bots/answer` payload for an ask id.
+   */
+  private answerLookup(issueId: string): (askId: string) => BotTimelineAnswerPayload | undefined {
+    const answers = new Map<string, BotTimelineAnswerPayload>()
+    this.db.read((tx) => {
+      for (const row of tx.activity.list("issue", issueId, 10_000)) {
+        if (row.event !== "bots/answer") continue
+        const payload = answerPayloadOf(row)
+        if (payload !== undefined && !answers.has(payload.askId)) answers.set(payload.askId, payload)
+      }
+    })
+    return askId => answers.get(askId)
   }
 
   /**
@@ -214,8 +311,15 @@ export class IssueService {
     const oldest = pageRows[0]
     const hasOlder = rows.length > pageRows.length
     const names = this.resolveNames(pageRows.map(row => row.actorId))
+    const answers = new Map<string, BotTimelineAnswerPayload>()
+    for (const row of rows) {
+      if (row.event !== "bots/answer") continue
+      const payload = answerPayloadOf(row)
+      if (payload !== undefined && !answers.has(payload.askId)) answers.set(payload.askId, payload)
+    }
+    const answerOf = (askId: string): BotTimelineAnswerPayload | undefined => answers.get(askId)
     return {
-      items: [...pageRows].reverse().map(row => toIssueActivityDto(row, names.get(row.actorId))),
+      items: [...pageRows].reverse().map(row => toIssueActivityDto(row, names.get(row.actorId), answerOf)),
       ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),
     }
   }
@@ -557,4 +661,29 @@ function requireOneChannel(md: string | undefined, blocksJson: string | undefine
 function requireMd(md: string | undefined): string {
   if (md === undefined) throw new Error("one content channel is required")
   return md
+}
+
+/**
+ * Read one stored `bots/answer` row's payload as the typed answer shape.
+ * @param row - stored activity row with event `bots/answer`.
+ * @returns answer payload, or `undefined` when malformed.
+ */
+function answerPayloadOf(row: ActivityRow): BotTimelineAnswerPayload | undefined {
+  const raw = row.payload
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const payload = raw as Readonly<Record<string, unknown>>
+  const askId = payload["askId"]
+  if (typeof askId !== "string" || askId.trim() === "") return undefined
+  const rawChoices = payload["choices"]
+  const choices = Array.isArray(rawChoices) ? rawChoices.filter((entry): entry is string => typeof entry === "string") : undefined
+  const text = typeof payload["text"] === "string" ? payload["text"] : undefined
+  const by = typeof payload["by"] === "string" ? payload["by"] : row.actorId
+  const at = typeof payload["at"] === "number" && Number.isFinite(payload["at"]) ? payload["at"] : row.at
+  return {
+    askId,
+    ...(choices === undefined ? {} : { choices }),
+    ...(text === undefined ? {} : { text }),
+    by,
+    at,
+  }
 }

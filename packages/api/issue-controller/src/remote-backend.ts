@@ -6,6 +6,8 @@
 
 import type { MatterHttpClient } from "@matter/matter-http-client"
 import type {
+  AnswerAskRequest,
+  AnswerAskResult,
   AppendBotTimelineRequest,
   AppendBotTimelineResultDto,
   CreateIssuePropertyRequest,
@@ -15,6 +17,7 @@ import type {
   DeleteLabelRequest,
   GetIssueActivityRequest,
   IssueActivityPageDto,
+  IssueBotStateDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
@@ -23,6 +26,7 @@ import type {
   IssuePropertyDto,
   LabelDto,
   LinkDocumentRequest,
+  ListBotStatesRequest,
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
@@ -57,6 +61,14 @@ export class IssueRemoteBackend implements IssueBackend {
 
   getActivity(_caller: IssueCaller, request: GetIssueActivityRequest): Promise<IssueActivityPageDto> {
     return this.call("getActivity", { request })
+  }
+
+  answerAsk(_caller: IssueCaller, request: AnswerAskRequest): Promise<AnswerAskResult> {
+    return this.call("answerAsk", { request })
+  }
+
+  listBotStates(_caller: IssueCaller, request: ListBotStatesRequest = {}): Promise<readonly IssueBotStateDto[]> {
+    return this.call("listBotStates", { request })
   }
 
   appendBotTimeline(_caller: IssueCaller, request: AppendBotTimelineRequest): Promise<AppendBotTimelineResultDto> {

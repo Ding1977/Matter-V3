@@ -12,6 +12,10 @@ Construct the service with a `MatterDb` and hand the Remote service a caller res
 
 `apply(ctx, config)` defaults to local mode (resolves `matterDb` and mounts `IssueService`). With `config.remote = { url, tokenEnv? }` it opens no database and mounts `IssueRemoteBackend` over `@matter/matter-http-client` to the standalone Matter data service, forwarding the same `matterIssues` methods. `./service` and `./errors` subpaths expose the transport-neutral service port and wire failure map.
 
+## Bot timeline and secondary state
+
+`appendBotTimeline` accepts six events paired with source kinds: `bots/step` (`dsh-todo`), `bots/report` (`dsh-report`), `bots/state` (`dsh-bot-state`), `bots/ask` (`dsh-bot-ask`), `bots/answer` (`dsh-bot-answer`, owner only) and `bots/wait` (`dsh-bot-wait`). `answerAsk` answers one open ask as the deployment owner (`actor.kind === "owner"`, or the standalone server's `owner` role); the first `bots/answer` for an ask id wins and later calls return `{ok:false, code:"ask-already-answered", duplicate:true}`; a new answer also writes `bots/state(working)`. `listBotStates` aggregates each visible issue's latest `bots/state` and newest unanswered `bots/ask` from `activity` (no new table), most recent bot activity first, defaulting to 100. `toIssueActivityDto` normalizes `kind`: `comment/created`→`comment`, `bots/ask`→`ask` (payload folded to the ask-card shape `{question, steps, total, answeredCount, state}` with `state:"answered"` and the chosen answer when a `bots/answer` exists for the same ask id), `bots/wait`→`wait`, `bots/worker-start`/`bots/worker-finish`→their kinds, everything else `event` with `eventType` kept.
+
 ## Model Experience
 
 #### What the model sees

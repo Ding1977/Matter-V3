@@ -17,6 +17,7 @@ import { IdentityControllerService } from "@matter/identity-controller/service"
 import { CommentControllerService } from "@matter/comment-controller/service"
 import { DocumentService } from "@matter/document-controller/service"
 import { IssueService } from "@matter/issue-controller/service"
+import type { ListBotStatesRequest } from "@matter/issue-controller/types"
 import { ProjectService } from "@matter/project-controller/service"
 import { AgentChannelControllerService, type ChannelControllerCaller } from "@matter/agent-channel-controller/service"
 import { createRepoReader } from "@matter/references-controller/reader"
@@ -30,6 +31,8 @@ import {
   archiveProjectSchema,
   createDocumentSchema,
   appendBotTimelineSchema,
+  answerAskSchema,
+  listBotStatesSchema,
   createIssuePropertySchema,
   createIssueSchema,
   createLabelSchema,
@@ -341,6 +344,11 @@ export function createEndpoints(deps: EndpointDeps): readonly EndpointDefinition
       issueService.getActivity(callerOf(ctx), args.request)),
     endpoint("matterIssues", "appendBotTimeline", requestArgs(appendBotTimelineSchema), (ctx, args) =>
       issueService.appendBotTimeline(callerOf(ctx), args.request)),
+    endpoint("matterIssues", "answerAsk", requestArgs(answerAskSchema), (ctx, args) =>
+      issueService.answerAsk(callerOf(ctx), args.request)),
+    endpoint("matterIssues", "listBotStates", object<{ request?: ListBotStatesRequest }>({
+      request: optional(listBotStatesSchema),
+    }), (ctx, args) => issueService.listBotStates(callerOf(ctx), args.request ?? {})),
     endpoint("matterIssues", "create", requestArgs(createIssueSchema), (ctx, args) =>
       issueService.create(callerOf(ctx), args.request)),
     endpoint("matterIssues", "update", requestArgs(updateIssueSchema), (ctx, args) =>

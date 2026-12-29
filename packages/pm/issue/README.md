@@ -12,6 +12,10 @@ None. `createIssue` takes a `requestId` and writes fields plus body in one call;
 
 Workspace custom properties (`listIssueProperties`, `createIssueProperty`, `updateIssueProperty`, `deleteIssueProperty`) are defined with types `text` / `number` / `date` / `select` / `multi` / `checkbox` / `url` / `person` / `relation` and ordered option labels (only select / multi take options); `updateIssue` accepts `patch.customFields` keyed by property id, validates each value against its definition, and clears one value with `null`. Deleting a property removes every stored value.
 
+## Bot timeline and ask answers
+
+`appendBotTimeline` writes six bot events to an issue's `activity` (and mirrored outbox row): `bots/step`, `bots/report`, `bots/state`, `bots/ask`, `bots/answer` and `bots/wait`, each paired one-to-one with a source kind. `bots/state` carries one of `working` / `waiting` / `needs_you` / `reviewing` (first-level `issue.status` is untouched); `bots/ask` carries a question (≤140 chars), 0–4 `{key≤32, label≤20}` options, an optional `recommendedKey` that must match an option, and `multi` / `askFreeText` flags; `bots/answer` is owner-only and needs at least one of `choices` / `text` (≤500 chars); `bots/wait` carries `waitingBy` / `waitingFor`. `answerAsk` is the owner-only write path: the first answer for an `askId` wins, later calls return the existing row with `duplicate: true`, and a new answer also records `bots/state(working)`. `listBotStates` aggregates each issue's latest state and newest unanswered ask from `activity` read-only, newest bot activity first.
+
 ## Model Experience
 
 #### What the model sees

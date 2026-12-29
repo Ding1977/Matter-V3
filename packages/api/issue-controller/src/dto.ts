@@ -257,25 +257,77 @@ export interface BotTimelineReportPayload {
 }
 
 /** Structured summary payload carried by a bot timeline projection write. */
-export type BotTimelinePayload = BotTimelineStepPayload | BotTimelineReportPayload
+export type BotTimelinePayload =
+  | BotTimelineStepPayload
+  | BotTimelineReportPayload
+  | BotTimelineStatePayload
+  | BotTimelineAskPayload
+  | BotTimelineAnswerPayload
+  | BotTimelineWaitPayload
 
-/** Request for one bot timeline projection write (step or report). */
+/** Secondary activity state written by `bots/state`; first-level `issue.status` stays unchanged. */
+export type BotSecondaryStateDto = "working" | "waiting" | "needs_you" | "reviewing"
+
+/** One `bots/state` payload: the bot's secondary activity state. */
+export interface BotTimelineStatePayload {
+  readonly state: BotSecondaryStateDto
+  readonly by: string
+  readonly since: number
+}
+
+/** One answer option inside a `bots/ask` payload. */
+export interface BotAskOptionDto {
+  /** Stable option key, at most 32 characters. */
+  readonly key: string
+  /** Display label, at most 20 characters. */
+  readonly label: string
+}
+
+/** One `bots/ask` payload: a bot question for the owner. */
+export interface BotTimelineAskPayload {
+  readonly askId: string
+  readonly question: string
+  readonly options: readonly BotAskOptionDto[]
+  readonly recommendedKey?: string
+  readonly multi?: boolean
+  readonly askFreeText?: boolean
+  readonly askedBy?: string
+  readonly askedAt: number
+}
+
+/** One `bots/answer` payload: the owner's answer to an ask. */
+export interface BotTimelineAnswerPayload {
+  readonly askId: string
+  readonly choices?: readonly string[]
+  readonly text?: string
+  readonly by: string
+  readonly at: number
+}
+
+/** One `bots/wait` payload: who the bot waits on and for what. */
+export interface BotTimelineWaitPayload {
+  readonly waitingBy: string
+  readonly waitingFor: string
+  readonly since?: number
+}
+
+/** Request for one bot timeline projection write (step, report, state, ask, answer or wait). */
 export interface AppendBotTimelineRequest {
   /** Client request id; a retry with the same id returns the first result without writing twice. */
   readonly requestId: string
   /** Work-item id the timeline entry belongs to. */
   readonly issueId: string
-  /** Source family: `dsh-todo` writes a step, `dsh-report` writes a worker report. */
+  /** Source family: `dsh-todo` (step), `dsh-report` (report), `dsh-bot-state`, `dsh-bot-ask`, `dsh-bot-answer`, `dsh-bot-wait`. */
   readonly sourceKind: string
-  /** Source-local idempotency key (`{sessionId}:{writeSeq}:{index}` or `{workerRunId}:{terminalSeq}`). */
+  /** Source-local idempotency key (`{sessionId}:{writeSeq}:{index}`, `{workerRunId}:{terminalSeq}`, the `askId`, `{sessionId}:{stateSeq}` or `{sessionId}:{waitSeq}`). */
   readonly sourceId: string
-  /** Event name: `bots/step` with `dsh-todo`, `bots/report` with `dsh-report`. */
+  /** Event name paired with the source kind: `bots/step`, `bots/report`, `bots/state`, `bots/ask`, `bots/answer` (owner only) or `bots/wait`. */
   readonly event: string
   /** Acting principal id; defaults to the caller's actor id. */
   readonly actorId?: string
   /** Event instant in epoch milliseconds; defaults to the server clock. */
   readonly at?: number
-  /** Structured summary payload (step or report shape); forbidden keys and 16 KiB JSON limit apply. */
+  /** Structured summary payload (step, report, state, ask, answer or wait shape); forbidden keys and 16 KiB JSON limit apply. */
   readonly payload: BotTimelinePayload
 }
 
@@ -285,6 +337,74 @@ export interface AppendBotTimelineResultDto {
   readonly item: IssueActivityItemDto
   /** True when an existing uid or cached requestId already carried the entry. */
   readonly duplicate: boolean
+}
+
+/** Request for one owner answer to a bot ask. */
+export interface AnswerAskRequest {
+  /** Client request id; a retry with the same id returns the first answer without writing twice. */
+  readonly requestId: string
+  /** Work-item id carrying the ask. */
+  readonly issueId: string
+  /** Ask id written by the bot. */
+  readonly askId: string
+  /** Chosen option keys; single select is one key, multi select several. */
+  readonly choices?: readonly string[]
+  /** Free-text answer, at most 500 characters. */
+  readonly text?: string
+}
+
+/** Result of one owner answer; `code` carries the failure when `ok` is false. */
+export interface AnswerAskResult {
+  /** True when this call recorded the answer; false on an already-answered ask or a failure code. */
+  readonly ok: boolean
+  /** Failure code when `ok` is false. */
+  readonly code?: "ask-not-found" | "ask-already-answered" | "invalid" | "forbidden" | "matter-unavailable"
+  /** Answer instant in epoch milliseconds, when the ask is answered. */
+  readonly answeredAt?: number
+  /** True when an answer for this ask id already existed and was returned unchanged. */
+  readonly duplicate?: boolean
+}
+
+/** Options for the per-issue secondary-state aggregation. */
+export interface ListBotStatesRequest {
+  /** Maximum issues to return; defaults to 100. */
+  readonly limit?: number
+}
+
+/** One issue secondary state aggregated from its `bots/*` activity rows. */
+export interface IssueBotStateDto {
+  /** Work-item id. */
+  readonly issueId: string
+  /** Work-item title. */
+  readonly issueTitle: string
+  /** Latest `bots/state` value, when one exists. */
+  readonly state?: BotSecondaryStateDto
+  /** Instant of the latest `bots/state`, when one exists. */
+  readonly since?: number
+  /** Latest unanswered `bots/ask`, when one exists. */
+  readonly ask?: IssueBotAskDto
+  /** Actor id of the latest `bots/state`, when one exists. */
+  readonly actorId?: string
+}
+
+/** One unanswered `bots/ask` attached to an issue secondary state. */
+export interface IssueBotAskDto {
+  /** Ask id. */
+  readonly askId: string
+  /** Question text, at most 140 characters. */
+  readonly question: string
+  /** Answer options, 0 to 4 entries. */
+  readonly options: readonly BotAskOptionDto[]
+  /** Recommended option key, when one option is recommended. */
+  readonly recommendedKey?: string
+  /** True for multi-select asks. */
+  readonly multi?: boolean
+  /** True when free-text answers are allowed. */
+  readonly askFreeText?: boolean
+  /** Ask instant. */
+  readonly askedAt: number
+  /** Bot name or actor that asked. */
+  readonly askedBy?: string
 }
 
 /** Request for one issue's activity page. */
@@ -306,22 +426,130 @@ export interface IssueActivityPageDto {
 }
 
 /**
+ * Map one activity row's event name onto the normalized wire `kind` the client
+ * card registry dispatches on. Everything without a dedicated card stays
+ * `event` (with the original event name in `eventType`).
+ * @param event - stored activity event name.
+ * @returns normalized kind.
+ */
+export function activityKindOf(event: string): string {
+  switch (event) {
+    case "comment/created":
+      return "comment"
+    case "bots/ask":
+      return "ask"
+    case "bots/wait":
+      return "wait"
+    case "bots/worker-start":
+      return "worker-start"
+    case "bots/worker-finish":
+      return "worker-finish"
+    default:
+      return "event"
+  }
+}
+
+/**
  * Project one local activity row onto the normalized wire item.
  * @param row - stored activity row.
  * @param actorName - resolved actor display name, when known.
+ * @param answerOf - resolves the first `bots/answer` payload for an ask id on the same issue; when absent, asks stay open.
  * @returns wire activity item.
  */
-export function toIssueActivityDto(row: ActivityRow, actorName?: string): IssueActivityItemDto {
+export function toIssueActivityDto(
+  row: ActivityRow,
+  actorName?: string,
+  answerOf?: (askId: string) => BotTimelineAnswerPayload | undefined,
+): IssueActivityItemDto {
+  const kind = activityKindOf(row.event)
+  const payload = kind === "ask" ? askCardPayload(row, answerOf) : row.payload
   return {
     id: `matter:activity:${String(row.seq)}`,
     source: "matter",
-    kind: row.event === "comment/created" ? "comment" : "event",
+    kind,
     eventType: row.event,
     seq: row.seq,
     actorId: row.actorId,
     ...(actorName === undefined ? {} : { actorName }),
     at: row.at,
-    ...(row.payload === undefined ? {} : { payloadJson: JSON.stringify(row.payload) }),
+    ...(payload === undefined ? {} : { payloadJson: JSON.stringify(payload) }),
+  }
+}
+
+/**
+ * Fold a `bots/ask` payload into the ask-card shape the ui-matter activity
+ * view model reads: `{question, steps, total, answeredCount, state, askId}`.
+ * One ask counts as one answer: `total` is `1`, and `answeredCount` becomes
+ * `1` with `state: "answered"` once a `bots/answer` with the same `askId`
+ * exists. Options become steps with `recommended`/`multi` flags; when answered,
+ * the chosen option's step carries the chosen label in `answer`, free text is
+ * appended as its own step, and the top-level `answer` field carries the
+ * combined display text.
+ * @param row - stored `bots/ask` activity row.
+ * @param answerOf - resolves the first `bots/answer` payload for an ask id on the same issue.
+ * @returns ask-card payload, or the original payload when it is malformed.
+ */
+export function askCardPayload(
+  row: ActivityRow,
+  answerOf?: (askId: string) => BotTimelineAnswerPayload | undefined,
+): Record<string, unknown> {
+  const raw = row.payload
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {}
+  const payload = raw as Readonly<Record<string, unknown>>
+  const question = typeof payload["question"] === "string" ? payload["question"] : ""
+  if (question === "") return { ...payload }
+  const recommendedKey = typeof payload["recommendedKey"] === "string" ? payload["recommendedKey"] : undefined
+  const multi = payload["multi"] === true
+  const rawOptions = Array.isArray(payload["options"]) ? payload["options"] : []
+  const options: Array<{ readonly key?: string; readonly label: string; readonly step: Record<string, unknown> }> = []
+  for (const entry of rawOptions) {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue
+    const option = entry as Readonly<Record<string, unknown>>
+    const key = typeof option["key"] === "string" ? option["key"] : undefined
+    const label = typeof option["label"] === "string" ? option["label"] : undefined
+    if (label === undefined) continue
+    options.push({
+      ...(key === undefined ? {} : { key }),
+      label,
+      step: {
+        question: label,
+        ...(key !== undefined && key === recommendedKey ? { recommended: true } : {}),
+        ...(multi ? { multi: true } : {}),
+      },
+    })
+  }
+  const askId = typeof payload["askId"] === "string" ? payload["askId"] : undefined
+  const answer = askId === undefined || answerOf === undefined ? undefined : answerOf(askId)
+  const steps = options.map(option => option.step)
+  const answered = answer !== undefined
+  let answerText: string | undefined
+  if (answered) {
+    const shown: string[] = []
+    for (const choice of answer.choices ?? []) {
+      const match = options.find(option => option.key === choice || option.label === choice)
+      if (match !== undefined) {
+        match.step["answer"] = match.label
+        shown.push(match.label)
+      } else {
+        steps.push({ question: choice, answer: choice })
+        shown.push(choice)
+      }
+    }
+    if (answer.text !== undefined && answer.text.trim() !== "") {
+      steps.push({ question: answer.text, answer: answer.text })
+      shown.push(answer.text)
+    }
+    answerText = shown.join("、")
+  }
+  return {
+    ...payload,
+    ...(askId === undefined ? {} : { askId }),
+    question,
+    steps,
+    total: 1,
+    answeredCount: answered ? 1 : 0,
+    state: answered ? "answered" : "open",
+    ...(answerText === undefined || answerText === "" ? {} : { answer: answerText }),
   }
 }
 

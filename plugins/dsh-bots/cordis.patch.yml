@@ -41,6 +41,21 @@
                 agents, and ask the user only for decisions that require their authority.
           - id: preset-tools
             name: '@matter/dsh-bots/preset-tools'
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow:
+                - ask_user_question
+                - dispatch_worker
+                - list_agents
+                - schedule_create
+                - schedule_edit
+                - schedule_list
+                - schedule_view
+                - send_message
+                - skill
+                - todo_write
+                - wait_agent
           - id: progress-updates
             name: '@deepseek-ai/dsh-progress-updates'
           - id: agent-instructions
@@ -111,6 +126,24 @@
               maxBytes: 65536
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
+            config:
+              allow:
+                - apply_patch
+                - bash
+                - edit
+                - glob
+                - grep
+                - job_kill
+                - job_list
+                - job_output
+                - pwsh
+                - read
+                - read_image
+                - skill
+                - todo_write
+                - write
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'

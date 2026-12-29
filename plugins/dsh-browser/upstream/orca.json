@@ -1,0 +1,24 @@
+{
+  "source": "https://github.com/stablyai/orca",
+  "commit": "43ee99a97",
+  "version": "1.4.214",
+  "license": "MIT",
+  "licenseHolder": "Lovecast Inc.",
+  "forked": [],
+  "excluded": [
+    "Orca Electron shell, window, menu, updater and single-instance logic",
+    "src/main/orcad",
+    "src/main/browser/client-* and desktop-browser-bridge",
+    "src/main/browser/network/tunnels and execution-routes",
+    "src/renderer stream-remote and screencast",
+    "Orca accounts, teams, artifacts, SSH/WSL and design system"
+  ],
+  "status": "Plugin-side shared semantics are reimplemented from the specification; no Orca source files are copied into this package yet. The Electron main BrowserHost fork remains DSH upstream work and is not present in this repository.",
+  "semanticReferences": [
+    "src/shared/browser/navigation/browser-url.ts",
+    "src/shared/browser/automation/orca-browser-cli-commands.ts",
+    "src/shared/browser/annotations/browser-page-annotation-schema.ts",
+    "src/shared/browser/automation/browser-action-effects.ts",
+    "src/shared/browser/site-settings/browser-page-zoom.ts"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Browser",
+    "description": "Local Chromium browser tabs with full page capabilities and agent tools for DSH Desktop.",
+    "detail": "docs/DETAIL.md"
+  }
+}

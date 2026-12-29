@@ -132,8 +132,10 @@ export class IssueRemoteService extends TypertRemoteService {
   }
 
   /**
-   * Answer one open `bots/ask` as the deployment owner; the first answer for an
-   * ask id wins and later attempts return `ask-already-answered`.
+   * Answer one open `bots/ask` as the deployment owner; the first answer that
+   * covers the latest ask wins, a later attempt from another request returns
+   * `ask-already-answered`, and a retry with the same `requestId` returns
+   * `{ok:true, duplicate:true}`.
    * @param request - issue, ask id, request id and the chosen keys and/or text.
    * @returns the answer instant and whether the ask had already been answered.
    */

@@ -268,6 +268,76 @@ describe("IssueService bot state and ask", () => {
     db.close()
   })
 
+  it("returns ok:true duplicate:true for a same-requestId retry and ask-already-answered for another request", () => {
+    const handle = db()
+    // Use the real clock so the idempotency entry stored by the sqlite store is not treated as expired.
+    const service = new IssueService(handle)
+    const issue = service.create(ownerCaller, { requestId: "r1", title: "发版清单", issueType: "task" })
+    service.appendBotTimeline(serviceCaller, {
+      requestId: "ask-1",
+      issueId: issue.id,
+      sourceKind: "dsh-bot-ask",
+      sourceId: "ask-1",
+      event: "bots/ask",
+      actorId: "dsh:bot-1",
+      payload: askPayload as never,
+    })
+    const first = service.answerAsk(ownerCaller, { requestId: "ans-same", issueId: issue.id, askId: "ask-1", choices: ["thu"] })
+    expect(first).toMatchObject({ ok: true, duplicate: false, answeredAt: expect.any(Number) })
+    const retry = service.answerAsk(ownerCaller, { requestId: "ans-same", issueId: issue.id, askId: "ask-1", choices: ["fri"] })
+    expect(retry).toEqual({ ok: true, answeredAt: first.answeredAt, duplicate: true })
+    const other = service.answerAsk(ownerCaller, { requestId: "ans-other", issueId: issue.id, askId: "ask-1", choices: ["fri"] })
+    expect(other).toEqual({ ok: false, code: "ask-already-answered", answeredAt: first.answeredAt, duplicate: true })
+    handle.close()
+  })
+
+  it("still answers and dedupes asks after more than 10,000 earlier activity rows", () => {
+    const { db, service, issueId, setNow } = seeded()
+    db.transaction((tx) => {
+      for (let index = 0; index < 10_050; index += 1) {
+        tx.activity.append({
+          entityKind: "issue",
+          entityId: issueId,
+          event: "comment/created",
+          actorId: "mem-1",
+          at: 1_000 + index,
+          uid: `comment:${String(index)}`,
+          payload: { commentId: `c-${String(index)}` },
+        })
+      }
+    })
+    setNow(20_000)
+    const late = service.appendBotTimeline(serviceCaller, {
+      requestId: "ask-late",
+      issueId,
+      sourceKind: "dsh-bot-ask",
+      sourceId: "ask-late",
+      event: "bots/ask",
+      actorId: "dsh:bot-1",
+      at: 20_000,
+      payload: { ...askPayload, askId: "ask-late", question: "窗口外的问题？" } as never,
+    })
+    expect(late.duplicate).toBe(false)
+    const replay = service.appendBotTimeline(serviceCaller, {
+      requestId: "ask-late-replay",
+      issueId,
+      sourceKind: "dsh-bot-ask",
+      sourceId: "ask-late",
+      event: "bots/ask",
+      actorId: "dsh:bot-1",
+      at: 20_100,
+      payload: { ...askPayload, askId: "ask-late", question: "窗口外的问题？" } as never,
+    })
+    expect(replay.duplicate).toBe(true)
+    expect(replay.item.seq).toBe(late.item.seq)
+    const states = service.listBotStates(ownerCaller)
+    expect(states.find(entry => entry.issueId === issueId)?.ask).toMatchObject({ askId: "ask-late", question: "窗口外的问题？" })
+    const answered = service.answerAsk(ownerCaller, { requestId: "ans-late", issueId, askId: "ask-late", choices: ["thu"] })
+    expect(answered).toEqual({ ok: true, answeredAt: 20_000, duplicate: false })
+    expect(service.listBotStates(ownerCaller).find(entry => entry.issueId === issueId)?.ask).toBeUndefined()
+    db.close()
+  })
+
   it("treats only the deployment owner role as owner on the standalone caller shape", () => {
     const { db, service, issueId } = seeded()
     const standaloneOwner = { actor: { kind: "member", actorId: "USR-1", workspaceId: "ws-1" } as ActorContext, role: "owner" as const }

@@ -231,8 +231,10 @@ export class IssueService {
 
   /**
    * Answer one open `bots/ask` as the deployment owner. Non-owner callers get
-   * `issue/forbidden`; an answer that already exists for the ask id is
-   * returned as `ask-already-answered` without overwriting it.
+   * `issue/forbidden`; an answer that already exists for the ask id from another
+   * request is returned as `ask-already-answered` without overwriting it; a
+   * retry with the same `requestId` replays the first answer as
+   * `{ok:true, duplicate:true}`.
    * @param caller - acting principal; must be the deployment owner.
    * @param request - issue, ask id, request id and the chosen keys and/or text.
    * @returns the answer instant and whether the ask had already been answered.
@@ -254,6 +256,9 @@ export class IssueService {
       ...(request.choices === undefined ? {} : { choices: request.choices }),
       ...(request.text === undefined ? {} : { text: request.text }),
     }, this.options())
+    if (result.duplicate && result.replayed) {
+      return { ok: true, answeredAt: result.row.at, duplicate: true }
+    }
     if (result.duplicate) {
       return { ok: false, code: "ask-already-answered", answeredAt: result.row.at, duplicate: true }
     }
@@ -268,7 +273,7 @@ export class IssueService {
    * @returns per-issue secondary states visible to the caller.
    */
   listBotStates(caller: IssueCaller, request: ListBotStatesRequest = {}): readonly IssueBotStateDto[] {
-    const limit = Math.min(100, Math.max(1, Math.floor(request.limit ?? 100)))
+    const limit = Math.min(1000, Math.max(1, Math.floor(request.limit ?? 100)))
     const workspaceId = caller.actor.workspaceId
     const visible = new Set(listIssues(this.db, workspaceId)
       .filter(record => this.teamVisible(caller, record))
@@ -288,7 +293,8 @@ export class IssueService {
   private answerLookup(issueId: string): (askId: string, askSeq?: number) => BotTimelineAnswerPayload | undefined {
     const answers = new Map<string, Array<{ readonly seq: number; readonly payload: BotTimelineAnswerPayload }>>()
     this.db.read((tx) => {
-      for (const row of tx.activity.list("issue", issueId, 10_000)) {
+      // Newest 10,000 rows, re-ordered ascending so answer.seq > ask.seq checks stay aligned.
+      for (const row of [...tx.activity.listNewest("issue", issueId, { limit: 10_000 })].reverse()) {
         if (row.event !== "bots/answer") continue
         const payload = answerPayloadOf(row)
         if (payload === undefined) continue

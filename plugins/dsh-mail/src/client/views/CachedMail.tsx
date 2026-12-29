@@ -443,7 +443,10 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         openedRef.current = { ...result, message: { ...result.message, seen: true } }
         setOpened(openedRef.current)
         bumpRailRefresh()
-        api('messages/update', { messageIds: [id], seen: true, requestId: `read-${id}` })
+        // A fresh idempotency key per open: the same message can be marked read again
+        // after the owner marks it unread, and a reused key would be replayed without
+        // touching the server (the read state would silently revert on the next sync).
+        api('messages/update', { messageIds: [id], seen: true, requestId: rid() })
           .then(() => {
             if (!alive.current) return
             const account = accountRef.current

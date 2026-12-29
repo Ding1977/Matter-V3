@@ -1,0 +1,483 @@
+{
+  "assertions": {
+    "a_before": {
+      "railInboxText": "收件箱 1",
+      "railInboxUnread": 1,
+      "railInboxHasBadge": true,
+      "unreadDots": 1,
+      "rowUnread": [
+        {
+          "text": "Alice <alice@example.net> 12-17 Welcome to the mock mailbox",
+          "unread": false
+        },
+        {
+          "text": "Bob <bob@example.net> 12-16 Re: Quarterly report and invoice",
+          "unread": true
+        }
+      ],
+      "readingSubject": "阅读",
+      "emptyFallback": false
+    },
+    "a_after_open": {
+      "railInboxText": "收件箱",
+      "railInboxUnread": 0,
+      "railInboxHasBadge": false,
+      "unreadDots": 0,
+      "rowUnread": [
+        {
+          "text": "Alice <alice@example.net> 12-17 Welcome to the mock mailbox",
+          "unread": false
+        },
+        {
+          "text": "Bob <bob@example.net> 12-16 Re: Quarterly report and invoice",
+          "unread": false
+        }
+      ],
+      "readingSubject": "阅读",
+      "emptyFallback": false
+    },
+    "a_mock_imapStores": [
+      {
+        "folder": "INBOX",
+        "op": "+FLAGS",
+        "flags": [
+          "\\Seen"
+        ],
+        "uids": [
+          2
+        ]
+      }
+    ],
+    "a_db": {
+      "inbox": {
+        "id": "ac673d1ed3b935e9fdcbe768dd48f17f",
+        "unseen": 0,
+        "total": 2
+      },
+      "messages": [
+        {
+          "id": "3e9f6a593589db4b7ba092f4cb40ffbb",
+          "uid": 1,
+          "seen": 1,
+          "present": 1
+        },
+        {
+          "id": "a3a563b4e886f69574b750f340956beb",
+          "uid": 2,
+          "seen": 1,
+          "present": 1
+        }
+      ],
+      "messageChangeIdempotency": [
+        {
+          "action": "message.change:organize",
+          "request_id": "5800463c-045f-46a8-b3a0-51bf1d1df79f",
+          "payload_hash": "a0263de8ae59bf8ca23f5aee0f1207da16c9848f25fef10ec1dfabcb1dd80f08"
+        }
+      ]
+    },
+    "b_after_mark_unread": {
+      "railInboxText": "收件箱 1",
+      "railInboxUnread": 1,
+      "railInboxHasBadge": true,
+      "unreadDots": 1,
+      "rowUnread": [
+        {
+          "text": "Alice <alice@example.net> 12-17 Welcome to the mock mailbox",
+          "unread": false
+        },
+        {
+          "text": "Bob <bob@example.net> 12-16 Re: Quarterly report and invoice",
+          "unread": true
+        }
+      ],
+      "readingSubject": "阅读",
+      "emptyFallback": false
+    },
+    "b_mock_imapStores": [
+      {
+        "folder": "INBOX",
+        "op": "+FLAGS",
+        "flags": [
+          "\\Seen"
+        ],
+        "uids": [
+          2
+        ]
+      },
+      {
+        "folder": "INBOX",
+        "op": "-FLAGS",
+        "flags": [
+          "\\Seen"
+        ],
+        "uids": [
+          2
+        ]
+      }
+    ],
+    "b_db": {
+      "inbox": {
+        "id": "ac673d1ed3b935e9fdcbe768dd48f17f",
+        "unseen": 1,
+        "total": 2
+      },
+      "messages": [
+        {
+          "id": "3e9f6a593589db4b7ba092f4cb40ffbb",
+          "uid": 1,
+          "seen": 1,
+          "present": 1
+        },
+        {
+          "id": "a3a563b4e886f69574b750f340956beb",
+          "uid": 2,
+          "seen": 0,
+          "present": 1
+        }
+      ],
+      "messageChangeIdempotency": [
+        {
+          "action": "message.change:organize",
+          "request_id": "5800463c-045f-46a8-b3a0-51bf1d1df79f",
+          "payload_hash": "a0263de8ae59bf8ca23f5aee0f1207da16c9848f25fef10ec1dfabcb1dd80f08"
+        },
+        {
+          "action": "message.change:organize",
+          "request_id": "40182604-e4f4-4325-85bf-b583c0d2ecc1",
+          "payload_hash": "8717310cc342fdd1d26631e2649f4c6e62bb54b140d16fe09e52d71b7ae45f32"
+        }
+      ]
+    },
+    "c_after_reopen": {
+      "railInboxText": "收件箱",
+      "railInboxUnread": 0,
+      "railInboxHasBadge": false,
+      "unreadDots": 0,
+      "rowUnread": [
+        {
+          "text": "Alice <alice@example.net> 12-17 Welcome to the mock mailbox",
+          "unread": false
+        },
+        {
+          "text": "Bob <bob@example.net> 12-16 Re: Quarterly report and invoice",
+          "unread": false
+        }
+      ],
+      "readingSubject": "阅读",
+      "emptyFallback": false
+    },
+    "c_mock_imapStores": [
+      {
+        "folder": "INBOX",
+        "op": "+FLAGS",
+        "flags": [
+          "\\Seen"
+        ],
+        "uids": [
+          2
+        ]
+      },
+      {
+        "folder": "INBOX",
+        "op": "-FLAGS",
+        "flags": [
+          "\\Seen"
+        ],
+        "uids": [
+          2
+        ]
+      },
+      {
+        "folder": "INBOX",
+        "op": "+FLAGS",
+        "flags": [
+          "\\Seen"
+        ],
+        "uids": [
+          2
+        ]
+      }
+    ],
+    "c_seen_add_stores": 2,
+    "c_db": {
+      "inbox": {
+        "id": "ac673d1ed3b935e9fdcbe768dd48f17f",
+        "unseen": 0,
+        "total": 2
+      },
+      "messages": [
+        {
+          "id": "3e9f6a593589db4b7ba092f4cb40ffbb",
+          "uid": 1,
+          "seen": 1,
+          "present": 1
+        },
+        {
+          "id": "a3a563b4e886f69574b750f340956beb",
+          "uid": 2,
+          "seen": 1,
+          "present": 1
+        }
+      ],
+      "messageChangeIdempotency": [
+        {
+          "action": "message.change:organize",
+          "request_id": "5800463c-045f-46a8-b3a0-51bf1d1df79f",
+          "payload_hash": "a0263de8ae59bf8ca23f5aee0f1207da16c9848f25fef10ec1dfabcb1dd80f08"
+        },
+        {
+          "action": "message.change:organize",
+          "request_id": "40182604-e4f4-4325-85bf-b583c0d2ecc1",
+          "payload_hash": "8717310cc342fdd1d26631e2649f4c6e62bb54b140d16fe09e52d71b7ae45f32"
+        },
+        {
+          "action": "message.change:organize",
+          "request_id": "bda0784a-2118-4194-ae68-9a4e1330f8ce",
+          "payload_hash": "a0263de8ae59bf8ca23f5aee0f1207da16c9848f25fef10ec1dfabcb1dd80f08"
+        }
+      ]
+    },
+    "d_after_refresh": {
+      "railInboxText": "收件箱",
+      "railInboxUnread": 0,
+      "railInboxHasBadge": false,
+      "unreadDots": 0,
+      "rowUnread": [
+        {
+          "text": "Alice <alice@example.net> 12-17 Welcome to the mock mailbox",
+          "unread": false
+        },
+        {
+          "text": "Bob <bob@example.net> 12-16 Re: Quarterly report and invoice",
+          "unread": false
+        }
+      ],
+      "readingSubject": "阅读",
+      "emptyFallback": false
+    },
+    "d_imapStores_after_refresh": [
+      {
+        "folder": "INBOX",
+        "op": "+FLAGS",
+        "flags": [
+          "\\Seen"
+        ],
+        "uids": [
+          2
+        ]
+      },
+      {
+        "folder": "INBOX",
+        "op": "-FLAGS",
+        "flags": [
+          "\\Seen"
+        ],
+        "uids": [
+          2
+        ]
+      },
+      {
+        "folder": "INBOX",
+        "op": "+FLAGS",
+        "flags": [
+          "\\Seen"
+        ],
+        "uids": [
+          2
+        ]
+      }
+    ],
+    "d_db": {
+      "inbox": {
+        "id": "ac673d1ed3b935e9fdcbe768dd48f17f",
+        "unseen": 0,
+        "total": 2
+      },
+      "messages": [
+        {
+          "id": "3e9f6a593589db4b7ba092f4cb40ffbb",
+          "uid": 1,
+          "seen": 1,
+          "present": 1
+        },
+        {
+          "id": "a3a563b4e886f69574b750f340956beb",
+          "uid": 2,
+          "seen": 1,
+          "present": 1
+        }
+      ],
+      "messageChangeIdempotency": [
+        {
+          "action": "message.change:organize",
+          "request_id": "5800463c-045f-46a8-b3a0-51bf1d1df79f",
+          "payload_hash": "a0263de8ae59bf8ca23f5aee0f1207da16c9848f25fef10ec1dfabcb1dd80f08"
+        },
+        {
+          "action": "message.change:organize",
+          "request_id": "40182604-e4f4-4325-85bf-b583c0d2ecc1",
+          "payload_hash": "8717310cc342fdd1d26631e2649f4c6e62bb54b140d16fe09e52d71b7ae45f32"
+        },
+        {
+          "action": "message.change:organize",
+          "request_id": "bda0784a-2118-4194-ae68-9a4e1330f8ce",
+          "payload_hash": "a0263de8ae59bf8ca23f5aee0f1207da16c9848f25fef10ec1dfabcb1dd80f08"
+        }
+      ]
+    }
+  },
+  "checks": {
+    "unreadRowCount": 1,
+    "unreadRowAfterUnread": 1,
+    "foldersListLog": [
+      {
+        "t": "11.4"
+      },
+      {
+        "t": "11.4",
+        "inboxUnseen": 1
+      },
+      {
+        "t": "13.6",
+        "inboxUnseen": 1
+      },
+      {
+        "t": "13.6",
+        "inboxUnseen": 1
+      },
+      {
+        "t": "20.0",
+        "inboxUnseen": 1
+      },
+      {
+        "t": "20.0",
+        "inboxUnseen": 1
+      },
+      {
+        "t": "20.0",
+        "inboxUnseen": 0
+      },
+      {
+        "t": "20.0",
+        "inboxUnseen": 0
+      },
+      {
+        "t": "20.0",
+        "inboxUnseen": 0
+      },
+      {
+        "t": "23.6",
+        "inboxUnseen": 1
+      },
+      {
+        "t": "23.6",
+        "inboxUnseen": 1
+      },
+      {
+        "t": "26.7",
+        "inboxUnseen": 1
+      },
+      {
+        "t": "26.7",
+        "inboxUnseen": 1
+      },
+      {
+        "t": "26.7",
+        "inboxUnseen": 0
+      },
+      {
+        "t": "26.7",
+        "inboxUnseen": 0
+      },
+      {
+        "t": "26.7",
+        "inboxUnseen": 0
+      },
+      {
+        "t": "30.3",
+        "inboxUnseen": 0
+      }
+    ],
+    "updateLog": [
+      {
+        "t": "20.0",
+        "req": "{\"messageIds\":[\"a3a563b4e886f69574b750f340956beb\"],\"seen\":true,\"requestId\":\"5800463c-045f-46a8-b3a0-51bf1d1df79f\"}"
+      },
+      {
+        "t": "23.6",
+        "req": "{\"messageIds\":[\"a3a563b4e886f69574b750f340956beb\"],\"seen\":false,\"requestId\":\"40182604-e4f4-4325-85bf-b583c0d2ecc1\"}"
+      },
+      {
+        "t": "26.7",
+        "req": "{\"messageIds\":[\"a3a563b4e886f69574b750f340956beb\"],\"seen\":true,\"requestId\":\"bda0784a-2118-4194-ae68-9a4e1330f8ce\"}"
+      }
+    ],
+    "composeBlank": {
+      "open": {
+        "textareas": 1,
+        "hint": true
+      },
+      "afterAutosave": {
+        "hint": "还需填写收件人；可以先保存草稿，发送前会提醒你。",
+        "textareas": 1
+      },
+      "createStatuses": [
+        200
+      ],
+      "updateStatuses": [],
+      "createReq": "{\"accountId\":\"22247add474c8b705c786cab20177651\",\"kind\":\"new\",\"requestId\":\"65a65f2f-7dd4-4374-a814-95d88eb39b57\",\"to\":[],\"cc\":[],\"bcc\":[],\"subject\":\"\",\"blocks\":[{\"id\":\"draft-1\",\"rev\":33,\"type\":\"paragraph\",\"inline\":[{\"type",
+      "updateReq": null
+    },
+    "replyOpen": {
+      "subject": "Re: Quarterly report and invoice",
+      "rows": [
+        {
+          "type": "paragraph",
+          "readonly": null,
+          "ro": false
+        },
+        {
+          "type": "paragraph",
+          "readonly": "true",
+          "ro": true
+        }
+      ]
+    },
+    "replyAddParagraph": {
+      "before": 2,
+      "after": 3
+    },
+    "smtp": [
+      {
+        "to": [
+          "bob@example.net"
+        ],
+        "bytes": 2420,
+        "hasReplyBody": true,
+        "hasQuote": true,
+        "subject": "Re: Quarterly report and invoice"
+      }
+    ]
+  },
+  "dbPath": "/tmp/mail-read-state-2026-12-31/mail-data/mail.sqlite",
+  "errors": [],
+  "finalState": {
+    "railInboxText": "收件箱",
+    "railInboxUnread": 0,
+    "railInboxHasBadge": false,
+    "unreadDots": 0,
+    "rowUnread": [
+      {
+        "text": "Alice <alice@example.net> 12-17 Welcome to the mock mailbox",
+        "unread": false
+      },
+      {
+        "text": "Bob <bob@example.net> 12-16 Re: Quarterly report and invoice",
+        "unread": false
+      }
+    ],
+    "readingSubject": "阅读",
+    "emptyFallback": false
+  }
+}

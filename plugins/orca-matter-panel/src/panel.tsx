@@ -149,6 +149,16 @@ function StatusCard({ state }: { state: LauncherState }) {
         </Text>
       ) : (
         <Stack gap="sm">
+          {status.target ? (
+            <Row justify="between" align="center" gap="xs" wrap>
+              <Text size="sm" weight="medium">
+                目标工作区
+              </Text>
+              <Text size="sm" muted>
+                {status.target.label}
+              </Text>
+            </Row>
+          ) : null}
           <Row justify="between" align="center" gap="xs" wrap>
             <Text size="sm" weight="medium">
               DSH Web 服务
@@ -191,7 +201,7 @@ export default function Panel() {
       </Row>
 
       <Text muted size="sm">
-        在 Orca 内置浏览器中打开完整的 DeepSeek Harness + Matter v3 应用（工单、项目、文档、代码评审、日历、邮件等）。标签页固定开在 linmo 的 Home Chat 工作区；再次点击会复用并聚焦已有 Matter v3 标签页。
+        在 Orca 内置浏览器中打开完整的 DeepSeek Harness + Matter v3 应用（工单、项目、文档、代码评审、日历、邮件等）。标签页固定开在插件设置的固定工作区（默认 Matter team 群聊工作区）；再次点击只复用该工作区里已有的 Matter v3 标签页。
       </Text>
 
       <StatusCard state={state} />
@@ -220,7 +230,7 @@ export default function Panel() {
       ) : null}
 
       <Text muted size="xs">
-        同一时间只保留一个 DSH Web 进程与一个 Matter v3 标签页；再次点击会在任意工作区中找到并复用/聚焦已有标签页，新标签页固定开在 linmo 的 Home Chat 工作区（可用 MATTER_PANEL_WORKTREE 覆盖）。首次打开会同步桌面 profile 并启动 DSH Web，可能需要几秒钟。
+        同一时间只保留一个 DSH Web 进程；目标工作区里已有 Matter v3 标签页时复用它，没有时在目标工作区新建。其它工作区里的 Matter v3 标签页不会被复用、聚焦或关闭，只会在消息里提示。首次打开会同步桌面 profile 并启动 DSH Web，可能需要几秒钟。
       </Text>
     </Stack>
   )

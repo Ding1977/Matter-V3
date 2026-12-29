@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "matter-v3",
   "name": "Matter v3",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "在 Orca 内置浏览器中启动并打开完整的 DSH + Matter v3 应用（工单、项目、文档、代码评审、日历、邮件等）。",
   "engines": {
     "orca": ">=1.4.300"
@@ -23,7 +23,7 @@
     "commands": [
       {
         "id": "matter.open",
-        "title": "打开 Matter v3（linmo 工作区）",
+        "title": "打开 Matter v3",
         "when": "global"
       }
     ],
@@ -33,7 +33,7 @@
         "text": "Matter v3",
         "icon": "globe",
         "tone": "neutral",
-        "tooltip": "打开 Matter v3（DSH Web，固定开在 linmo 的 Home Chat 工作区）",
+        "tooltip": "打开 Matter v3（固定开在设置的固定工作区，默认 Matter team）",
         "alignment": "left",
         "command": "matter.open"
       }
@@ -44,11 +44,62 @@
         "key": "Mod+Alt+M",
         "when": "global"
       }
+    ],
+    "settings": [
+      {
+        "key": "worktree",
+        "title": "固定目标工作区",
+        "description": "打开 Matter v3 标签页时固定使用的 Orca 工作区选择器（如 folder:<id>、id:<repo>::<path>、path:<abs>）。留空时回退为自动发现 bot Home Chat 工作区或当前聚焦工作区。",
+        "type": "string",
+        "default": "folder:c7a869ef-7d44-4371-84f0-c95966918fce",
+        "placeholder": "folder:<id> / id:<repo>::<path> / path:<abs>"
+      },
+      {
+        "key": "bot",
+        "title": "自动发现用的 bot 名",
+        "description": "仅当「固定目标工作区」留空时，用该 bot 的 Home Chat 工作区作为目标；默认 linmo。",
+        "type": "string",
+        "default": "linmo"
+      },
+      {
+        "key": "dshApp",
+        "title": "DSH 应用可执行路径",
+        "description": "启动 DSH Web 所用的 DSH 应用可执行文件；留空时使用内置默认路径（$HOME/AItools/apps/DeepSeek Harness.app/...）。",
+        "type": "string",
+        "default": "",
+        "placeholder": "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness"
+      },
+      {
+        "key": "dshBin",
+        "title": "DSH CLI bin.js 路径",
+        "description": "覆盖 DSH CLI 的 bin.js 路径；留空时由 DSH 应用路径推导。",
+        "type": "string",
+        "default": "",
+        "placeholder": ".../node_modules/@deepseek-ai/dsh/lib/bin.js"
+      },
+      {
+        "key": "dshHome",
+        "title": "DSH_HOME",
+        "description": "覆盖 DSH_HOME；留空时为 $HOME/.dsh。",
+        "type": "string",
+        "default": "",
+        "placeholder": "$HOME/.dsh"
+      },
+      {
+        "key": "syncProfile",
+        "title": "启动前同步 profile",
+        "description": "启动 DSH Web 前是否把桌面 profile 白名单同步到插件自己的 Web profile 目录。",
+        "type": "boolean",
+        "default": true
+      }
     ]
   },
   "capabilities": [
     {
       "kind": "workspace:read"
+    },
+    {
+      "kind": "settings:own"
     }
   ]
 }

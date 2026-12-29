@@ -10,9 +10,7 @@
  * @module @matter/realtime-controller/visibility
  */
 
-import { decideRequest } from "@matter/authorize"
-import { hasResourceGrant } from "@matter/identity"
-import { entityTeamVisible } from "@matter/team"
+import { documentVisible, entityTeamVisible } from "@matter/team"
 import type { MatterEvent } from "@matter/events"
 import type { MatterDb } from "@matter/storage"
 import type { MemberRole } from "@matter/vocab"
@@ -48,17 +46,10 @@ export function eventVisible(
   const record = db.read(tx => tx.documents.get(event.entity.id))
   if (record === undefined || record.workspaceId !== workspaceId || record.deletedAt !== undefined) return false
   if (record.visibility !== "private") return true
-  const granted = hasResourceGrant(db, {
+  return documentVisible(db, {
     workspaceId,
-    resourceKind: "document",
-    resourceId: record.id,
-    memberId: caller.userId,
-    action: "document.viewPrivate",
-  })
-  return decideRequest({
+    userId: caller.userId,
     role: caller.role,
-    action: "document.viewPrivate",
     ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
-    ...(granted ? { granted: true } : {}),
-  }).allowed
+  }, record)
 }

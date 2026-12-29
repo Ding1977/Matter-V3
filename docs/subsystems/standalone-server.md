@@ -16,7 +16,7 @@ DSH 桌面 App、OpenCode 与 Orca 都是客户端：DSH 的会话、模型与�
 | `ProjectFailure`、`IssueFailure`、`DocumentFailure` | 三个控制器包的 `errors.ts` | 领域失败到稳定 `code` / `message` / `details` 的映射，DSH Remote 与独立服务共用 |
 | `actionOfEndpoint`、`mappedEndpoints`、`allowedEndpoints` | `@matter/authorize` | 端点 → 授权动作映射的唯一真源；`@matter/auth-host` 只重导出 |
 | `createMcpHttpHandler` | `@matter/mcp/http` | `POST /mcp` 等 HTTP 组合的处理函数，复用现有工具面；`allowedOrigins` 只放行显式来源（见 [MCP 工具面](mcp.md)） |
-| `MatterServerOptions` | `@matter/matter-server` | `host`（默认 `127.0.0.1`，拒绝通配）、`port`（默认 3211）、`dbFile`、`workspaceId`（默认 `default`）、可选 `allowedOrigins`、可选 `oidc`、可选 `repos`（`{ repoId, root }[]`）与可选 `repoDocs`（`intervalMs` / `initialDelayMs` / 日志注入） |
+| `MatterServerOptions` | `@matter/matter-server` | `host`（默认 `127.0.0.1`，拒绝通配）、`port`（默认 3211）、`dbFile`、`workspaceId`（默认 `default`）、可选 `allowedOrigins`、可选 `oidc`、可选 `repos`（`{ repoId, root }[]`）、可选 `repoDocs`（`intervalMs` / `initialDelayMs` / 日志注入）与可选 `channelMaintenance`（`enabled` / `intervalMs` / `webhooks` 调参 / `onError`） |
 
 ## 语义
 
@@ -25,6 +25,7 @@ DSH 桌面 App、OpenCode 与 Orca 都是客户端：DSH 的会话、模型与�
 - **鉴权**：每个请求 `verifyPersonalToken` → `resolvePrincipal` → `decideRequest({ role, scopes, action })`；actor 只从令牌 principal 构造，成员种类不参与授权，令牌撤销下一次请求即失效。非空令牌 scope 收窄到其列出的授权动作（`channel.work` 等能力 scope 不授予业务动作）；拒绝原因在信封 `details.reason` 区分 `deny` / `scope`。业务 PAT 与 `channel.work` 能力 PAT 的词表与分面见[身份与权限](identity.md)。`matterDocuments` 端点的可见性按解析出的角色与 scope 现判。
 - **事件流**：复用 `GET /api/v1/events?since=N` 的 SSE 帧形状与 `reset` 语义；接受 Bearer PAT，每条事件前重读角色与 scope，并按事件实体所在的 `teamId` 做团队可见性过滤（`entityTeamVisible`）以及私有文档的角色 / `document.viewPrivate` 授权过滤（`@matter/realtime-controller/visibility` 的 `eventVisible`）；已认证但角色或 scope 不允许 `resource.view` 返回 403 `forbidden`。远程模式下 DSH 宿主的 `matterEvents/follow` 消费本服务的 SSE，其 `/api/v1/events` 路由用 `createRemoteSseProxy` 原样转发调用方的 Authorization/Cookie，上游仍是唯一鉴权方。
 - **Agent Channel 与 Worker 单一服务**：同一个 `matter-server` 进程与同一个 SQLite 库挂载 `matterChannels/*`（35 个成员/人控端点，经 `matter-server` 路由与 `@matter/agent-channel-controller/service`）、`GET /api/v1/agent-channels*` 读模型（详情含 `workers` 在线状态）、`GET /api/v1/agent-channels/events` SSE、`POST /api/v1/agent-worker`（`channel.work` 专用：inbox/accept/heartbeat/complete/fail/approval/registerWorker/heartbeatWorker/readMessages）、匿名 `POST /api/v1/agent-register`（一次性注册码兑换）、`GET /channels` 参考面板，以及 `@matter/auth-host` 的 `/matter/auth/*` 登录/改密/限流/cookie 路由（可选 `oidc` 配置提供 `/matter/auth/oidc/*`）。`createMatterHttpHandler` 的 CORS 只允许显式 `allowedOrigins`；CLI 从 `MATTER_ALLOWED_ORIGINS` 解析为精确来源列表（或显式 `*`），未配置时不放行任何跨域来源。CORS 头与 `OPTIONS` 预检只作用于 MCP HTTP 组合拥有的 `/mcp`、`/channels`、`/matter/auth/*` 与 Agent 路由；`/api/*` 业务 JSON 路由由本服务自己的处理函数响应，不发送 CORS 头。细节与失败码见 [MCP 工具面](mcp.md)。CLI 另从 `MATTER_OIDC_*` 环境读取 OIDC 配置，无 issuer 时关闭 OIDC。
+- **Agent Channel 维护循环**：进程在单写者锁内默认运行 `ChannelScheduler`（默认每 1 秒 `recoverExpired` / `releaseDue`，回收过期租约并放出到期重试）与 `ChannelWebhookDispatcher`（扫描订阅、签名投递、失败退避、自动停用与探针、leader 租约）。`channelMaintenance.enabled: false` 时两者都不启动，由另一个进程负责同一数据库的维护；`intervalMs`、`webhooks`（`intervalMs` / `timeoutMs` / `maxAttempts` / `retryBaseMs` / `retryMaxMs` / `allowedHosts`）与 `onError` 覆盖默认值。`close()` 先中止两个循环并等待在途 tick 结束，再停 repo-docs 循环并关闭数据库。
 - **统一判定**：`matter-server` 的 `/api/*`、`matterChannels/*`、`/api/v1/agent-worker`、MCP handler、SSE 与事件流都用 `@matter/authorize` 的 `decideRequest`（角色 × 非空 scope 收窄）再叠加频道参与者/资源成员规则；`channel.work` 仅作为 Worker 控制面能力 scope，不进入业务动作矩阵。
 - **MCP**：`POST /mcp` 实现 MCP Streamable HTTP 的 JSON 响应路径，支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`；Bearer PAT 或同源 Matter Cookie（写需 CSRF）在 HTTP 层现验，缺失或无效返回 `401`；通知返回 `202`；解析错误 `-32700`、非法请求 `-32600`。工具目录与权限表仍来自 `@matter/mcp`；`matter_doc` / `matter_project` / `matter_issue` 读面按团队与私有文档授权过滤，`matter_channel` 的 `get` 返回频道 Worker 状态，`matter_watch` 使用同一事件可见性谓词。
 - **仓库文档读盘**：配置了 `repos`（即 CLI 的 `--repo-root` / `--repo-id`）时，`matterReferences/documentReferences` 与锚点解析通过 `createRepoReader(repoRoots)` 按 `repoId → 检出根目录` 读取当前正文；未配置 repo 或文件读不到时仓库文档视图降级为 `contentStatus: "source-unavailable"`。
@@ -48,6 +49,6 @@ DSH 桌面 App、OpenCode 与 Orca 都是客户端：DSH 的会话、模型与�
 - 服务监听具体地址的 HTTP，HTTPS / TLS 终止、Tailscale 域名与证书由部署方（反向代理/Tailscale Serve）负责；Cookie 的 `Secure` 取决于请求 socket/安全上下文。
 - MCP HTTP 不提供服务端推送、session 恢复或批量请求；`GET /mcp` 被拒绝。
 - 离线 `admin` 命令要求服务未运行；常规成员、令牌、组织与 Agent 入职走在线 `matterIdentity/*` / `matterTeams/*` / `matterChannels/*`，离线命令保留为停服应急与 bootstrap。
-- 历史兼容：`scripts/agent-channel/host.ts` 与独立 `agent-channel` 数据库仍作为旧的独立运行器保留；统一部署以 `matter-server` 单进程单库为准。
+- 历史兼容：`scripts/agent-channel/host.ts` 与独立 `agent-channel` 数据库仍作为旧的独立运行器保留，它同样运行两个维护循环；统一部署以 `matter-server` 单进程单库为准。
 - `/api/*` JSON 端点不返回 CORS 头，浏览器跨源调用需要同源反向代理或 DSH Remote（同源页面）；`MATTER_ALLOWED_ORIGINS` 只覆盖 MCP HTTP 组合的路由与预检。
 - Orca 启动器插件不是本服务的直连客户端：它通过 DSH Web 内的 Matter 面板访问数据，不持有业务 PAT；其插件检查依赖本机 Orca CLI，GitHub CI 不运行。

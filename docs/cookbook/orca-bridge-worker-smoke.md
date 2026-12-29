@@ -81,7 +81,7 @@ done
 - `orca orchestration worker-start` 报 `no_active_sender_terminal` → 桥 worker 必须在带 `ORCA_TERMINAL_HANDLE` 的 Orca 托管终端内运行，不能在无终端上下文的 launchd/shell 中直接启动；把 supervisor 循环放进 Orca 终端会话。
 - 状态文件 JSON 损坏 → 日志提示 `state file unreadable` 并以空状态继续；Matter 已完成 Handoff 不会重放，未决租约由 Host 回收重投，核对工单评论与 Orca worker 日志后可删除损坏文件。不要手工修改状态里的 `dispatchId`。
 - 日志 `lease lost ... skipping fail report` → 当前 attempt 已失去租约，worker 不会覆盖新 attempt；等待 Host `ChannelScheduler` 回收过期租约/放出重试，重投时桥 worker 复用状态中的 `dispatchId` 读取原 Orca worker 结果或按其终态收敛。
-- `retry_wait` 长时间未重新接单 → Host 必须运行 `ChannelScheduler` 才能 `releaseDue` 重试（DSH Host 或 `scripts/agent-channel/host.ts`）；独立 `matter-server` 不运行该维护循环，需启用带调度器的 Host 或由 owner 对 `failed`/`dead` 调用 `matter_channel retry`，对卡住的 `retry_wait` 可先 `cancel` 再新建请求。
+- `retry_wait` 长时间未重新接单 → 需要运行 `ChannelScheduler` 的进程才能 `releaseDue` 重试（`matter-server` 默认运行，或 `scripts/agent-channel/host.ts`）；若 `matter-server` 以 `channelMaintenance.enabled: false` 启动，由 owner 对 `failed`/`dead` 调用 `matter_channel retry`，对卡住的 `retry_wait` 可先 `cancel` 再新建请求。
 - 工单评论出现 `死信（dead，...）` 或日志 `DEAD-LETTER` → 查状态文件 `deadLetters` 中的错误码与消息；修复根因（例如 `ORCA_START_FAILED` 对应的 `orca` CLI/环境参数）后，由 owner 用 `matter_channel { action: "retry", handoffId: "DSP-<n>", requestId: ... }` 新建 request 消息与 Handoff，旧 Handoff 与审计保留；retry 不继承 `linkedIssueId`，新建后需立即 `linkIssue`（或在验收脚本中顺序完成）。
 - 租约仍过期或 `channel/lease-invalid` → 确认频道策略 `leaseMs` 与 `heartbeat` 日志；心跳间隔按剩余租约一半（上限 60s）发送，必要时调大 `leaseMs` 或检查 Matter 服务时钟/网络，不要修改桥 worker 状态绕过租约。
 - 令牌明文出现在日志/状态/仓库 → 立即停止临时服务、删除临时目录并撤销临时令牌；生产令牌只放环境变量、launchd 或 0600 文件，不写进仓库、日志、命令历史或聊天。

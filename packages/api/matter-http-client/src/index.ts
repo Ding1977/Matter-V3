@@ -20,6 +20,20 @@ export interface MatterErrorBody {
   readonly details?: unknown
 }
 
+/**
+ * One domain failure a controller projects for every Matter transport: the DSH
+ * Remote adapter and the standalone data service publish the same code, message
+ * and details for the same domain failure.
+ */
+export interface RemoteFailure {
+  /** Stable machine-routable failure code. */
+  readonly code: string
+  /** Human-readable detail; never parsed. */
+  readonly message: string
+  /** Structured detail fields carried beside the code. */
+  readonly details: Record<string, unknown>
+}
+
 /** One HTTP response envelope. */
 export type MatterResult<T> =
   | { readonly ok: true; readonly value: T }

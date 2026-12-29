@@ -332,7 +332,7 @@ function renderBlock(block: Block, ctx: RenderContext): string {
       }
       const remote = /^https?:/i.test(src)
       const img = ctx.preview && remote
-        ? `<img alt="${escapeHtml(caption)}" data-dsh-mail-preview-blocked="image" data-dsh-mail-blocked-src="${escapeHtml(src)}" style="display:inline-block;max-width:100%;height:auto;border:0;outline:none;background-color:${theme.codeBg};min-height:24px;min-width:80px;">`
+        ? `<img alt="${escapeHtml(caption)}" data-preview-blocked="image" data-blocked-src="${escapeHtml(src)}" style="display:inline-block;max-width:100%;height:auto;border:0;outline:none;background-color:${theme.codeBg};min-height:24px;min-width:80px;">`
         : `<img src="${escapeHtml(src)}" alt="${escapeHtml(caption)}" style="display:inline-block;max-width:100%;height:auto;border:0;outline:none;">`
       const captionHtml = caption === "" ? "" : `<p style="${mutedStyle(theme)}text-align:center;">${escapeHtml(caption)}</p>`
       return `<div style="margin:0 0 12px 0;text-align:center;">${img}${captionHtml}</div>`

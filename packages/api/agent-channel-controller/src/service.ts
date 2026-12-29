@@ -10,6 +10,7 @@
  */
 
 import { decideRequest } from "@matter/authorize"
+import type { AsyncBackend } from "@matter/matter-http-client"
 import { ChannelError, createAgentChannelService, type AgentChannelService, type ChannelMember } from "@matter/agent-channel"
 import type { IssueRecord, MatterDb } from "@matter/storage"
 import type { AuthorizationAction, MemberRole } from "@matter/vocab"
@@ -66,7 +67,12 @@ export interface ChannelControllerCaller {
 export interface ChannelControllerOptions {
   readonly workspaceId?: string
   readonly now?: () => number
+  /** Deployment allowlist of non-public webhook receiver hostnames; public hosts stay allowed by default. */
+  readonly webhookAllowedHosts?: readonly string[]
 }
+
+/** Backend port every transport implements; `listWorkers` stays on the read model and has no endpoint. */
+export type ChannelBackend = AsyncBackend<Omit<AgentChannelControllerService, "listWorkers">>
 
 /** Transport-neutral channel administration and member operations. */
 export class AgentChannelControllerService {
@@ -81,6 +87,7 @@ export class AgentChannelControllerService {
       workspaceId: options.workspaceId ?? "default",
       validateMembers: true,
       ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.webhookAllowedHosts === undefined ? {} : { webhookAllowedHosts: options.webhookAllowedHosts }),
     })
   }
 
@@ -106,10 +113,12 @@ export class AgentChannelControllerService {
     const actor = this.member(caller, "channel.read")
     const visible = this.channels.getChannel(actor, channelId)
     let dispatcherHealth: DispatcherHealthDto | undefined
-    try {
-      dispatcherHealth = this.channels.getDispatcherHealth(actor, channelId)
-    } catch (error) {
-      if (!(error instanceof ChannelError) || error.code !== "channel/forbidden") throw error
+    if (caller.scopes === undefined || caller.scopes.length === 0 || caller.scopes.includes("channel.manage")) {
+      try {
+        dispatcherHealth = this.channels.getDispatcherHealth(actor, channelId)
+      } catch (error) {
+        if (!(error instanceof ChannelError) || error.code !== "channel/forbidden") throw error
+      }
     }
     return {
       channel: visible.channel,

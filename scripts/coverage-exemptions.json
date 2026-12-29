@@ -17,11 +17,6 @@
       "lane": "catalogs:fixtures"
     },
     {
-      "file": "scripts/llm-admin-server.ts",
-      "reason": "The local admin server is exercised by the desktop run; its data path is covered by the LLM e2e suite.",
-      "lane": "desktop:live"
-    },
-    {
       "file": "scripts/agent-channel/host.ts",
       "reason": "Deployment composition is verified by the real mini/Air staged deployment and restart acceptance evidence; domain pieces have unit suites.",
       "lane": "test:gates"

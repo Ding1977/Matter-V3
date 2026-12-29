@@ -6,13 +6,10 @@
 
 import { BlockError } from "@matter/blocks"
 import { StorageError } from "@matter/storage"
+import type { RemoteFailure } from "@matter/matter-http-client"
 
 /** Protocol-neutral failure returned over any Matter transport. */
-export interface CommentFailure {
-  readonly code: string
-  readonly message: string
-  readonly details: Record<string, unknown>
-}
+export type CommentFailure = RemoteFailure
 
 /** Authorization or validation failure raised by the comment controller. */
 export class CommentError extends Error {

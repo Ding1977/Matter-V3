@@ -41,7 +41,6 @@
     "generate:typert": "node scripts/generate-typert.mjs"
   },
   "dependencies": {
-    "@matter/authorize": "workspace:*",
     "@matter/blocks": "workspace:*",
     "@matter/document": "workspace:*",
     "@matter/identity": "workspace:*",

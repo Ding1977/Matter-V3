@@ -62,7 +62,7 @@
 
 ## 6. 正文块树与邮件 HTML
 
-**真源与存储**：草稿正文以 `Block[]` 块树为唯一真源，存入 `drafts.blocks_json`；`body` 是由 `exportMarkdown(blocks)` 派生的纯文本投影。新建与更新可传可选 `blocks`；同时传 `blocks` 与 `body` 时以 `blocks` 为准。只传 `body` 的旧路径原样存文本并令 `blocks_json='[]'`；旧草稿与旧调用在读取、展示、发送时按空行分段转成段落块（段内换行转 `hardBreak`），不做批量迁移。更新可只带 `blocks`，复制草稿一并复制 `blocks_json`。块树契约与渲染器是插件内 `src/vendor/blocks/` 的 vendor 子集，不再依赖仓库外的 `@matter/*` 包。
+**真源与存储**：草稿正文以 `Block[]` 块树为唯一真源，存入 `drafts.blocks_json`；`body` 是由 `exportMarkdown(blocks)` 派生的纯文本投影。新建与更新可传可选 `blocks`；同时传 `blocks` 与 `body` 时以 `blocks` 为准。只传 `body` 的旧路径原样存文本并令 `blocks_json='[]'`；旧草稿与旧调用在读取、展示、发送时按空行分段转成段落块（段内换行转 `hardBreak`），不做批量迁移。更新可只带 `blocks`，复制草稿一并复制 `blocks_json`。块树契约与渲染器是插件内 `src/vendor/blocks/` 的 vendor 拷贝，不再依赖仓库外的 `@matter/*` 包；除有意不含的 Markdown 解析、引用抽取与块版本兼容读层外与 `@matter/blocks` 逐字一致，`verify-blocks-vendor-drift` 门禁守护漂移。
 
 **校验**：服务层校验块树并限制单份草稿最多 500 个块、块 JSON 不超过 1,000,000 字符、嵌套深度不超过 8、派生 `body` 不超过 500,000 字符；非法输入返回 `invalid_request`。
 

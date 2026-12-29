@@ -402,7 +402,5 @@ ON CONFLICT (workspace_id, member_id) DO UPDATE SET
       const row = prepare(`SELECT ${WORKER_COLUMNS} FROM agent_channel_worker WHERE workspace_id = ? AND member_id = ?`).get(workspaceId, memberId)
       return row === undefined ? undefined : workerRow(row as Record<string, unknown>)
     },
-    list: (workspaceId) => prepare(`SELECT ${WORKER_COLUMNS} FROM agent_channel_worker WHERE workspace_id = ? ORDER BY registered_at ASC, member_id ASC`).all(workspaceId)
-      .map(row => workerRow(row as Record<string, unknown>)),
   }
 }

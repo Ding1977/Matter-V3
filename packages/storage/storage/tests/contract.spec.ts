@@ -10,7 +10,6 @@ import {
 const SEARCH: SearchStore = {
   upsert: () => undefined,
   remove: () => undefined,
-  search: () => [],
 }
 
 /** Minimal port implementation: proves the transaction contract is satisfiable. */
@@ -42,7 +41,6 @@ const TRANSACTION: MatterTransaction = {
   issueProperties: {
     list: () => [],
     get: () => undefined,
-    findByName: () => undefined,
     insert: () => undefined,
     update: () => false,
     clearValues: () => undefined,
@@ -57,19 +55,15 @@ const TRANSACTION: MatterTransaction = {
     insert: () => undefined,
     get: () => undefined,
     listByRepo: () => [],
-    findByRepoPath: () => undefined,
     list: () => [],
     updateMeta: () => ({ id: "DOC-1", workspaceId: "ws", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a", title: "t", labels: [], visibility: "inherit", createdBy: "owner", rev: 2, contentRev: 1, createdAt: 0, updatedAt: 0 }),
     updateContent: () => ({ id: "DOC-1", workspaceId: "ws", kind: "doc", source: "matter", path: "/DOC-1", sortKey: "a", title: "t", labels: [], visibility: "inherit", createdBy: "owner", rev: 1, contentRev: 2, createdAt: 0, updatedAt: 0 }),
     softDelete: () => undefined,
-    writePaths: () => undefined,
   },
   entityRelations: {
     insert: () => undefined,
     get: () => undefined,
-    findLive: () => undefined,
     listForEntity: () => [],
-    list: () => [],
     softDelete: () => false,
   },
   projects: {
@@ -185,7 +179,6 @@ const TRANSACTION: MatterTransaction = {
   channelWorkers: {
     upsert: () => undefined,
     get: () => undefined,
-    list: () => [],
   },
   agentRegistrationCodes: {
     insert: () => undefined,
@@ -195,7 +188,6 @@ const TRANSACTION: MatterTransaction = {
   sessionLinks: {
     insert: () => false,
     listByIssue: () => [],
-    listByHandoff: () => [],
   },
   timeline: {
     insert: () => false,
@@ -271,6 +263,5 @@ describe("@matter/storage contracts", () => {
     expect(TRANSACTION.outbox.head()).toBe(0)
     expect(TRANSACTION.idempotency.get("issue.create", "r1")).toBeUndefined()
     expect(TRANSACTION.activity.list("issue", "ISS-1")).toEqual([])
-    expect(TRANSACTION.search.search("架构")).toEqual([])
   })
 })

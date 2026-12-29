@@ -12,6 +12,9 @@ const handles: Array<{ unmount(): Promise<void> }> = []
 function track<T extends { unmount(): Promise<void> }>(h: T): T { handles.push(h); return h }
 afterEach(async () => { for (const h of handles.splice(0).reverse()) await h.unmount() })
 
+/** Boolean view of a DOM query: a failed `assert.equal(node, null)` makes node:assert inspect the cyclic React fiber graph, which can exhaust memory. */
+const found = (element: Element | null): boolean => element !== null
+
 type PanelMeta = { readonly id: string; readonly order: number; readonly label: string }
 
 const PANELS: readonly PanelMeta[] = [
@@ -48,8 +51,12 @@ async function mountFork(options: {
   readonly withWorkspaces?: boolean
   readonly pinned?: readonly string[]
   readonly withEntryActions?: boolean
+  readonly darwin?: boolean
+  readonly fullscreen?: boolean
 } = {}) {
   resetDocument()
+  if (options.darwin === true) document.documentElement.dataset.platform = 'darwin'
+  if (options.fullscreen === true) document.documentElement.setAttribute('data-fullscreen', '')
   const container = document.createElement('div')
   document.body.append(container)
   const panels = observable<readonly PanelMeta[]>(PANELS)
@@ -171,15 +178,15 @@ test('two-column shell renders 56px rail, list column with workspaces pane, bran
   const railIds = h.qa('[data-two-column-rail] [data-rail-entry]').map(el => el.getAttribute('data-rail-entry'))
   assert.deepEqual(railIds, [CONVERSATION_ENTRY_ID, ...RAIL_ENTRY_IDS])
   assert.deepEqual(railIds, [CONVERSATION_ENTRY_ID, 'dsh-bots', 'matter-issues', 'matter-projects', 'agent-channels', 'dsh-mail', 'dsh-calendar'])
-  assert.equal(h.q('[data-rail-entry="plugins"]'), null)
+  assert.equal(found(h.q('[data-rail-entry="plugins"]')), false)
   assert.equal(h.qa('[data-two-column-rail] [data-rail-panel-button]').length, 1 + RAIL_ENTRY_IDS.length)
-  assert.equal(h.q('[data-rail-panel-unpin]'), null)
+  assert.equal(found(h.q('[data-rail-panel-unpin]')), false)
 
   // Conversation active by default: workspaces seat in list column; brand and new session present.
   assert.equal(h.q('[data-testid="workspaces-slot"]')?.getAttribute('data-wide'), 'true')
   assert.equal(h.q('[data-testid="workspaces-slot"]')?.getAttribute('data-collapsed'), 'false')
-  assert.equal(h.q('[data-testid="brand-mark"]') !== null, true)
-  assert.equal(h.q('[data-testid="brand-name"]') !== null, true)
+  assert.equal(found(h.q('[data-testid="brand-mark"]')), true)
+  assert.equal(found(h.q('[data-testid="brand-name"]')), true)
   assert.equal(h.q('[data-testid="settings-slot"]')?.getAttribute('data-wide'), 'true')
   assert.equal(h.q('[data-conversation-pane]')?.hasAttribute('hidden'), false)
 
@@ -188,13 +195,19 @@ test('two-column shell renders 56px rail, list column with workspaces pane, bran
   assert.deepEqual(h.calls.select, ['dsh-bots'])
   assert.equal(h.q('[data-testid="rail-list-bots"]')?.getAttribute('data-wide'), 'true')
   assert.equal(h.q('[data-list-heading]')?.textContent, 'Bots')
+  // Non-conversation destinations do not show the brand block or New Session row in the list column.
+  assert.equal(found(h.q('[data-sidebar-brand-row]')), false)
+  assert.equal(found(h.q('[data-testid="brand-mark"]')), false)
+  assert.equal(found(h.q('[data-testid="brand-name"]')), false)
+  assert.equal(found(h.q('[data-sidebar-new-session-row]')), false)
+  assert.equal(found(h.q('[data-testid="session-action"]')), false)
   // Workspaces seat stays mounted (hidden) so the same instance never unmounts on rail switch.
-  assert.equal(h.q('[data-testid="workspaces-slot"]') !== null, true)
+  assert.equal(found(h.q('[data-testid="workspaces-slot"]')), true)
   assert.equal(h.q('[data-conversation-pane]')?.hasAttribute('hidden'), true)
   assert.equal(h.q('[data-rail-entry="dsh-bots"]')?.getAttribute('data-active'), 'true')
 
   // The trailing badge rides the rail item.
-  assert.equal(h.q('[data-rail-entry="dsh-bots"] [data-testid="trailing-bots"]') !== null, true)
+  assert.equal(found(h.q('[data-rail-entry="dsh-bots"] [data-testid="trailing-bots"]')), true)
 
   // An entry without a keyed rail list shows the neutral empty state, never the global panel-row list.
   await h.click(h.q('[data-rail-panel-button="matter-issues"]'))
@@ -205,8 +218,10 @@ test('two-column shell renders 56px rail, list column with workspaces pane, bran
   assert.equal(empty.getAttribute('role'), 'status')
   assert.match(empty.textContent ?? '', /暂无列表/)
   assert.match(empty.textContent ?? '', /没有自己的列表/)
-  assert.equal(h.q('[data-panel-list]'), null)
-  assert.equal(h.q('[data-panel-row]'), null)
+  assert.equal(found(h.q('[data-panel-list]')), false)
+  assert.equal(found(h.q('[data-panel-row]')), false)
+  assert.equal(found(h.q('[data-sidebar-brand-row]')), false)
+  assert.equal(found(h.q('[data-sidebar-new-session-row]')), false)
   const paneText = h.q('[data-panel-pane="matter-issues"]')?.textContent ?? ''
   for (const label of ['插件', '模型网关', '主页', '文档', '成员', '团队', '自动化任务']) {
     assert.equal(paneText.includes(label), false, `list column must not list panel ${label}`)
@@ -216,6 +231,12 @@ test('two-column shell renders 56px rail, list column with workspaces pane, bran
   await h.click(h.q('[data-rail-panel-button="__conversation__"]'))
   assert.equal(h.calls.select.at(-1), null)
   assert.equal(h.q('[data-conversation-pane]')?.hasAttribute('hidden'), false)
+  // Back on Conversation, the brand row and New Session row return to the list column.
+  assert.equal(found(h.q('[data-sidebar-brand-row]')), true)
+  assert.equal(found(h.q('[data-testid="brand-mark"]')), true)
+  assert.equal(found(h.q('[data-testid="brand-name"]')), true)
+  assert.equal(found(h.q('[data-sidebar-new-session-row]')), true)
+  assert.equal(found(h.q('[data-testid="session-action"]')), true)
 })
 
 test('pinned panels join the rail after the fixed entries in pin order, leave More, and provide an unpin action', async () => {
@@ -235,9 +256,9 @@ test('pinned panels join the rail after the fixed entries in pin order, leave Mo
   assert.equal(h.moreEntries.find(entry => entry.id === 'workspace-hub')?.pinned, false)
   assert.deepEqual(h.moreEntries.filter(entry => entry.pinned).map(entry => entry.id).sort(), [...RAIL_ENTRY_IDS, 'matter-docs', 'schedules'].sort())
   await h.openMore()
-  assert.equal(h.dq('[data-more-row="matter-docs"]'), null)
-  assert.equal(h.dq('[data-more-row="schedules"]'), null)
-  assert.notEqual(h.dq('[data-more-row="plugins"]'), null)
+  assert.equal(found(h.dq('[data-more-row="matter-docs"]')), false)
+  assert.equal(found(h.dq('[data-more-row="schedules"]')), false)
+  assert.equal(found(h.dq('[data-more-row="plugins"]')), true)
   await h.openMore()
 
   // User-pinned rows carry an unpin action (fork `panels.unpin` copy); fixed rows and Conversation never do.
@@ -249,9 +270,9 @@ test('pinned panels join the rail after the fixed entries in pin order, leave Mo
   assert.equal(unpinDocs.getAttribute('aria-label'), '从侧边栏取消固定文档')
   await h.click(unpinDocs)
   assert.deepEqual(h.calls.pin.at(-1), ['matter-docs', false])
-  assert.equal(h.q('[data-rail-entry="matter-docs"]'), null)
+  assert.equal(found(h.q('[data-rail-entry="matter-docs"]')), false)
   await h.openMore()
-  assert.notEqual(h.dq('[data-more-row="matter-docs"]'), null)
+  assert.equal(found(h.dq('[data-more-row="matter-docs"]')), true)
   await h.openMore()
   const railAfterUnpin = h.qa('[data-two-column-rail] [data-rail-entry]').map(el => el.getAttribute('data-rail-entry'))
   assert.deepEqual(railAfterUnpin, [CONVERSATION_ENTRY_ID, ...RAIL_ENTRY_IDS, 'schedules'])
@@ -266,13 +287,13 @@ test('pinning from the More menu adds the panel to the rail; the fixed Plugins e
   await h.openMore()
   await h.click(h.dq('[data-more-row="matter-docs"]'))
   assert.deepEqual(h.calls.pin.at(-1), ['matter-docs', true])
-  assert.equal(h.dq('[data-more-row="matter-docs"]'), null)
+  assert.equal(found(h.dq('[data-more-row="matter-docs"]')), false)
   const after = h.qa('[data-two-column-rail] [data-rail-entry]').map(el => el.getAttribute('data-rail-entry'))
   assert.deepEqual(after, [CONVERSATION_ENTRY_ID, ...RAIL_ENTRY_IDS, 'matter-docs'])
   assert.ok(h.q('[data-rail-panel-button="matter-docs"]') !== null)
   assert.equal(h.q('[data-rail-entry="matter-docs"] [data-rail-panel-unpin]')?.getAttribute('aria-label'), '从侧边栏取消固定文档')
   await h.openMore()
-  assert.equal(h.dq('[data-more-row="matter-docs"]'), null)
+  assert.equal(found(h.dq('[data-more-row="matter-docs"]')), false)
 
   // Pinning another panel appends after it; the fixed Plugins launcher ignores pinning and stays in More.
   await h.click(h.dq('[data-more-row="schedules"]'))
@@ -283,21 +304,21 @@ test('pinning from the More menu adds the panel to the rail; the fixed Plugins e
   assert.deepEqual(rail2, [CONVERSATION_ENTRY_ID, ...RAIL_ENTRY_IDS, 'matter-docs', 'schedules'])
   assert.equal(rail2.filter(id => id === 'matter-docs').length, 1)
   await h.openMore()
-  assert.notEqual(h.dq('[data-more-row="plugins"]'), null)
+  assert.equal(found(h.dq('[data-more-row="plugins"]')), true)
 })
 
 test('a pinned id whose panel is no longer registered stays stored but leaves the rail', async () => {
   const h = track(await mountFork({ withEntryActions: true, pinned: ['matter-docs', 'ghost-panel'] }))
   const railIds = h.qa('[data-two-column-rail] [data-rail-entry]').map(el => el.getAttribute('data-rail-entry'))
   assert.deepEqual(railIds, [CONVERSATION_ENTRY_ID, ...RAIL_ENTRY_IDS, 'matter-docs'])
-  assert.equal(h.q('[data-rail-panel-button="ghost-panel"]'), null)
+  assert.equal(found(h.q('[data-rail-panel-button="ghost-panel"]')), false)
 })
 
 test('two-column shell collapse keeps only the 56px rail and footer seats; drawer keeps two columns', async () => {
   const collapsed = track(await mountFork({ collapsed: true, pinned: ['matter-docs'] }))
   assert.ok(collapsed.q('[data-two-column-rail-only]') !== null)
-  assert.equal(collapsed.q('[data-two-column-list]'), null)
-  assert.equal(collapsed.q('[data-testid="workspaces-slot"]'), null)
+  assert.equal(found(collapsed.q('[data-two-column-list]')), false)
+  assert.equal(found(collapsed.q('[data-testid="workspaces-slot"]')), false)
   const railIds = collapsed.qa('[data-two-column-rail] [data-rail-entry]').map(el => el.getAttribute('data-rail-entry'))
   assert.deepEqual(railIds, [CONVERSATION_ENTRY_ID, ...RAIL_ENTRY_IDS, 'matter-docs'])
   assert.equal(collapsed.q('[data-testid="settings-slot"]')?.getAttribute('data-wide'), 'false')
@@ -309,14 +330,50 @@ test('two-column shell collapse keeps only the 56px rail and footer seats; drawe
   assert.ok(drawer.q('[data-two-column-list]') !== null)
   assert.equal(drawer.q('[data-two-column-root]')?.getAttribute('role'), 'dialog')
   assert.equal(drawer.q('[data-two-column-root]')?.getAttribute('aria-modal'), 'true')
-  assert.equal(drawer.q('[data-testid="rail-list-bots"]') !== null, true)
+  assert.equal(found(drawer.q('[data-testid="rail-list-bots"]')), true)
 
   // Missing keyed rail-list entry falls back to the neutral empty state (never the panel list).
   const fallback = track(await mountFork({ activePanelId: 'dsh-bots', withRailListEntry: false }))
-  assert.equal(fallback.q('[data-testid="rail-list-bots"]'), null)
-  assert.equal(fallback.q('[data-panel-list]'), null)
+  assert.equal(found(fallback.q('[data-testid="rail-list-bots"]')), false)
+  assert.equal(found(fallback.q('[data-panel-list]')), false)
   assert.ok(fallback.q('[data-panel-list-empty]') !== null)
   assert.equal(fallback.q('[data-panel-list-empty]')?.getAttribute('role'), 'status')
+
+  // Collapsed rail keeps the New Session seat on Conversation and drops it on other destinations.
+  const collapsedBots = track(await mountFork({ collapsed: true, activePanelId: 'dsh-bots' }))
+  assert.equal(found(collapsedBots.q('[data-two-column-rail-only] [data-sidebar-toggle]')), true)
+  assert.equal(found(collapsedBots.q('[data-testid="session-action"]')), false)
+  const collapsedConversation = track(await mountFork({ collapsed: true }))
+  assert.equal(collapsedConversation.q('[data-testid="session-action"]')?.getAttribute('data-wide'), 'false')
+})
+
+test('darwin top strip hosts the toggle and clears the rail', async () => {
+  const h = track(await mountFork({ darwin: true }))
+  const strip = h.q('[data-sidebar-top-strip]')
+  assert.ok(strip !== null)
+  assert.equal(strip.hasAttribute('data-window-drag'), true)
+  assert.equal(found(h.q('[data-two-column-rail] [data-sidebar-toggle]')), false)
+  assert.equal(strip.querySelector('[data-sidebar-toggle]')?.getAttribute('aria-label'), '收起侧边栏')
+})
+
+test('darwin fullscreen keeps the top strip with the toggle', async () => {
+  const h = track(await mountFork({ darwin: true, fullscreen: true }))
+  assert.equal(found(h.q('[data-sidebar-top-strip] [data-sidebar-toggle]')), true)
+})
+
+test('darwin collapsed rail hosts the expand toggle and drops New Session off Conversation', async () => {
+  const h = track(await mountFork({ darwin: true, collapsed: true }))
+  assert.equal(found(h.q('[data-sidebar-top-strip]')), false)
+  assert.equal(h.q('[data-two-column-rail-only] [data-sidebar-toggle]')?.getAttribute('aria-label'), '打开侧边栏')
+  // Collapsed on a non-Conversation destination: the New Session rail seat is omitted.
+  const off = track(await mountFork({ darwin: true, collapsed: true, activePanelId: 'dsh-bots' }))
+  assert.equal(found(off.q('[data-testid="session-action"]')), false)
+})
+
+test('non-darwin wide has no top strip and keeps the toggle in the rail', async () => {
+  const h = track(await mountFork())
+  assert.equal(found(h.q('[data-sidebar-top-strip]')), false)
+  assert.equal(found(h.q('[data-two-column-rail] [data-sidebar-toggle]')), true)
 })
 
 test('two-column shell English copy and rail More menu appear only when actions are registered', async () => {
@@ -324,7 +381,7 @@ test('two-column shell English copy and rail More menu appear only when actions 
   const railLabel = enView.q('[data-two-column-rail]')?.getAttribute('aria-label')
   assert.equal(railLabel, 'Global navigation')
   assert.equal(enView.q('[data-rail-panel-button="__conversation__"]')?.getAttribute('aria-label'), 'Conversation')
-  assert.equal(enView.q('[data-rail-more-button]'), null)
+  assert.equal(found(enView.q('[data-rail-more-button]')), false)
   const emptyText = enView.q('[data-panel-list-empty]')?.textContent ?? ''
   assert.match(emptyText, /No list here/)
   assert.match(emptyText, /no list of its own/)

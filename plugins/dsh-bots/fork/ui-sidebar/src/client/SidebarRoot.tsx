@@ -447,7 +447,7 @@ export function SidebarRoot({
       onPointerLeave={() => { scrollHandoff.setPointerInside(false) }}
     >
       {darwinDesktop && wide && (
-        <div className={css.topStrip} data-window-drag={!collapsed || drawer || undefined}>{toggle}</div>
+        <div className={css.topStrip} data-sidebar-top-strip="" data-window-drag={!collapsed || drawer || undefined}>{toggle}</div>
       )}
 
       {wide ? (
@@ -459,7 +459,9 @@ export function SidebarRoot({
             {moreMenu}
           </nav>
           <div className={css.listCol} data-two-column-list="">
-            <div className={css.logoRow} data-window-drag>
+            {activeIsConversation && (
+              <>
+                <div className={css.logoRow} data-sidebar-brand-row="" data-window-drag>
               {darwinDesktop || !canStartSession
                 ? <span className={`${css.brand} ${css.wide}`}>{brandIdentity}</span>
                 : (
@@ -476,8 +478,10 @@ export function SidebarRoot({
                     {brandIdentity}
                   </button>
                 )}
-            </div>
-            {canStartSession && <div className={css.newSessionRow}>{newSessionButton(true)}</div>}
+                </div>
+                {canStartSession && <div className={css.newSessionRow} data-sidebar-new-session-row="">{newSessionButton(true)}</div>}
+              </>
+            )}
             <div className={css.scrollRegion}>
               <div
                 ref={scrollHandoff.bindViewportRef}
@@ -522,9 +526,9 @@ export function SidebarRoot({
         </div>
       ) : (
         <div className={css.railOnly} data-two-column-rail="" data-two-column-rail-only="">
-          {!darwinDesktop && toggle}
+          {toggle}
           {railButtons}
-          {canStartSession && <div className={css.railNewSession}>{newSessionButton(false)}</div>}
+          {activeIsConversation && canStartSession && <div className={css.railNewSession}>{newSessionButton(false)}</div>}
           <div className={css.railSpacer} />
           {moreMenu}
           <div className={css.railFoot}>

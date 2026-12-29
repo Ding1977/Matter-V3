@@ -62,6 +62,52 @@
   background: var(--dsw-specific-sidebar-fill);
 }
 
+/* macOS hiddenInset titlebar: the top strip spans the whole two-column root
+   (rail + list) so the toggle clears the traffic lights at (16, 18). The
+   strip carries `data-window-drag` in markup; its own box is the draggable
+   geometry and the toggle inside subtracts itself via base.css. */
+.topStrip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 52px;
+  box-sizing: border-box;
+  /* The fork root has no padding, so no negative margins here; the 2px foot
+     centres the 28px toggle at y 25, level with the official sidebar strip. */
+  padding: 0 12px 2px;
+}
+
+/* Window mode keeps the toggle at the strip's right edge (x 244..272 in the
+   default 280px sidebar), well clear of the traffic lights (x ≈ 10..70). */
+html[data-platform='darwin']:not([data-fullscreen]) .root:not(.collapsed) > .topStrip > .toggle {
+  transform: translateX(4px);
+}
+
+/* Window fullscreen hides the traffic lights: the toggle takes their spot at
+   the strip's left edge (no reserved gap). */
+html[data-fullscreen] .topStrip {
+  justify-content: flex-start;
+}
+
+/* The body starts below the 52px strip; the conversation brand row tucks 12px
+   back under it (matching the official .topStrip + .logoRow rule) so it sits
+   at y 40..100, clear of the traffic lights (y ≤ 32) and the toggle (ends y 39).
+   The rail does not tuck under the strip: the strip is the window-drag row
+   (y 0..52), so the first rail entry starts below it (y 62 with the rail's
+   10px top padding) and stays clickable. */
+.topStrip + .body .logoRow {
+  margin-top: -12px;
+}
+
+/* macOS window mode, collapsed rail: the first rail control is the expand
+   toggle; push it below the traffic lights (y 8..32) so it stays clickable.
+   The frame's leading seat (shell.leading) owns the opener when the darwin
+   column is fully hidden; this rule covers a host that keeps the 56px rail. */
+html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
+  padding-top: 40px;
+}
+
 .rail::-webkit-scrollbar {
   display: none;
 }

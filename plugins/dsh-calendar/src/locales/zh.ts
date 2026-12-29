@@ -108,7 +108,7 @@ export const zh = {
     "emptyTitle": "没有打开的详情",
     "emptyBody": "选择一个日期或标签，在这里查看详情。",
     "listLabel": "日历侧栏",
-    "dayLabel": "{month}{day}日 {weekday}",
+    "dayLabel": "{month}月{day}日 {weekday}",
     "emptyDay": "这一天还没有日程",
     "nextDays": "接下来",
     "createAria": "新建日程"

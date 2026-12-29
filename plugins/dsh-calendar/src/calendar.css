@@ -404,8 +404,8 @@
 .cal-input[aria-invalid="true"] { border-color: var(--cal-danger); box-shadow: 0 0 0 2px var(--cal-danger-bg); }
 .cal-input:disabled { opacity: .6; }
 .cal-textarea { resize: vertical; min-height: 84px; max-height: 240px; }
-.cal-date-input, .cal-time-input { font-variant-numeric: tabular-nums; }
-.cal-title-input { font-size: 16px; font-weight: 500; border: 0; border-bottom: 0.5px solid var(--cal-border); border-radius: 0; padding: 8px 2px; background: transparent; }
+.cal-date-input, .cal-time-input { font-variant-numeric: tabular-nums; height: 36px; padding: 0 8px; }
+.cal-title-input { height: 36px; min-height: 36px; font-size: 16px; font-weight: 500; border: 0; border-bottom: 0.5px solid var(--cal-border); border-radius: 0; padding: 4px 2px; background: transparent; }
 .cal-title-input:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--cal-focus); outline-offset: 2px; }
 .cal-field-title { gap: 4px; }
 .cal-form-row { display: flex; align-items: center; gap: 8px; min-width: 0; }

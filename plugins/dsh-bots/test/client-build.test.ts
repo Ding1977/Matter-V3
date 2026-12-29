@@ -64,7 +64,7 @@ test('built client bundle registers a lazy ModuleLoader factory with scoped styl
 
   const requires = [...source.matchAll(/require\("([^"]+)"\)/g)].map(match => match[1])
   const unique = [...new Set(requires)].sort()
-  assert.deepEqual(unique, ['@deepseek-ai/dsh-client-ui-primitives/client', 'react', 'react/jsx-runtime', 'zod'])
+  assert.deepEqual(unique, ['@deepseek-ai/dsh-client-ui-primitives/client', 'react', 'react-dom', 'react/jsx-runtime', 'zod'])
 
   const captured: Array<{ id: string; factory: unknown; meta?: () => { stylesheets?: Record<string, { text: (context?: unknown) => string }> } }> = []
   const sandboxWindow = { __ModuleLoader__: { load(registration: (typeof captured)[number]) { captured.push(registration) } } }

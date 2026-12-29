@@ -27,6 +27,10 @@ export interface BotChatViewProps {
   readonly renderSlot?: (key: string, owner: Record<string, unknown>) => ReactNode
   readonly onClose: () => void
   readonly t: Translate
+  /** Optional host-owned header (item 164 ② chat header with status and ⋯). */
+  readonly header?: ReactNode
+  /** Retry the retained reference (host-owned degraded state) — optional. */
+  readonly onRetry?: () => void
 }
 
 /** Retain one Home Session reference for the lifetime of a `(botId, sessionId)` pair. */
@@ -66,26 +70,28 @@ export function useRetainedSession(
  * @returns the embedded chat surface (or an explicit degraded message).
  */
 export function BotChatView({
-  botId, botName, sessionId, sessions, SessionProvider, renderSlot, onClose, t,
+  botId, botName, sessionId, sessions, SessionProvider, renderSlot, onClose, t, header,
 }: BotChatViewProps): ReactNode {
   const { reference, error } = useRetainedSession(sessions, botId, sessionId)
   const canEmbed = reference !== undefined && SessionProvider !== undefined && renderSlot !== undefined
   return (
-    <section className={css.chatView} data-dsh-bots-chat={botId} data-chat-session={sessionId} aria-label={t('bots.chat.title')}>
-      <header className={css.chatHead}>
-        <button
-          type="button"
-          className={css.chatBack}
-          data-dsh-bots-chat-back=""
-          onClick={onClose}
-        >
-          ← {t('bots.chat.back')}
-        </button>
-        <span className={css.chatTitle} data-dsh-bots-chat-title="">
-          {botName === undefined ? t('bots.chat.title') : t('bots.chat.titleFor', { name: botName })}
-        </span>
-      </header>
-      <div className={css.chatBody} data-dsh-bots-chat-body="">
+    <section className={css.chatView} data-dsh-bots-chat={botId} data-chat-session={sessionId} aria-label={t('bots.chat.title')} data-chat-state={error !== undefined ? 'error' : canEmbed ? 'ready' : 'loading'}>
+      {header !== undefined ? header : (
+        <header className={css.chatHead}>
+          <button
+            type="button"
+            className={css.chatBack}
+            data-dsh-bots-chat-back=""
+            onClick={onClose}
+          >
+            ← {t('bots.chat.back')}
+          </button>
+          <span className={css.chatTitle} data-dsh-bots-chat-title="">
+            {botName === undefined ? t('bots.chat.title') : t('bots.chat.titleFor', { name: botName })}
+          </span>
+        </header>
+      )}
+      <div className={css.chatBody} data-dsh-bots-chat-body="" data-chat-error={error}>
         {error !== undefined ? (
           <p className={css.chatError} role="alert" data-dsh-bots-chat-error={error}>{t('bots.chatUnavailable')}</p>
         ) : canEmbed ? (
@@ -98,4 +104,15 @@ export function BotChatView({
       </div>
     </section>
   )
+}
+
+/** Derived state of the embedded chat host for the panel's loading/degraded notices. */
+export function chatHostStateOf(options: {
+  readonly sessions?: SessionsLike
+  readonly SessionProvider?: unknown
+  readonly renderSlot?: unknown
+}): 'ready' | 'loading' | 'unavailable' {
+  if (options.sessions === undefined || typeof options.sessions.retain !== 'function') return 'unavailable'
+  if (options.SessionProvider === undefined || options.renderSlot === undefined) return 'loading'
+  return 'ready'
 }

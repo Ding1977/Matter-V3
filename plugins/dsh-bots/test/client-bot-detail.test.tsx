@@ -390,6 +390,7 @@ test('Bot detail English copy renders without CJK text', async () => {
     el.getAttribute('aria-label') ?? '', el.getAttribute('title') ?? '', el.getAttribute('placeholder') ?? '',
   ]).join(' ')
   assert.equal(/[\u3400-\u9fff]/.test(attrs), false)
-  assert.equal(h.q('[role="dialog"] h2')?.textContent, 'Bot details & settings')
+  assert.equal(h.q('[role="dialog"]')?.getAttribute('aria-label'), 'Bot details & settings')
+  assert.equal(h.q('[role="dialog"] h2')?.textContent, 'alpha')
   assert.match(h.q('[data-agent-preset-hint]')?.textContent ?? '', /sessions created later/)
 })

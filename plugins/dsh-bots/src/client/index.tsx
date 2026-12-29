@@ -21,13 +21,15 @@
 import { TYPERT_REMOTE } from '../../lib/typert.remote-client.js'
 import { IconAgentsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { BotsChangedEvent } from '../shared/remote-types.ts'
-import { BotsStore, startRefreshLoop, type BotsRemoteApi } from './bots-store.ts'
+import { BotsStore, newRequestId, startRefreshLoop, type BotsRemoteApi } from './bots-store.ts'
 import { AGENT_CHANNELS_PANEL_ID, BOTS_PANEL_ID } from './panel.ts'
 import { localeBanks, SIDEBAR_NS } from './locales.ts'
 import { BotsPanel, type BotsPanelInjected } from './workspace/BotsPanel.tsx'
 import { BotChatSlot } from './workspace/BotHomeChat.tsx'
 import type { SessionsLike } from './bot-chat-types.ts'
 import { BotsRailList } from './workspace/BotsRailList.tsx'
+import type { BotsPanelView } from './ui-store.ts'
+import { markBotArchived } from './archive-state.ts'
 import { registerBotsDetailBlocks, type BotsDetailBlockHost } from './workspace/BotsDetailBlocks.tsx'
 import { NotificationsTrailing } from './workspace/NotificationsTrailing.tsx'
 import { BotsUiStore } from './ui-store.ts'
@@ -259,6 +261,7 @@ function workspaceOf(ctx: ClientContext): WorkspaceNavigationLike | undefined {
   return (ctx.get?.('uiWorkspace') as WorkspaceNavigationLike | undefined) ?? ctx.uiWorkspace
 }
 
+/** The `ctx.sessions` service face (the embedded chat degrades without it). */
 function sessionsOf(ctx: ClientContext): SessionsLike | undefined {
   try {
     const sessions = ctx.get?.('sessions') as SessionsLike | undefined
@@ -268,11 +271,39 @@ function sessionsOf(ctx: ClientContext): SessionsLike | undefined {
   }
 }
 
+/** Deep-link to one Matter issue: `?issue=` plus the same-page event and panel select. */
+function openIssuePanel(ctx: ClientContext, issueId: string): void {
+  try {
+    const url = new URL(window.location.href)
+    url.searchParams.delete('project')
+    url.searchParams.delete('doc')
+    url.searchParams.set('issue', issueId)
+    window.history.replaceState(null, '', url.toString())
+  } catch {
+    // URL sync is best-effort; panel selection and the event still open the issue.
+  }
+  try {
+    const event = typeof CustomEvent === 'function'
+      ? new CustomEvent('matter:open-issue', { detail: issueId })
+      : Object.assign(new Event('matter:open-issue'), { detail: issueId })
+    window.dispatchEvent(event)
+  } catch {
+    // Same-page notification is best-effort.
+  }
+  try {
+    layoutOf(ctx)?.selectPanel('matter-issues')
+  } catch {
+    // The issues panel is not registered in this profile.
+  }
+}
+
 function callbacksOf(ctx: ClientContext, store: BotsStore, uiStore: BotsUiStore) {
   return {
     openBotChat: async (bot: { readonly id: string; readonly homeSessionId?: string }) => {
       try {
         let sessionId = bot.homeSessionId
+        // A Bot with no Home session yet is ensured first; the embedded
+        // conversation then opens inside the Bots panel (never the Session area).
         if (sessionId === undefined || sessionId === '') {
           const detail = await store.ensureHomeSession(bot.id)
           if (!detail.ok) {
@@ -284,8 +315,9 @@ function callbacksOf(ctx: ClientContext, store: BotsStore, uiStore: BotsUiStore)
         }
         // Bot main chat opens inside the Bots panel (embedded Conversation),
         // never in the Session area: the Home session is hidden from the user
-        // Session list by its `origin: 'side'` header.
-        uiStore.setTab('bots')
+        // Session list by its `origin: 'side'` header (item 161).
+        uiStore.setView('chat')
+        uiStore.selectBot(bot.id)
         uiStore.openChat(bot.id, sessionId)
         try {
           layoutOf(ctx)?.selectPanel(BOTS_PANEL_ID)
@@ -296,6 +328,23 @@ function callbacksOf(ctx: ClientContext, store: BotsStore, uiStore: BotsUiStore)
       } catch {
         return { ok: false as const, reason: 'failed' as const }
       }
+    },
+    openPanel: (view: BotsPanelView) => {
+      uiStore.setView(view)
+      try {
+        layoutOf(ctx)?.selectPanel(BOTS_PANEL_ID)
+      } catch {
+        // The Bots panel is not registered in this profile.
+      }
+    },
+    openIssue: (issueId: string) => { openIssuePanel(ctx, issueId) },
+    archiveBotByMenu: async (botId: string) => {
+      const outcome = await store.archiveBot({ requestId: newRequestId(), botId })
+      if (outcome.ok) {
+        markBotArchived(botId)
+        return { ok: true as const }
+      }
+      return { ok: false as const, code: outcome.error.code ?? 'load-failed' }
     },
     openWorker: (worker: { readonly sessionId?: string }) => {
       if (worker.sessionId === undefined || worker.sessionId === '') return 'no-session'
@@ -311,11 +360,10 @@ function callbacksOf(ctx: ClientContext, store: BotsStore, uiStore: BotsUiStore)
     createBot: async (botName: string, folder?: string) => createBotResult(await store.createBot(botName, folder)),
     refreshBots: () => { void store.refresh() },
     openBotSettings: (botId: string) => {
-      // Select the Bot first so the Bots panel opens on its inline detail
-      // (leaving any embedded chat).
+      // Select the Bot and open its settings drawer inside the Bots panel.
       uiStore.closeChat()
-      uiStore.setTab('bots')
       uiStore.selectBot(botId)
+      uiStore.openSettings(botId)
       try {
         layoutOf(ctx)?.selectPanel(BOTS_PANEL_ID)
       } catch {
@@ -372,7 +420,7 @@ export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown)
     locale: SIDEBAR_NS,
     inject: injectTrailingProps,
   }, NotificationsTrailing))
-  // `main[key=dsh-bots]`: the Bots workspace panel (list + inline detail + create + channel mapping tab).
+  // `main[key=dsh-bots]`: the Bots workspace (embedded Home chat + needs-you/running panels + drawer).
   const injectPanelProps = (): BotsPanelInjected => ({
     loadBotDetail: botId => store.fetchBotDetail(botId),
     saveBot: request => store.updateBot(request),
@@ -381,6 +429,8 @@ export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown)
     archiveBot: request => store.archiveBot(request),
     restoreBot: request => store.restoreBot(request),
     refreshBots: callbacks.refreshBots,
+    refreshIssueStates: () => { void store.refreshIssueStates() },
+    answerAsk: request => store.answerAsk(request),
     openSession: (sessionId) => {
       const workspace = workspaceOf(ctx)
       try {
@@ -391,6 +441,7 @@ export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown)
     },
     openBotChat: bot => callbacks.openBotChat(bot),
     openAgentChannels: callbacks.openAgentChannels,
+    openIssue: callbacks.openIssue,
     refreshChannelLinks: callbacks.refreshBots,
     ...(sessionsOf(ctx) === undefined ? {} : { sessions: sessionsOf(ctx) }),
     ui: uiStore,
@@ -426,6 +477,18 @@ export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown)
     createBot: callbacks.createBot,
     refreshBots: callbacks.refreshBots,
     openBotSettings: callbacks.openBotSettings,
+    archiveBot: callbacks.archiveBotByMenu,
+    openPanel: callbacks.openPanel,
+    onOpenChannelLinks: () => {
+      uiStore.setChannelLinksOpen(true)
+      try {
+        layoutOf(ctx)?.selectPanel(BOTS_PANEL_ID)
+      } catch {
+        // The Bots panel is not registered in this profile.
+      }
+    },
+    onAnswerAsk: (request: import('../shared/remote-types.ts').AnswerAskRequestDto) => store.answerAsk(request),
+    onOpenIssue: callbacks.openIssue,
     openAgentChannels: callbacks.openAgentChannels,
     openSession: (sessionId: string) => {
       try {
@@ -434,6 +497,7 @@ export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown)
         // Degrade without breaking the list.
       }
     },
+    ui: uiStore,
     hooks: { bots: store },
   })
   ctx.slots.inject('sidebar.rail.list', () => ctx.slots.register({
@@ -441,7 +505,7 @@ export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown)
     key: BOTS_PANEL_ID,
     locale: SIDEBAR_NS,
     inject: injectRailListProps,
-  }, BotsRailList))
+  }, BotsRailList as never))
 
   // R3/R6 ISS detail read-only block: mounted into ui-matter's matterDetailBlocks service; degrades silently otherwise.
   registerBotsDetailBlocks(ctx as unknown as BotsDetailBlockHost, store, translate)

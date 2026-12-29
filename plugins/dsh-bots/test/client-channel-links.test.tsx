@@ -88,6 +88,9 @@ test('ChannelLinkTab renders the read-only mapping table, unmapped rows, policy,
   ))
   const root = h.q('[data-dsh-bots-channel-links]')!
   assert.equal(root.getAttribute('data-state'), 'ready')
+  // Embedded (non-overlay) rendering is not a dialog and carries no aria-modal.
+  assert.equal(root.getAttribute('role'), null)
+  assert.equal(root.getAttribute('aria-modal'), null)
   const rows = [...root.querySelectorAll('[data-channel-link-row]')].map(el => el.getAttribute('data-channel-link-row'))
   assert.deepEqual(rows, ['room_ops', 'room_local'])
   assert.equal(root.querySelector('[data-channel-link-channel="CHN-1"]')?.textContent, 'CHN-1')
@@ -142,29 +145,52 @@ test('ChannelLinkTab renders loading, empty, error/unavailable with retry, and E
   assert.equal(/[\u3400-\u9fff]/.test(enText), false)
 })
 
-test('BotsPanel exposes the ChannelLinkTab tab and keeps the Bot list tab intact', async () => {
-  const { props, calls } = panelOptions(stateOf())
+test('BotsPanel opens ChannelLinkTab as a menu-driven overlay and closes it', async () => {
+  const { props, calls, ui } = panelOptions(stateOf())
   const h = await track(await mountWorkspace(<BotsPanel {...props} />))
-  assert.deepEqual(h.qa('[data-bots-tab]').map(el => el.getAttribute('data-bots-tab')), ['bots', 'channelLinks'])
-  // Default tab is the Bot list; the channel mapping tab is hidden until selected.
-  assert.ok(h.q('[data-bots-list]') !== null)
+  // No tab strip any more: the chat view is the default main-column content.
+  assert.equal(h.q('[data-bots-tab]'), null)
   assert.equal(h.q('[data-dsh-bots-channel-links]'), null)
+  assert.equal(h.q('[data-bots-view]')?.getAttribute('data-bots-view'), 'chat')
 
-  await h.click(h.q('[data-bots-tab="channelLinks"]')!)
-  assert.equal(h.q('[data-bots-tab="channelLinks"]')?.getAttribute('aria-selected'), 'true')
+  // Channel mapping opens from the ⋯ menu.
+  await h.click(h.q('[data-bots-chat-menu]')!)
+  await h.click(h.q('[data-bots-menu-item="channelLinks"]')!)
   assert.equal(h.q('[data-dsh-bots-channel-links]')?.getAttribute('data-state'), 'ready')
   assert.deepEqual(h.qa('[data-channel-link-row]').map(el => el.getAttribute('data-channel-link-row')), ['room_ops', 'room_local'])
-  assert.ok(h.q('[data-bots-list]') === null)
 
   await h.click(h.q('[data-channel-links-open]')!)
   assert.equal(calls.openedAgentChannels, 1)
 
-  // Switching back restores the Bot list.
-  await h.click(h.q('[data-bots-tab="bots"]')!)
-  assert.ok(h.q('[data-bots-list]') !== null)
+  // Overlay is a true modal: role=dialog aria-modal, initial focus on the close button.
+  const overlay = h.q('[data-dsh-bots-channel-links]')!
+  assert.equal(overlay.getAttribute('role'), 'dialog')
+  assert.equal(overlay.getAttribute('aria-modal'), 'true')
+  assert.equal(document.activeElement, h.q('[data-channel-links-close]'))
+  // Tab trap stays inside the overlay (last focusable wraps to the first).
+  const focusables = [...overlay.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]')]
+  assert.ok(focusables.length >= 2)
+  focusables.at(-1)!.focus()
+  await h.key(document, 'Tab')
+  assert.equal(document.activeElement, focusables[0])
+  await h.key(document, 'Tab', { shiftKey: true })
+  assert.equal(document.activeElement, focusables.at(-1))
+  // Escape closes the overlay too.
+  await h.key(document, 'Escape')
+  await h.flush(0)
   assert.equal(h.q('[data-dsh-bots-channel-links]'), null)
-  // Wide/narrow switch of the channel tab keeps the table inside the panel (no inner horizontal overflow assertion at CSS level).
-  await h.click(h.q('[data-bots-tab="channelLinks"]')!)
-  assert.equal(h.q('[data-dsh-bots-channel-links]')?.getAttribute('data-state'), 'ready')
+  assert.equal(ui.getSnapshot().channelLinksOpen, false)
+
+  // Escape restores focus to the opener captured before the modal (the ⋯ menu trigger).
+  const trigger = h.q<HTMLButtonElement>('[data-bots-chat-menu]')!
+  trigger.focus()
+  await h.click(trigger)
+  await h.click(h.q('[data-bots-menu-item="channelLinks"]')!)
+  await h.flush(0)
+  assert.ok(h.q('[data-dsh-bots-channel-links]') !== null)
+  await h.key(document, 'Escape')
+  await h.flush(0)
+  assert.equal(h.q('[data-dsh-bots-channel-links]'), null)
+  assert.equal(document.activeElement, trigger)
   void act
 })

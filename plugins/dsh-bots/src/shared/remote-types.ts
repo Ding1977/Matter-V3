@@ -541,3 +541,59 @@ export interface ChannelLinkDto {
   readonly maxRequestDepth: number
   readonly chainBudgets?: GroupChainBudgetsDto
 }
+
+/** One selectable answer option of a Bot ask (`bots/ask`). */
+export interface IssueAskOptionDto {
+  readonly key: string
+  readonly label: string
+}
+
+/** Pending owner question attached to an issue's secondary state (`bots/ask`). */
+export interface IssueAskDto {
+  readonly askId: string
+  readonly question: string
+  readonly options: readonly IssueAskOptionDto[]
+  readonly recommendedKey?: string
+  readonly multi?: boolean
+  readonly askFreeText?: boolean
+  readonly askedAt: number
+  readonly askedBy?: string
+}
+
+/** Non-terminal or terminal worker reference attached to an issue state. */
+export interface IssueWorkerRefDto {
+  readonly workerRunId: string
+  readonly status: WorkerRunStatus
+  readonly startedAt?: number
+  readonly prUrl?: string
+  readonly issueId?: string
+}
+
+/** Secondary activity state of one issue (`dshBots/listIssueStates`). */
+export interface IssueSecondaryStateDto {
+  readonly issueId: string
+  readonly issueTitle: string
+  readonly botId: string
+  readonly botName: string
+  readonly state?: 'working' | 'waiting' | 'needs_you' | 'reviewing'
+  readonly since: number
+  readonly ask?: IssueAskDto
+  readonly worker?: IssueWorkerRefDto
+  readonly actorId?: string
+}
+
+/** Owner-only answer write (`dshBots/answerAsk`). */
+export interface AnswerAskRequestDto {
+  readonly requestId: string
+  readonly issueId: string
+  readonly askId: string
+  readonly choices?: readonly string[]
+  readonly text?: string
+}
+
+/** Result of `dshBots/answerAsk`. */
+export interface AnswerAskResultDto {
+  readonly ok: boolean
+  readonly code?: 'ask-not-found' | 'ask-already-answered' | 'invalid' | 'forbidden' | 'matter-unavailable'
+  readonly answeredAt?: number
+}

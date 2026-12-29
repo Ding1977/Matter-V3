@@ -64,3 +64,9 @@ export interface BotChatSlotProps {
   ) => ReactNode
   readonly openWorkspace: (workspaceId: unknown, adopt: unknown) => Promise<void> | void
 }
+
+/** Minimal SessionProvider seat delivered to a root entry declaring a session child slot. */
+export type SessionProviderLike = (props: {
+  readonly session: SessionReferenceLike
+  readonly children?: ReactNode
+}) => ReactNode

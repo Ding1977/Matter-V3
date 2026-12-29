@@ -118,16 +118,105 @@ export interface MatterSetStatusInput {
   readonly noDeliverableReason?: string
 }
 
-/** One bot timeline projection write (step or report) sent to Matter. */
+/** Secondary activity state a Bot writes into a work item's timeline. */
+export type MatterBotSecondaryState = 'working' | 'waiting' | 'needs_you' | 'reviewing'
+
+/** Source family paired with each bot timeline event. */
+export type MatterBotTimelineSourceKind =
+  | 'dsh-todo'
+  | 'dsh-report'
+  | 'dsh-bot-state'
+  | 'dsh-bot-ask'
+  | 'dsh-bot-answer'
+  | 'dsh-bot-wait'
+
+/** Event name a bot timeline projection may write. */
+export type MatterBotTimelineEvent =
+  | 'bots/step'
+  | 'bots/report'
+  | 'bots/state'
+  | 'bots/ask'
+  | 'bots/answer'
+  | 'bots/wait'
+
+/** One bot timeline projection write (step, report, state, ask, answer, or wait) sent to Matter. */
 export interface MatterAppendBotTimelineInput {
   readonly requestId: string
   readonly issueId: string
-  readonly sourceKind: 'dsh-todo' | 'dsh-report'
+  readonly sourceKind: MatterBotTimelineSourceKind
   readonly sourceId: string
-  readonly event: 'bots/step' | 'bots/report'
+  readonly event: MatterBotTimelineEvent
   readonly actorId?: string
   readonly at?: number
   readonly payload: Readonly<Record<string, unknown>>
+}
+
+/** One unanswered bot ask as aggregated by Matter's `listBotStates`. */
+export interface MatterBotAskView {
+  readonly askId: string
+  readonly question: string
+  readonly options: readonly { readonly key: string; readonly label: string }[]
+  readonly recommendedKey?: string
+  readonly multi?: boolean
+  readonly askFreeText?: boolean
+  readonly askedAt: number
+  readonly askedBy?: string
+}
+
+/** One issue's secondary state as aggregated by Matter's `listBotStates`. */
+export interface MatterBotStateView {
+  readonly issueId: string
+  readonly issueTitle: string
+  readonly state?: MatterBotSecondaryState
+  readonly since?: number
+  readonly ask?: MatterBotAskView
+  readonly actorId?: string
+}
+
+/** Options for Matter's `listBotStates`. */
+export interface MatterListBotStatesInput {
+  readonly limit?: number
+}
+
+/** Options for Matter's `answerAsk`. */
+export interface MatterAnswerAskInput {
+  readonly requestId: string
+  readonly issueId: string
+  readonly askId: string
+  readonly choices?: readonly string[]
+  readonly text?: string
+}
+
+/** Result of Matter's `answerAsk`. */
+export interface MatterAnswerAskResult {
+  readonly ok: boolean
+  readonly code?: 'ask-not-found' | 'ask-already-answered' | 'invalid' | 'forbidden' | 'matter-unavailable'
+  readonly answeredAt?: number
+  readonly duplicate?: boolean
+}
+
+/** One activity item returned by Matter's `getActivity`. */
+export interface MatterActivityItem {
+  readonly id: string
+  readonly kind: string
+  readonly eventType: string
+  readonly seq: number
+  readonly actorId: string
+  readonly at: number
+  readonly payloadJson?: string
+}
+
+/** One activity page returned by Matter's `getActivity`. */
+export interface MatterActivityPage {
+  readonly items: readonly MatterActivityItem[]
+  readonly nextBeforeSeq?: number
+}
+
+/** Options for Matter's `getActivity`. */
+export interface MatterGetActivityInput {
+  readonly issueId: string
+  readonly limit?: number
+  readonly beforeSeq?: number
 }
 
 /** Result of one bot timeline projection write. */
@@ -176,8 +265,14 @@ export interface MatterClient {
   setStatus(input: MatterSetStatusInput): Promise<MatterIssueView>
   /** Replace the assignee set through Matter's `matterIssues/setAssignees`; `requestId` is idempotent. */
   setAssignees?(input: MatterSetAssigneesInput): Promise<readonly string[]>
-  /** Append one bot timeline projection row (step or report) as Matter activity; uid/requestId idempotent. */
+  /** Append one bot timeline projection row (step, report, state, ask, answer, or wait) as Matter activity; uid/requestId idempotent. */
   appendBotTimeline?(input: MatterAppendBotTimelineInput): Promise<MatterAppendBotTimelineResult>
+  /** Aggregate per-issue secondary states and unanswered asks, most recent bot activity first. */
+  listBotStates?(input?: MatterListBotStatesInput): Promise<readonly MatterBotStateView[]>
+  /** Answer one open `bots/ask` as the deployment owner; the first answer wins. */
+  answerAsk?(input: MatterAnswerAskInput): Promise<MatterAnswerAskResult>
+  /** Read one issue's local activity page, newest first. */
+  getActivity?(input: MatterGetActivityInput): Promise<MatterActivityPage>
   /** Create one issue comment; `requestId` is idempotent on the Matter side. */
   createComment(input: MatterCreateCommentInput): Promise<MatterCommentView>
   /** List one issue's comments for answer matching and excerpting. */
@@ -290,6 +385,77 @@ function normalizeComment(raw: Record<string, unknown>): MatterCommentView {
     ...(typeof raw.createdAt === 'number' ? { createdAt: raw.createdAt } : {}),
     ...(entityKind === undefined ? {} : { entityKind }),
     ...(entityId === undefined ? {} : { entityId }),
+  }
+}
+
+const BOT_SECONDARY_STATES: readonly MatterBotSecondaryState[] = ['working', 'waiting', 'needs_you', 'reviewing']
+
+function normalizeBotAsk(raw: unknown): MatterBotAskView | undefined {
+  if (!isRecord(raw)) return undefined
+  const askId = stringOrUndefined(raw.askId)
+  const question = stringOrUndefined(raw.question)
+  const askedAt = numberOrUndefined(raw.askedAt)
+  if (askId === undefined || question === undefined || askedAt === undefined) return undefined
+  const options: { key: string; label: string }[] = []
+  if (Array.isArray(raw.options)) {
+    for (const entry of raw.options) {
+      if (!isRecord(entry)) continue
+      const key = stringOrUndefined(entry.key)
+      const label = stringOrUndefined(entry.label)
+      if (key === undefined || label === undefined) continue
+      options.push({ key, label })
+    }
+  }
+  const recommendedKey = stringOrUndefined(raw.recommendedKey)
+  const askedBy = stringOrUndefined(raw.askedBy)
+  return {
+    askId,
+    question,
+    options,
+    ...(recommendedKey === undefined ? {} : { recommendedKey }),
+    ...(typeof raw.multi === 'boolean' ? { multi: raw.multi } : {}),
+    ...(typeof raw.askFreeText === 'boolean' ? { askFreeText: raw.askFreeText } : {}),
+    askedAt,
+    ...(askedBy === undefined ? {} : { askedBy }),
+  }
+}
+
+function normalizeBotState(raw: unknown): MatterBotStateView | undefined {
+  if (!isRecord(raw)) return undefined
+  const issueId = stringOrUndefined(raw.issueId)
+  const issueTitle = typeof raw.issueTitle === 'string' ? raw.issueTitle : undefined
+  if (issueId === undefined || issueTitle === undefined) return undefined
+  const stateRaw = stringOrUndefined(raw.state)
+  const state = stateRaw !== undefined && (BOT_SECONDARY_STATES as readonly string[]).includes(stateRaw)
+    ? stateRaw as MatterBotSecondaryState
+    : undefined
+  const since = numberOrUndefined(raw.since)
+  const ask = normalizeBotAsk(raw.ask)
+  const actorId = stringOrUndefined(raw.actorId)
+  return {
+    issueId,
+    issueTitle,
+    ...(state === undefined ? {} : { state }),
+    ...(since === undefined ? {} : { since }),
+    ...(ask === undefined ? {} : { ask }),
+    ...(actorId === undefined ? {} : { actorId }),
+  }
+}
+
+function normalizeActivityItem(raw: unknown): MatterActivityItem | undefined {
+  if (!isRecord(raw)) return undefined
+  const id = stringOrUndefined(raw.id)
+  const eventType = stringOrUndefined(raw.eventType)
+  const seq = numberOrUndefined(raw.seq)
+  if (id === undefined || eventType === undefined || seq === undefined) return undefined
+  return {
+    id,
+    kind: typeof raw.kind === 'string' ? raw.kind : 'event',
+    eventType,
+    seq,
+    actorId: typeof raw.actorId === 'string' ? raw.actorId : '',
+    at: numberOrUndefined(raw.at) ?? 0,
+    ...(typeof raw.payloadJson === 'string' ? { payloadJson: raw.payloadJson } : {}),
   }
 }
 
@@ -738,6 +904,64 @@ export class HttpMatterClient implements MatterClient {
       throw new MatterClientError('matter/invalid', 'Matter returned a malformed timeline item')
     }
     return { seq, eventType, duplicate: raw.duplicate === true }
+  }
+
+  async listBotStates(input: MatterListBotStatesInput = {}): Promise<readonly MatterBotStateView[]> {
+    const raw = await this.callApi<unknown>('matterIssues/listBotStates', {
+      ...(input.limit === undefined ? {} : { request: { limit: input.limit } }),
+    })
+    if (!Array.isArray(raw)) {
+      throw new MatterClientError('matter/invalid', 'Matter returned a malformed bot-state list')
+    }
+    const states: MatterBotStateView[] = []
+    for (const item of raw) {
+      const state = normalizeBotState(item)
+      if (state !== undefined) states.push(state)
+    }
+    return states
+  }
+
+  async answerAsk(input: MatterAnswerAskInput): Promise<MatterAnswerAskResult> {
+    const raw = await this.callApi<Record<string, unknown>>('matterIssues/answerAsk', {
+      request: {
+        requestId: input.requestId,
+        issueId: input.issueId,
+        askId: input.askId,
+        ...(input.choices === undefined ? {} : { choices: [...input.choices] }),
+        ...(input.text === undefined ? {} : { text: input.text }),
+      },
+    })
+    if (!isRecord(raw) || typeof raw.ok !== 'boolean') {
+      throw new MatterClientError('matter/invalid', 'Matter returned a malformed answer result')
+    }
+    const code = typeof raw.code === 'string' ? raw.code : undefined
+    const answeredAt = numberOrUndefined(raw.answeredAt)
+    return {
+      ok: raw.ok,
+      ...(code === undefined ? {} : { code: code as MatterAnswerAskResult['code'] }),
+      ...(answeredAt === undefined ? {} : { answeredAt }),
+      ...(raw.duplicate === true ? { duplicate: true } : {}),
+    }
+  }
+
+  async getActivity(input: MatterGetActivityInput): Promise<MatterActivityPage> {
+    const raw = await this.callApi<Record<string, unknown>>('matterIssues/getActivity', {
+      request: {
+        issueId: input.issueId,
+        ...(input.limit === undefined ? {} : { limit: input.limit }),
+        ...(input.beforeSeq === undefined ? {} : { beforeSeq: input.beforeSeq }),
+      },
+    })
+    if (!isRecord(raw) || !Array.isArray(raw.items)) {
+      throw new MatterClientError('matter/invalid', 'Matter returned a malformed activity page')
+    }
+    const items: MatterActivityItem[] = []
+    for (const item of raw.items) {
+      const normalized = normalizeActivityItem(item)
+      if (normalized !== undefined) items.push(normalized)
+    }
+    const nextBeforeSeq = numberOrUndefined(raw.nextBeforeSeq)
+    return { items, ...(nextBeforeSeq === undefined ? {} : { nextBeforeSeq }) }
   }
 
   async createComment(input: MatterCreateCommentInput): Promise<MatterCommentView> {

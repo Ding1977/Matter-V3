@@ -25,6 +25,8 @@ import { BotsStore, startRefreshLoop, type BotsRemoteApi } from './bots-store.ts
 import { AGENT_CHANNELS_PANEL_ID, BOTS_PANEL_ID } from './panel.ts'
 import { localeBanks, SIDEBAR_NS } from './locales.ts'
 import { BotsPanel, type BotsPanelInjected } from './workspace/BotsPanel.tsx'
+import { BotChatSlot } from './workspace/BotHomeChat.tsx'
+import type { SessionsLike } from './bot-chat-types.ts'
 import { BotsRailList } from './workspace/BotsRailList.tsx'
 import { registerBotsDetailBlocks, type BotsDetailBlockHost } from './workspace/BotsDetailBlocks.tsx'
 import { NotificationsTrailing } from './workspace/NotificationsTrailing.tsx'
@@ -33,8 +35,8 @@ import { BotsUiStore } from './ui-store.ts'
 /** Cordis plugin label / module id. */
 export const name = 'dsh-bots'
 
-/** Required client services: slots, layout (navigation), locale. */
-export const inject: readonly string[] = ['slots', 'layout', 'uiWorkspace', 'locale']
+/** Required client services: slots, layout (navigation), locale, sessions (embedded Bot chat). */
+export const inject: readonly string[] = ['slots', 'layout', 'uiWorkspace', 'locale', 'sessions']
 
 /** `Config.ui.sidebarShell` modes (R6): two-column fork default or official one-column fallback. */
 export type SidebarShellMode = 'two-column' | 'official'
@@ -257,75 +259,40 @@ function workspaceOf(ctx: ClientContext): WorkspaceNavigationLike | undefined {
   return (ctx.get?.('uiWorkspace') as WorkspaceNavigationLike | undefined) ?? ctx.uiWorkspace
 }
 
-interface WorkspacesClientLike {
-  readonly list?: {
-    getSnapshot?(): {
-      readonly items?: readonly { readonly sessionIds?: readonly string[] }[]
-    }
-  }
-}
-
-/** Whether the client Workspace snapshot already accounts `sessionId`; undefined when unavailable. */
-function clientWorkspaceAccountsSession(ctx: ClientContext, sessionId: string): boolean | undefined {
-  let workspaces: WorkspacesClientLike | undefined
+function sessionsOf(ctx: ClientContext): SessionsLike | undefined {
   try {
-    workspaces = ctx.get?.('workspaces') as WorkspacesClientLike | undefined
-  } catch {
-    workspaces = undefined
-  }
-  try {
-    const snapshot = workspaces?.list?.getSnapshot?.()
-    if (snapshot === undefined || !Array.isArray(snapshot.items)) return undefined
-    return snapshot.items.some(item => Array.isArray(item.sessionIds) && item.sessionIds.includes(sessionId))
+    const sessions = ctx.get?.('sessions') as SessionsLike | undefined
+    return sessions !== undefined && typeof sessions.retain === 'function' ? sessions : undefined
   } catch {
     return undefined
   }
 }
 
-/**
- * Wait briefly until the client Workspace snapshot accounts `sessionId` so opening
- * the Conversation shows its Workspace chip and an enabled composer instead of the
- * no-workspace placeholder. Resolves immediately when the snapshot is unknown or
- * already accounts the session; bounded so navigation never hangs.
- */
-async function waitForClientWorkspace(
-  ctx: ClientContext,
-  sessionId: string,
-  timeoutMs = 1200,
-): Promise<void> {
-  if (clientWorkspaceAccountsSession(ctx, sessionId) !== false) return
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    await new Promise<void>((resolve) => { setTimeout(resolve, 25) })
-    if (clientWorkspaceAccountsSession(ctx, sessionId) !== false) return
-  }
-}
-
 function callbacksOf(ctx: ClientContext, store: BotsStore, uiStore: BotsUiStore) {
   return {
-    openBotChat: async (bot: { readonly id: string; readonly homeSessionId?: string; readonly workspaceId?: string }) => {
+    openBotChat: async (bot: { readonly id: string; readonly homeSessionId?: string }) => {
       try {
         let sessionId = bot.homeSessionId
-        let workspaceId = bot.workspaceId
-        // A Home session owned by no DSH Workspace opens the inert placeholder
-        // ("选择一个工作区开始"). Ensure when missing or unattached so the host
-        // repairs the session and attaches it to the shared Bots Workspace.
-        if (sessionId === undefined || sessionId === '' || workspaceId === undefined || workspaceId === '') {
+        if (sessionId === undefined || sessionId === '') {
           const detail = await store.ensureHomeSession(bot.id)
-          if (detail.ok) {
-            sessionId = detail.value.homeSessionId ?? sessionId
-            workspaceId = detail.value.workspaceId ?? workspaceId
-          } else if (sessionId === undefined || sessionId === '') {
+          if (!detail.ok) {
             const code = detail.error.code ?? ''
             return { ok: false as const, reason: code.includes('home-session-unavailable') || code.includes('not-ready') ? 'missing' as const : 'failed' as const }
           }
+          sessionId = detail.value.homeSessionId
           if (sessionId === undefined || sessionId === '') return { ok: false as const, reason: 'missing' as const }
         }
-        const workspace = workspaceOf(ctx)
-        if (workspace === undefined) return { ok: false as const, reason: 'failed' as const }
-        if (workspaceId !== undefined && workspaceId !== '') await waitForClientWorkspace(ctx, sessionId)
-        workspace.openSession(sessionId)
-        return { ok: true as const }
+        // Bot main chat opens inside the Bots panel (embedded Conversation),
+        // never in the Session area: the Home session is hidden from the user
+        // Session list by its `origin: 'side'` header.
+        uiStore.setTab('bots')
+        uiStore.openChat(bot.id, sessionId)
+        try {
+          layoutOf(ctx)?.selectPanel(BOTS_PANEL_ID)
+        } catch {
+          // The Bots panel is not registered in this profile.
+        }
+        return { ok: true as const, sessionId }
       } catch {
         return { ok: false as const, reason: 'failed' as const }
       }
@@ -344,7 +311,10 @@ function callbacksOf(ctx: ClientContext, store: BotsStore, uiStore: BotsUiStore)
     createBot: async (botName: string, folder?: string) => createBotResult(await store.createBot(botName, folder)),
     refreshBots: () => { void store.refresh() },
     openBotSettings: (botId: string) => {
-      // Select the Bot first so the Bots panel opens on its inline detail.
+      // Select the Bot first so the Bots panel opens on its inline detail
+      // (leaving any embedded chat).
+      uiStore.closeChat()
+      uiStore.setTab('bots')
       uiStore.selectBot(botId)
       try {
         layoutOf(ctx)?.selectPanel(BOTS_PANEL_ID)
@@ -422,15 +392,32 @@ export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown)
     openBotChat: bot => callbacks.openBotChat(bot),
     openAgentChannels: callbacks.openAgentChannels,
     refreshChannelLinks: callbacks.refreshBots,
+    ...(sessionsOf(ctx) === undefined ? {} : { sessions: sessionsOf(ctx) }),
     ui: uiStore,
     hooks: { bots: store },
   })
+  // `main[key=dsh-bots]` declares the session-scoped chat child slot it renders
+  // through the renderer's `SessionProvider` (embedded Bot Home conversation).
+  const chatInjected = {
+    openWorkspace: (workspaceId: unknown, adopt: unknown) => {
+      const workspace = workspaceOf(ctx) as { openWorkspace?(id: unknown, adopt: unknown): Promise<void> | void } | undefined
+      return Promise.resolve(workspace?.openWorkspace?.(workspaceId, adopt))
+    },
+  }
+  // Session-scoped chat slot component gets its workspace navigation through
+  // the slot inject face; the renderer merges it as owner props.
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: BOTS_PANEL_ID,
     locale: SIDEBAR_NS,
     inject: injectPanelProps,
+    children: {
+      'dsh-bots.chat': { kind: 'single', scope: 'session', inject: chatInjected },
+    },
   }, BotsPanel))
+  ctx.slots.inject('dsh-bots.chat', () => ctx.slots.register({
+    name: 'dsh-bots.chat',
+  }, BotChatSlot))
 
   // R6 two-column fork: the keyed `sidebar.rail.list` entry fills the right column for the Bots rail item.
   const injectRailListProps = () => ({

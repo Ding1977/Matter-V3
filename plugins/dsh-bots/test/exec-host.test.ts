@@ -70,12 +70,41 @@ async function createRemoteBotEnv(options: {
   mkdirSync(placeholderStore, { recursive: true })
   const domain = await storage.facility.open(dshBotsDomain)
   const ctx = storage.ctx
-  for (const service of REQUIRED_STUB_SERVICES) provide(ctx, service, {})
+  for (const service of REQUIRED_STUB_SERVICES) {
+    if (service === 'agents') continue
+    provide(ctx, service, {})
+  }
   const controllerState = {
     created: [] as Array<Record<string, unknown>>,
-    agents: new Map<string, { readonly id: string; readonly session: { readonly id: string }; readonly status?: string }>(),
+    agents: new Map<string, { readonly id: string; readonly session: { readonly id: string; readonly header?: { readonly origin?: string } }; readonly status?: string }>(),
   }
   if (options.withController !== false) {
+    // Home sessions are created through `ctx.agents.create` (origin: 'side');
+    // record the request in `controllerState.created` like before.
+    provide(ctx, 'agents', {
+      create: async (request: Record<string, unknown>) => {
+        controllerState.created.push(request)
+        const sessionId = typeof request.sessionId === 'string' ? request.sessionId : `session-${controllerState.created.length}`
+        const meta = (request.meta ?? {}) as { readonly origin?: string }
+        const session = { id: sessionId, ...(meta.origin === undefined ? {} : { header: { origin: meta.origin } }) }
+        const agent = {
+          id: sessionId,
+          status: 'idle',
+          session,
+          model: { select() {} },
+          ctx: {
+            effect(callback: () => () => void) { return callback() },
+            get() { return undefined },
+          },
+          followup() {},
+          steer() {},
+          cancel() {},
+        }
+        controllerState.agents.set(sessionId, agent)
+        return { sessionId, agent }
+      },
+      get: (sessionId: string) => controllerState.agents.get(sessionId),
+    })
     provide(ctx, 'sessionController', {
       create: async (request: Record<string, unknown>) => {
         controllerState.created.push(request)
@@ -264,9 +293,11 @@ test('createBot on ssh host prepares remote home, places Home session on that ho
     assert.equal(detail.homeSessionState, 'ready')
     assert.ok(detail.homeSessionId)
     assert.equal(env.controller.created.length, 1)
-    const sessionCwd = env.controller.created[0]?.cwd
+    const createdMeta = (env.controller.created[0]?.meta ?? {}) as { readonly cwd?: string; readonly origin?: string }
+    const sessionCwd = createdMeta.cwd
     assert.equal(typeof sessionCwd, 'string')
     assert.equal((sessionCwd as string).startsWith(env.placeholderStore), true)
+    assert.equal(createdMeta.origin, 'side')
     const agent = env.controller.agents.get(detail.homeSessionId as string)
     assert.ok(agent)
     assert.deepEqual(env.policy?.currentOf(agent.session), { kind: 'exec-host', id: 'ssh-dev', cwd: remoteHomeDir })

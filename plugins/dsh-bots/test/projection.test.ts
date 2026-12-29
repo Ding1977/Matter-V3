@@ -13,7 +13,10 @@ interface MountedFork {
 
 async function mount(harness: StorageHarness, config: Partial<BotsConfig>): Promise<MountedFork> {
   provide(harness.ctx, 'storageDomain', harness.facility)
-  for (const service of REQUIRED_STUB_SERVICES) provide(harness.ctx, service, {})
+  for (const service of REQUIRED_STUB_SERVICES) {
+    if (service === 'agents') continue
+    provide(harness.ctx, service, {})
+  }
   const fork = await harness.ctx.plugin(BotsPlugin as never, config as never)
   return fork as unknown as MountedFork
 }
@@ -45,6 +48,28 @@ test('apply exposes matterBotProjection with ui-matter-compatible fields and emi
       async resolveAgent() {
         return { error: { code: 'session/not-found' } }
       },
+    })
+    provide(harness.ctx, 'agents', {
+      async create(request: { sessionId?: string; meta?: Record<string, unknown> }) {
+        const sessionId = request.sessionId ?? 'session-projection-1'
+        return {
+          sessionId,
+          agent: {
+            id: sessionId,
+            session: { id: sessionId, header: { origin: request.meta?.origin }, append() {} },
+            model: { select() {} },
+            ctx: {
+              effect(callback: () => () => void) { return callback() },
+              get(name: string) {
+                return name === 'systemPrompt'
+                  ? { section() { return () => {} } }
+                  : undefined
+              },
+            },
+          },
+        }
+      },
+      get() { return undefined },
     })
     ;(harness.ctx as unknown as { on(name: string, listener: (payload: unknown) => void): void }).on('dshBots/changed', (payload) => {
       changed.push(payload as Record<string, unknown>)
@@ -79,7 +104,7 @@ test('apply exposes matterBotProjection with ui-matter-compatible fields and emi
     assert.equal(summary?.id, created.id)
     assert.equal(summary?.name, 'Projected Bot')
     assert.equal(summary?.purpose, '帮我看 CI 失败并总结。')
-    assert.equal(summary?.homeSessionId, 'session-projection-1')
+    assert.equal(summary?.homeSessionId, created.homeSessionId)
     assert.equal(summary?.homeDir, homeDir)
     assert.equal(summary?.whoCanAskCount, 1)
     assert.equal(summary?.skillsCount, 1)

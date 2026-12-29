@@ -13,7 +13,7 @@ import { REQUIRED_STUB_SERVICES, createStorageHarness, provide, type StorageHarn
 
 interface FakeAgent {
   id: string
-  session: { id: string; append(type: string, data: unknown): void }
+  session: { id: string; header?: { readonly origin?: string }; append(type: string, data: unknown): void }
   model: { select(selection: Record<string, unknown>): void }
   inject?(message: { readonly content?: readonly { readonly text?: string }[] }): void
   ctx: {
@@ -40,6 +40,7 @@ function createFakes(ctx: Context, options: { provider?: string; permissionMode?
     disposedSections: number
     injectedContext: string[]
     skillProviders: boolean[]
+    agentsCreated: Array<{ sessionId?: string; meta?: { cwd?: string; agentPreset?: string; origin?: string } }>
   }
 } {
   const state = {
@@ -49,6 +50,7 @@ function createFakes(ctx: Context, options: { provider?: string; permissionMode?
     disposedSections: 0,
     injectedContext: [] as string[],
     skillProviders: [] as boolean[],
+    agentsCreated: [] as Array<{ sessionId?: string; meta?: { cwd?: string; agentPreset?: string; origin?: string } }>,
   }
   const systemPrompt = {
     section(section: { name: string; text: string | (() => string) }) {
@@ -80,7 +82,7 @@ function createFakes(ctx: Context, options: { provider?: string; permissionMode?
       const sessionId = request.sessionId ?? `session-fake-${this.created.length}`
       const agent: FakeAgent = {
         id: sessionId,
-        session: { id: sessionId, append() {} },
+        session: { id: sessionId, header: {}, append() {} },
         model: { select(selection) { state.modelSelections.push(selection) } },
         inject(message: { content?: Array<{ text?: string }> }) {
           state.injectedContext.push((message.content ?? []).map(block => block.text ?? '').join(''))
@@ -103,6 +105,39 @@ function createFakes(ctx: Context, options: { provider?: string; permissionMode?
     },
   }
   provide(ctx, 'sessionController', controller)
+  // Home sessions are created through `ctx.agents.create({ meta: { origin } })`
+  // so their durable header stays out of the user Session list.
+  provide(ctx, 'agents', {
+    async create(request: { sessionId?: string; meta?: { cwd?: string; agentPreset?: string; origin?: string } }) {
+      state.agentsCreated.push(request)
+      if (controller.createDelayMs > 0) await new Promise(resolve => setTimeout(resolve, controller.createDelayMs))
+      if (controller.failCreate) throw new Error('session controller unavailable')
+      const sessionId = request.sessionId ?? `session-fake-${state.agentsCreated.length}`
+      const agent: FakeAgent = {
+        id: sessionId,
+        session: {
+          id: sessionId,
+          ...(request.meta?.origin === undefined ? {} : { header: { origin: request.meta.origin } }),
+          append() {},
+        },
+        model: { select(selection) { state.modelSelections.push(selection) } },
+        inject(message: { content?: Array<{ text?: string }> }) {
+          state.injectedContext.push((message.content ?? []).map(block => block.text ?? '').join(''))
+        },
+        ctx: {
+          effect(callback) { return callback() },
+          get(name) {
+            if (name === 'systemPrompt') return systemPrompt
+            if (name === 'skills') return skillsRegistry
+            return undefined
+          },
+        },
+      }
+      controller.sessions.set(sessionId, agent)
+      return { sessionId, agent }
+    },
+    get(sessionId: string) { return controller.sessions.get(sessionId) },
+  })
   provide(ctx, 'permissionPresets', {
     set(session: { id?: string }, mode: string) {
       state.permissionSets.push({ sessionId: session.id ?? 'unknown', mode })
@@ -131,7 +166,12 @@ async function createRegistryHarness(
   const botsRoot = mkdtempSync(join(tmpdir(), 'dsh-bots-root-'))
   const domain = await storage.facility.open(dshBotsDomain)
   const ctx = storage.ctx
-  for (const service of REQUIRED_STUB_SERVICES) provide(ctx, service, {})
+  for (const service of REQUIRED_STUB_SERVICES) {
+    // `agents` is provided by createFakes with `create`; without a controller
+    // it stays absent so Home creation degrades to missing.
+    if (service === 'agents') continue
+    provide(ctx, service, {})
+  }
   let fakes: ReturnType<typeof createFakes> | undefined
   if (options.withController !== false) {
     fakes = createFakes(ctx, { provider: options.provider })
@@ -407,6 +447,8 @@ test('Home session binding degrades to missing without services and repairs shar
     assert.equal(created.homeSessionId, undefined)
     const detail = await h.registry.getBot(created.id)
     assert.equal(detail.homeSessionState, 'missing')
+    // Without `agents.create` the Home session cannot be created (and cannot
+    // carry `origin: 'side'`), so ensure reports the missing agent surface.
     await expectCode(h.registry.ensureHomeSession(created.id), 'bots/not-ready', {
       service: 'sessionController',
       reason: 'session-controller-unavailable',
@@ -418,7 +460,7 @@ test('Home session binding degrades to missing without services and repairs shar
     await expectCode(h.registry.ensureHomeSession(created.id), 'bots/not-ready')
     fakes.controller.failCreate = false
     fakes.controller.createDelayMs = 5
-    const createsBefore = fakes.controller.created.length
+    const createsBefore = fakes.state.agentsCreated.length
     const [a, b] = await Promise.all([
       h.registry.ensureHomeSession(created.id),
       h.registry.ensureHomeSession(created.id),
@@ -426,7 +468,9 @@ test('Home session binding degrades to missing without services and repairs shar
     assert.equal(a.homeSessionState, 'ready')
     assert.ok(a.homeSessionId)
     assert.equal(b.homeSessionId, a.homeSessionId)
-    assert.equal(fakes.controller.created.length - createsBefore, 1, 'concurrent ensureHomeSession calls share one create')
+    assert.equal(fakes.state.agentsCreated.length - createsBefore, 1, 'concurrent ensureHomeSession calls share one create')
+    assert.equal(fakes.state.agentsCreated.at(-1)?.meta?.origin, 'side', 'new Home sessions are tagged origin side')
+    assert.equal(fakes.state.agentsCreated.at(-1)?.meta?.agentPreset, 'matter-bot')
 
     // Removing the session makes the next ensure repair it with a new session id.
     fakes.controller.sessions.delete(a.homeSessionId as string)
@@ -478,7 +522,10 @@ test('records and audit events survive closing and reopening the domain', async 
   const botsRoot = mkdtempSync(join(tmpdir(), 'dsh-bots-restart-'))
   try {
     const ctx = storage.ctx
-    for (const service of REQUIRED_STUB_SERVICES) provide(ctx, service, {})
+    for (const service of REQUIRED_STUB_SERVICES) {
+      if (service === 'agents') continue
+      provide(ctx, service, {})
+    }
     createFakes(ctx)
     const config = Config({ botsRoot } as BotsConfig) as BotsConfig
     let domain = await storage.facility.open(dshBotsDomain)
@@ -636,225 +683,40 @@ test('updateBot binds and clears matterMemberId and validates its shape; importe
   }
 })
 
-interface FakeWorkspace {
-  readonly id: string
-  readonly title: string
-  readonly path: string
-  readonly sessionIds: string[]
-  attachSession(sessionId: string): Promise<void>
-}
-
-/** In-memory mirror of the DSH WorkspaceRegistry membership surface (resolveByPath/resolveBySession/create/attach). */
-function createFakeWorkspaceRegistry(knownSessions: () => ReadonlySet<string>): {
-  readonly registry: Record<string, unknown>
-  readonly workspaces: FakeWorkspace[]
-} {
-  const workspaces: FakeWorkspace[] = []
-  let seq = 0
-  const makeWorkspace = (path: string, title: string): FakeWorkspace => {
-    const workspace: FakeWorkspace = {
-      id: `ws-${++seq}`,
-      title,
-      path,
-      sessionIds: [],
-      async attachSession(sessionId: string) {
-        if (workspace.sessionIds.includes(sessionId)) return
-        if (!knownSessions().has(sessionId)) throw new Error(`cannot validate session '${sessionId}': session persistence holds no such session`)
-        for (const other of workspaces) {
-          if (other !== workspace && other.sessionIds.includes(sessionId)) {
-            const error = new Error(`cannot attach session '${sessionId}': workspace '${other.id}' already accounts it`) as Error & { code: string; sessionId: string; ownerId: string }
-            error.code = 'WORKSPACE_SESSION_OWNED'
-            error.sessionId = sessionId
-            error.ownerId = other.id
-            throw error
-          }
-        }
-        workspace.sessionIds.unshift(sessionId)
-      },
-    }
-    workspaces.push(workspace)
-    return workspace
-  }
-  const registry = {
-    archivedSessionIds: [] as string[],
-    async resolveByPath(path: string) {
-      return workspaces.find(workspace => workspace.path === path)
-    },
-    resolveBySession(sessionId: string) {
-      return workspaces.find(workspace => workspace.sessionIds.includes(sessionId))
-    },
-    async create(path: string, title?: string) {
-      const existing = workspaces.find(workspace => workspace.path === path)
-      if (existing !== undefined) return existing
-      return makeWorkspace(path, title ?? path.split('/').filter(Boolean).at(-1) ?? path)
-    },
-  }
-  return { registry, workspaces }
-}
-
-test('new Bot Home session is attached to a shared Bots workspace rooted at botsRoot', async () => {
+test('an untagged pre-origin Home session is rebuilt with origin side and kept read-only as legacyHomeSessionId', async () => {
   const h = await createRegistryHarness()
   try {
-    const botsRoot = (await import('node:fs')).realpathSync(h.botsRoot)
-    const fakes = createFakeWorkspaceRegistry(() => new Set(h.controller?.sessions.keys() ?? []))
-    provide(h.ctx, 'workspaceRegistry', fakes.registry)
-    const created = await h.registry.createBot({ requestId: 'ws-create', name: 'Workspace Bot' })
-    assert.equal(created.homeSessionState, 'ready')
-    const botsWorkspace = fakes.workspaces.find(workspace => workspace.path === botsRoot)
-    assert.ok(botsWorkspace, 'a Bots workspace was created at the canonical botsRoot')
-    assert.equal(botsWorkspace.title, 'Bots')
-    assert.ok(botsWorkspace.sessionIds.includes(created.homeSessionId as string))
-    assert.equal(created.workspaceId, botsWorkspace.id)
-
-    // A second Bot shares the same Bots Workspace; it is never created twice.
-    const second = await h.registry.createBot({ requestId: 'ws-create-2', name: 'Second Workspace Bot' })
-    assert.equal(fakes.workspaces.filter(workspace => workspace.path === botsRoot).length, 1)
-    assert.equal(fakes.workspaces.length, 1)
-    assert.equal(second.workspaceId, botsWorkspace.id)
-    assert.ok(botsWorkspace.sessionIds.includes(second.homeSessionId as string))
-
-    // Repairing an existing, remembered Home session keeps it attached (idempotent).
-    const repaired = await h.registry.ensureHomeSession(created.id)
-    assert.equal(repaired.workspaceId, botsWorkspace.id)
-    assert.equal(fakes.workspaces.length, 1)
-    assert.ok(fakes.workspaces[0]?.sessionIds.includes(repaired.homeSessionId as string))
-  } finally {
-    await h.close()
-  }
-})
-
-test('reconcileHomeWorkspaces attaches existing unattached Home sessions and is idempotent', async () => {
-  const h = await createRegistryHarness()
-  try {
-    const botsRoot = (await import('node:fs')).realpathSync(h.botsRoot)
-    const fakes = createFakeWorkspaceRegistry(() => new Set(h.controller?.sessions.keys() ?? []))
-    provide(h.ctx, 'workspaceRegistry', fakes.registry)
-    // Seed a Bot whose Home session exists in the controller but belongs to no workspace.
-    const sessionId = 'session-unattached-1'
-    h.controller?.sessions.set(sessionId, {
-      id: sessionId,
-      session: { id: sessionId, append() {} },
+    const legacyId = 'session-untagged-home'
+    // A Home session created before origin tagging: present, but header has no origin.
+    h.controller?.sessions.set(legacyId, {
+      id: legacyId,
+      session: { id: legacyId, header: {}, append() {} },
       model: { select() {} },
       ctx: { effect(callback) { return callback() }, get() { return undefined } },
     })
-    await h.domain.table('bots').put('bot_unattached', {
-      id: 'bot_unattached', hostId: 'local', name: 'Unattached', folder: 'unattached',
-      homeDir: join(h.botsRoot, 'unattached'), agentPreset: 'matter-bot',
-      homeSessionId: sessionId, homeSessionState: 'ready',
+    await h.domain.table('bots').put('bot_untagged', {
+      id: 'bot_untagged', hostId: 'local', name: 'Untagged', folder: 'untagged',
+      homeDir: join(h.botsRoot, 'untagged'), agentPreset: 'matter-bot',
+      homeSessionId: legacyId, homeSessionState: 'ready',
       whoCanAsk: [], paused: false, createdAt: 1, updatedAt: 1, rev: 1,
     } as never)
 
-    const before = await h.registry.getBot('bot_unattached')
-    assert.equal(before.workspaceId, undefined)
-
-    const first = await h.registry.reconcileHomeWorkspaces()
-    assert.deepEqual(first, { scanned: 1, attached: 1, alreadyOwned: 0, skipped: 0, failed: 0 })
-    const botsWorkspace = fakes.workspaces.find(workspace => workspace.path === botsRoot)
-    assert.ok(botsWorkspace?.sessionIds.includes(sessionId))
-    assert.equal((await h.registry.getBot('bot_unattached')).workspaceId, botsWorkspace?.id)
-
-    // Second pass is a no-op.
-    const second = await h.registry.reconcileHomeWorkspaces()
-    assert.deepEqual(second, { scanned: 1, attached: 0, alreadyOwned: 1, skipped: 0, failed: 0 })
-    assert.equal(fakes.workspaces.length, 1)
-
-    // ensureHomeSession on a still-unattached existing session also attaches it.
-    const lateSession = 'session-unattached-2'
-    h.controller?.sessions.set(lateSession, {
-      id: lateSession,
-      session: { id: lateSession, append() {} },
-      model: { select() {} },
-      ctx: { effect(callback) { return callback() }, get() { return undefined } },
-    })
-    await h.domain.table('bots').put('bot_late', {
-      id: 'bot_late', hostId: 'local', name: 'Late', folder: 'late',
-      homeDir: join(h.botsRoot, 'late'), agentPreset: 'matter-bot',
-      homeSessionId: lateSession, homeSessionState: 'ready',
-      whoCanAsk: [], paused: false, createdAt: 2, updatedAt: 2, rev: 1,
-    } as never)
-    const ensured = await h.registry.ensureHomeSession('bot_late')
-    assert.equal(ensured.homeSessionId, lateSession)
-    assert.equal(ensured.workspaceId, botsWorkspace?.id)
-    assert.ok(botsWorkspace?.sessionIds.includes(lateSession))
-  } finally {
-    await h.close()
-  }
-})
-
-test('a Home session owned by another workspace is never stolen; legacy and remote sessions are skipped', async () => {
-  const h = await createRegistryHarness()
-  try {
-    const botsRoot = (await import('node:fs')).realpathSync(h.botsRoot)
-    const fakes = createFakeWorkspaceRegistry(() => new Set(h.controller?.sessions.keys() ?? []))
-    provide(h.ctx, 'workspaceRegistry', fakes.registry)
-    const ownedSession = 'session-owned-elsewhere'
-    const legacySession = 'session-legacy-owned'
-    for (const id of [ownedSession, legacySession]) {
-      h.controller?.sessions.set(id, {
-        id,
-        session: { id, append() {} },
-        model: { select() {} },
-        ctx: { effect(callback) { return callback() }, get() { return undefined } },
-      })
-    }
-    // Another project workspace already accounts `ownedSession`.
-    const ownerBefore = await (fakes.registry.create as (path: string, title?: string) => Promise<FakeWorkspace>)(
-      '/tmp/some-other-project', 'Other Project',
-    )
-    await ownerBefore.attachSession(ownedSession)
-
-    await h.domain.table('bots').put('bot_foreign', {
-      id: 'bot_foreign', hostId: 'local', name: 'Foreign Owned', folder: 'foreign-owned',
-      homeDir: join(h.botsRoot, 'foreign-owned'), agentPreset: 'matter-bot',
-      homeSessionId: ownedSession, homeSessionState: 'ready',
-      whoCanAsk: [], paused: false, createdAt: 1, updatedAt: 1, rev: 1,
-    } as never)
-    await h.domain.table('bots').put('bot_legacy_ws', {
-      id: 'bot_legacy_ws', hostId: 'local', name: 'Legacy', folder: 'legacy-ws',
-      homeDir: join(h.botsRoot, 'legacy-ws'), agentPreset: 'matter',
-      homeSessionId: legacySession, legacyHomeSessionId: legacySession, homeSessionState: 'ready',
-      whoCanAsk: [], paused: false, createdAt: 2, updatedAt: 2, rev: 1,
-    } as never)
-    await h.domain.table('bots').put('bot_remote_ws', {
-      id: 'bot_remote_ws', hostId: 'ssh:dev', name: 'Remote', folder: 'remote-ws',
-      homeDir: '/home/dev/bots/remote-ws', agentPreset: 'matter-bot',
-      homeSessionId: 'session-remote', homeSessionState: 'ready',
-      whoCanAsk: [], paused: false, createdAt: 3, updatedAt: 3, rev: 1,
-    } as never)
-
-    const summary = await h.registry.reconcileHomeWorkspaces()
-    assert.equal(summary.failed, 1, 'ownership conflict is reported as a failure outcome, not a steal')
-    assert.equal(summary.skipped, 2, 'legacy and remote-host Home sessions are skipped')
-    assert.equal((fakes.registry.resolveBySession as (id: string) => FakeWorkspace | undefined)(ownedSession)?.id, ownerBefore.id)
-    assert.equal(ownerBefore.sessionIds.includes(ownedSession), true)
-    const botsWorkspace = fakes.workspaces.find(workspace => workspace.path === botsRoot && workspace.title === 'Bots')
-    assert.equal(botsWorkspace?.sessionIds.includes(ownedSession) ?? false, false)
-    assert.equal((fakes.registry.resolveBySession as (id: string) => FakeWorkspace | undefined)(legacySession), undefined)
-    assert.equal((await h.registry.getBot('bot_foreign')).workspaceId, ownerBefore.id)
-
-    // ensureHomeSession on an existing foreign-owned session leaves ownership untouched.
-    const ensured = await h.registry.ensureHomeSession('bot_foreign')
-    assert.equal(ensured.homeSessionId, ownedSession)
-    assert.equal(ensured.workspaceId, ownerBefore.id)
-    assert.equal((fakes.registry.resolveBySession as (id: string) => FakeWorkspace | undefined)(ownedSession)?.id, ownerBefore.id)
-  } finally {
-    await h.close()
-  }
-})
-
-test('workspace attribution degrades silently without the optional workspaceRegistry service', async () => {
-  const h = await createRegistryHarness()
-  try {
-    // Only the legacy read-only shape (archivedSessionIds) is present; no create/resolveByPath.
-    provide(h.ctx, 'workspaceRegistry', { archivedSessionIds: [] as string[] })
-    const created = await h.registry.createBot({ requestId: 'ws-degrade', name: 'Degrade Bot' })
-    assert.equal(created.homeSessionState, 'ready')
-    assert.equal(created.workspaceId, undefined)
-    const summary = await h.registry.reconcileHomeWorkspaces()
-    assert.deepEqual(summary, { scanned: 0, attached: 0, alreadyOwned: 0, skipped: 0, failed: 0 })
-    const ensured = await h.registry.ensureHomeSession(created.id)
+    const ensured = await h.registry.ensureHomeSession('bot_untagged')
     assert.equal(ensured.homeSessionState, 'ready')
-    assert.equal(ensured.workspaceId, undefined)
+    assert.notEqual(ensured.homeSessionId, legacyId, 'a fresh Home session replaces the untagged one')
+    assert.equal(ensured.legacyHomeSessionId, legacyId, 'the old session id stays as a read-only legacy record')
+    assert.equal(ensured.agentPreset, 'matter-bot')
+    assert.equal(h.fakeState?.agentsCreated.at(-1)?.meta?.origin, 'side')
+    const stored = h.domain.table('bots').get('bot_untagged')
+    assert.equal(stored?.homeSessionId, ensured.homeSessionId)
+    assert.equal(stored?.legacyHomeSessionId, legacyId)
+    const kinds = [...h.domain.table('bot_events').entries()].map(([, event]) => event.kind)
+    assert.ok(kinds.includes('home-session/repaired'))
+
+    // Once tagged `origin: 'side'`, a later ensure keeps the same session (no rebuild loop).
+    const again = await h.registry.ensureHomeSession('bot_untagged')
+    assert.equal(again.homeSessionId, ensured.homeSessionId)
+    assert.equal(again.legacyHomeSessionId, legacyId)
   } finally {
     await h.close()
   }

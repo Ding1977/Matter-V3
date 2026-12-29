@@ -74,9 +74,9 @@ import {
 } from './home-dir.ts'
 import {
   applyBotLaunchAndPermission,
-  attachHomeSessionToBotsWorkspace,
   createHomeSession,
   findLiveAgent,
+  inspectHomeSessionOrigin,
   getHostService,
   HomeServiceUnavailableError as HomeServiceUnavailableErrorValue,
   injectBotContextMessage,
@@ -87,9 +87,7 @@ import {
   resolveAgentViaController,
   type AgentLike,
   type BotPromptInstallation,
-  type HomeWorkspaceAttachment,
   type SessionControllerLike,
-  type WorkspaceRegistryLike,
 } from './home-session.ts'
 import { botMatterMemberId } from './access.ts'
 
@@ -453,83 +451,6 @@ export class BotRegistry {
     return await this.ensureShared(id)
   }
 
-  /**
-   * Attach every existing local Home session that no DSH Workspace accounts to
-   * the shared `Bots` Workspace rooted at `Config.botsRoot`. Idempotent: already
-   * accounted sessions are skipped, sessions another Workspace accounts are
-   * left untouched (owner wins, warning logged), and a missing optional
-   * workspace registry degrades without error. Legacy `matter` Home sessions
-   * (read-only `legacyHomeSessionId`) and remote-host Home sessions are skipped.
-   * @returns counts for diagnostics.
-   */
-  async reconcileHomeWorkspaces(): Promise<{
-    readonly scanned: number
-    readonly attached: number
-    readonly alreadyOwned: number
-    readonly skipped: number
-    readonly failed: number
-  }> {
-    const summary = { scanned: 0, attached: 0, alreadyOwned: 0, skipped: 0, failed: 0 }
-    const registry = getHostService<WorkspaceRegistryLike>(this.ctx, 'workspaceRegistry')
-    if (registry === undefined) return summary
-    if (typeof registry.resolveByPath !== 'function' && typeof registry.create !== 'function') return summary
-    const domain = await this.openDomain()
-    this.indexDomain(domain)
-    let root: string
-    try {
-      root = await this.getRoot()
-    } catch {
-      return summary
-    }
-    for (const [, row] of domain.table('bots').entries()) {
-      const bot = row as unknown as BotRecord
-      summary.scanned += 1
-      if (normalizeHostId(bot.hostId) !== LOCAL_HOST_ID) {
-        summary.skipped += 1
-        continue
-      }
-      const sessionId = typeof bot.homeSessionId === 'string' && bot.homeSessionId.length > 0 ? bot.homeSessionId : undefined
-      if (sessionId === undefined || bot.homeSessionState === 'missing' || isLegacyHomeSession(bot)) {
-        summary.skipped += 1
-        continue
-      }
-      const outcome = await this.attachHomeWorkspace(sessionId, root)
-      if (outcome === undefined) {
-        summary.skipped += 1
-        continue
-      }
-      if (outcome.attached) summary.attached += 1
-      else if (outcome.error === undefined) summary.alreadyOwned += 1
-      else summary.failed += 1
-    }
-    return summary
-  }
-
-  /**
-   * Attach one Home session to the shared `Bots` Workspace and log the outcome.
-   * Returns undefined when the optional workspaceRegistry service is absent.
-   * @param sessionId - existing local Home session id.
-   * @param root - canonical bots root directory.
-   * @returns attachment outcome, or undefined without a workspace registry.
-   */
-  private async attachHomeWorkspace(
-    sessionId: string,
-    root: string,
-  ): Promise<HomeWorkspaceAttachment | undefined> {
-    const registry = getHostService<WorkspaceRegistryLike>(this.ctx, 'workspaceRegistry')
-    if (registry === undefined) return undefined
-    if (typeof registry.resolveByPath !== 'function' && typeof registry.create !== 'function') return undefined
-    const outcome = await attachHomeSessionToBotsWorkspace(this.ctx, root, sessionId)
-    if (outcome.error === 'owned-by-other-workspace') {
-      this.ctx.logger?.warn?.(
-        `dsh-bots: Home session ${sessionId} stays with workspace ${outcome.ownedByWorkspaceId ?? 'unknown'}; not moving it to the Bots workspace`,
-      )
-    } else if (outcome.error !== undefined) {
-      this.ctx.logger?.warn?.(`dsh-bots: could not attach Home session ${sessionId} to the Bots workspace (${outcome.error})`)
-    }
-    return outcome
-  }
-
   /** Share one in-flight Home-session task per Bot across create and ensure callers. */
   private async ensureShared(botId: string, requestId?: string): Promise<BotDetailDto> {
     const existing = this.homeSessionTasks.get(botId)
@@ -661,7 +582,7 @@ export class BotRegistry {
     // (read-only) and create a fresh `matter-bot` Home instead of mutating it.
     const legacyFromPreset = recorded.homeSessionId !== undefined
       && (recorded.agentPreset === 'matter' || recorded.legacyHomeSessionId === recorded.homeSessionId)
-    const legacyHomeSessionId = recorded.legacyHomeSessionId
+    let legacyHomeSessionId = recorded.legacyHomeSessionId
       ?? (legacyFromPreset ? recorded.homeSessionId : undefined)
     const bot: BotRecord = {
       ...recorded,
@@ -674,10 +595,8 @@ export class BotRegistry {
       const hostId = normalizeHostId(bot.hostId)
       const host = resolveBotHost(this.ctx, this.deps.config, hostId, { requireSession: hostId !== LOCAL_HOST_ID })
       let remotePlacement: { readonly host: SshResolvedHost; readonly placeholderDir: string; readonly remoteCwd: string } | undefined
-      let localRoot: string | undefined
       if (host.kind === 'local') {
         const root = await this.getRoot()
-        localRoot = root
         try {
           await prepareBotHome(root, bot.folder)
         } catch (error) {
@@ -705,6 +624,19 @@ export class BotRegistry {
         if (inspection.kind === 'present') {
           needsCreate = false
           agent = inspection.agent
+          // Home sessions created before origin tagging carry no `origin` in
+          // their durable header and would show up in the Session sidebar
+          // ("未分组"). The header cannot change in place, so keep the old
+          // session id as `legacyHomeSessionId` (read-only) and create a fresh
+          // Home tagged `origin: 'side'`; its conversation stays out of the
+          // Session list while the Bots panel embeds it.
+          const origin = await inspectHomeSessionOrigin(this.ctx, controller, previousId, agent)
+          if (origin.known && origin.origin === undefined) {
+            legacyHomeSessionId = previousId
+            needsCreate = true
+            repairKind = 'repaired'
+            agent = undefined
+          }
         } else if (inspection.kind === 'unknown' && bot.homeSessionState === 'ready') {
           needsCreate = false
         } else {
@@ -712,16 +644,10 @@ export class BotRegistry {
           repairKind = 'repaired'
         }
       }
-      const workspaceRoot = localRoot
-      const attachWorkspace = async (sessionId: string): Promise<void> => {
-        if (workspaceRoot === undefined) return
-        await this.attachHomeWorkspace(sessionId, workspaceRoot)
-      }
       if (!needsCreate) {
         if (agent !== undefined && !this.configuredSessions.has(agent.id)) {
           await this.configureAgent(domain, bot, agent, controller)
         }
-        if (previousId !== undefined) await attachWorkspace(previousId)
         if (bot.homeSessionState === 'ready' && previousId !== undefined) {
           return await this.buildDetail(domain, bot)
         }
@@ -742,7 +668,6 @@ export class BotRegistry {
       this.pendingSessionToBot.delete(desiredSessionId)
       this.deps.toolkit?.forgetPendingHome(desiredSessionId)
       this.sessionToBot.set(created.sessionId, botId)
-      await attachWorkspace(created.sessionId)
       if (created.ownedHandle !== undefined) {
         this.ownedAgentHandles.set(created.sessionId, created.ownedHandle)
       }
@@ -803,7 +728,7 @@ export class BotRegistry {
       const current = this.requireBot(opened, botId)
       const now = this.deps.now()
       const legacyHomeSessionId = current.legacyHomeSessionId
-        ?? (current.homeSessionId !== undefined && (current.agentPreset === 'matter' || current.homeSessionId === sessionId)
+        ?? (current.homeSessionId !== undefined && current.homeSessionId !== sessionId
           ? current.homeSessionId
           : undefined)
       const next: BotRecord = {
@@ -1102,18 +1027,6 @@ export class BotRegistry {
     return { needsYou: 0, waiting: 0, inProgress: 0, total: 0, runningWorkers }
   }
 
-  /** Workspace that currently accounts `sessionId`, read synchronously from the optional registry. */
-  private homeWorkspaceIdOf(sessionId: string): string | undefined {
-    const registry = getHostService<WorkspaceRegistryLike>(this.ctx, 'workspaceRegistry')
-    if (registry === undefined || typeof registry.resolveBySession !== 'function') return undefined
-    try {
-      const owner = registry.resolveBySession(sessionId)
-      return owner !== undefined && typeof owner.id === 'string' && owner.id.length > 0 ? owner.id : undefined
-    } catch {
-      return undefined
-    }
-  }
-
   private async buildSummary(domain: DshBotsDomain, bot: BotRecord): Promise<BotSummaryDto> {
     const projection = await this.readBotProjection(bot)
     const displayPreset = normalizePresetId(bot.agentPreset)
@@ -1122,7 +1035,6 @@ export class BotRegistry {
     const agentDisplay = await this.agentDisplayName(displayPreset)
     const preview = bot.homeSessionId === undefined ? undefined : this.deps.usage?.previewOf(bot.homeSessionId)
     const counts = this.computeCounts(domain, bot.id)
-    const workspaceId = bot.homeSessionId === undefined ? undefined : this.homeWorkspaceIdOf(bot.homeSessionId)
     return {
       id: bot.id,
       hostId: normalizeHostId(bot.hostId),
@@ -1146,7 +1058,6 @@ export class BotRegistry {
       homeDir: bot.homeDir,
       folder: bot.folder,
       ...(bot.homeSessionState === undefined ? {} : { homeSessionState: bot.homeSessionState }),
-      ...(workspaceId === undefined ? {} : { workspaceId }),
       ...(bot.matters === undefined ? {} : { channelId: bot.matters.channelIds?.[0] }),
     }
   }
@@ -1387,12 +1298,6 @@ export class BotRegistry {
 /** Map the retired v1 preset id to the current coordinator preset. */
 function normalizePresetId(presetId: string): string {
   return presetId === 'matter' ? 'matter-bot' : presetId
-}
-
-/** Whether a Bot still points its Home session at a locked pre-v2 `matter` session. */
-function isLegacyHomeSession(bot: BotRecord): boolean {
-  if (bot.agentPreset === 'matter') return true
-  return bot.legacyHomeSessionId !== undefined && bot.legacyHomeSessionId === bot.homeSessionId
 }
 
 function existingSessionKind(

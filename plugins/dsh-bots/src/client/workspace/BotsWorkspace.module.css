@@ -1087,3 +1087,78 @@
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-tertiary);
 }
+
+/* ------------------------------------------------ embedded Home chat */
+
+.chatView {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.chatHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.chatBack {
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  padding: 4px 8px;
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+  font: inherit;
+}
+
+.chatBack:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.chatTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.chatBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  background: var(--dsw-alias-bg-base);
+}
+
+.chatBody > [data-slot-factory='conversation.content'],
+.chatBody > [data-slot-factory='conversation.content'] > div,
+.chatBody [data-conversation-content] {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.chatLoading,
+.chatError {
+  margin: 16px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.chatError {
+  color: var(--dsw-alias-state-error-primary);
+}

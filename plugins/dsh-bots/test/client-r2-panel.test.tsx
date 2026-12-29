@@ -94,7 +94,7 @@ function createPanel(options: {
     },
     refreshBots: () => { calls.refreshes += 1 },
     openSession: (sessionId) => { calls.opened.push(sessionId) },
-    openBotChat: async (bot) => { calls.chats.push(bot.id); return { ok: true as const } },
+    openBotChat: async (bot) => { calls.chats.push(bot.id); return { ok: true as const, sessionId: bot.homeSessionId ?? 'home-1' } },
     ui,
     hooks: { bots: obs },
     useBots,
@@ -225,13 +225,23 @@ test('BotsPanel selects a Bot inline, opens Home/legacy Home, repairs Home, arch
   assert.equal(h.q('[data-bot-detail-mode="inline"]') !== null, true)
   assert.equal(h.q('[data-dsh-bots-panel]')?.getAttribute('role'), null)
 
-  // The current Home action routes through openBotChat (ensure + open); the
-  // read-only legacy Home still opens directly through the session opener.
-  await h.click(h.q('[data-bot-open-home]')!)
+  // The read-only legacy Home still opens through the Session opener.
   await h.click(h.q('[data-bot-open-legacy-home]')!)
-  assert.deepEqual(calls.chats, ['b1'])
   assert.deepEqual(calls.opened, ['legacy-home-0'])
   assert.match(h.q('[data-settings-readonly="legacyHomeSession"]')?.textContent ?? '', /旧 Home 会话（只读）/)
+
+  // The current Home opens the embedded conversation inside the Bots panel
+  // (replacing the detail); "返回列表" closes the chat again.
+  await h.click(h.q('[data-bot-open-home]')!)
+  await h.flush(0)
+  assert.deepEqual(calls.chats, ['b1'])
+  assert.deepEqual(ui.getSnapshot().chat, { botId: 'b1', sessionId: 'home-1' })
+  assert.equal(h.q('[data-dsh-bots-chat="b1"]') !== null, true)
+  assert.equal(h.q('[data-bots-panel-detail]'), null)
+  await h.click(h.q('[data-dsh-bots-chat-back]')!)
+  await h.flush(0)
+  assert.equal(ui.getSnapshot().chat, undefined)
+  assert.equal(h.q('[data-bots-panel-detail="b1"]') !== null, true)
 
   // Create/repair Home action.
   await h.click(h.q('[data-bot-ensure-home]')!)
@@ -373,4 +383,25 @@ test('BotDetail inline Home actions report errors with code mapping and keep the
   // Inline mode has no modal layer; Escape does not close it.
   await h.key(document, 'Escape')
   assert.ok(h.q('[data-bot-detail="b1"]') !== null)
+})
+
+test('BotsPanel embeds the Bot Home conversation through the session-scoped dsh-bots.chat slot and releases the reference', async () => {
+  const { renderSlot, SessionProvider, sessions, released } = await import('./bot-chat-fixture.ts')
+  const { h } = await mountPanel({
+    overrides: {
+      sessions,
+      SessionProvider,
+      renderSlot,
+      openBotChat: async (bot) => ({ ok: true as const, sessionId: bot.homeSessionId ?? 'home-1' }),
+    },
+  })
+  await h.click(h.q('[data-dsh-bots-open-chat="b1"]')!)
+  await h.flush(0)
+  assert.equal(h.q('[data-dsh-bots-chat="b1"]')?.getAttribute('data-chat-session'), 'home-1')
+  // SessionProvider wraps the session-scoped chat slot with the retained reference.
+  assert.equal(h.q('[data-bot-chat-provider="home-1"]') !== null, true)
+  assert.equal(h.q('[data-bot-chat-slot]')?.getAttribute('data-chat-session'), 'home-1')
+  assert.equal(released.length, 0)
+  await h.unmount(); handles.splice(handles.indexOf(h), 1)
+  assert.deepEqual(released, ['home-1'])
 })

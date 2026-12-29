@@ -9,12 +9,20 @@ import type { BotSummaryDto } from '../shared/remote-types.ts'
 /** Panel tabs of the Bots workspace (R5 adds the read-only channel mapping tab). */
 export type BotsPanelTab = 'bots' | 'channelLinks'
 
+/** One Bot Home chat open inside the Bots panel (never the Session area). */
+export interface BotsPanelChat {
+  readonly botId: string
+  readonly sessionId: string
+}
+
 /** Raw panel state; all fields are user inputs, never derived read models. */
 export interface BotsUiState {
   readonly selectedBotId?: string
   readonly query: string
   readonly createOpen: boolean
   readonly tab: BotsPanelTab
+  /** Embedded Bot Home conversation shown in the panel, when open. */
+  readonly chat?: BotsPanelChat
 }
 
 /** Initial panel state. */
@@ -59,6 +67,20 @@ export class BotsUiStore {
   setTab(tab: BotsPanelTab): void {
     if (tab === this.state.tab) return
     this.set({ ...this.state, tab })
+  }
+
+  /** Open the embedded Home conversation for one Bot inside the Bots panel. */
+  openChat(botId: string, sessionId: string): void {
+    const current = this.state.chat
+    if (current !== undefined && current.botId === botId && current.sessionId === sessionId) return
+    this.set({ ...this.state, chat: { botId, sessionId } })
+  }
+
+  /** Close the embedded conversation and return to the Bot list/detail. */
+  closeChat(): void {
+    if (this.state.chat === undefined) return
+    const { chat: _chat, ...rest } = this.state
+    this.set(rest)
   }
 
   /** Reset raw state after the owning panel unmounts. */

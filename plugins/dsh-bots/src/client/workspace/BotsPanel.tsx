@@ -4,7 +4,7 @@
  * mapping with a jump into `agent-channels`). Contains no board or Activity
  * tabs — task/board surfaces live in Matter, group chat lives in Agent Channel.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { ArchiveBotRequestDto, BotDetailDto, BotSummaryDto, RestoreBotRequestDto, UpdateBotRequestDto } from '../../shared/remote-types.ts'
 import type { BotsStoreState, RemoteOutcome } from '../bots-store.ts'
 import type { BotsUiStore } from '../ui-store.ts'
@@ -13,8 +13,10 @@ import type { HostObservable, SelectorHook } from '../client-types.ts'
 import type { Translate } from '../model.ts'
 import { BotsList } from './BotsList.tsx'
 import { BotDetailDialog } from './BotDetail.tsx'
+import { BotChatView, type SessionProviderLike } from './BotChatView.tsx'
 import { ChannelLinkTab } from './ChannelLinkTab.tsx'
 import { CreateBotDialog } from './CreateBotDialog.tsx'
+import type { SessionsLike } from '../bot-chat-types.ts'
 import css from './BotsWorkspace.module.css'
 import type { CreateBotResult } from '../client-types.ts'
 
@@ -28,7 +30,13 @@ export interface BotsPanelInjected {
   readonly restoreBot: (request: RestoreBotRequestDto) => Promise<RemoteOutcome<BotDetailDto>>
   readonly refreshBots: () => void
   readonly openSession: (sessionId: string) => void
-  readonly openBotChat: (bot: BotSummaryDto) => Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: 'missing' | 'failed' }>
+  readonly openBotChat: (bot: BotSummaryDto) => Promise<{ readonly ok: true; readonly sessionId?: string } | { readonly ok: false; readonly reason: 'missing' | 'failed' }>
+  /** Retain/release Session references for the embedded Home conversation. */
+  readonly sessions?: SessionsLike
+  /** Renderer-provided `SessionProvider` seat for the embedded conversation. */
+  readonly SessionProvider?: SessionProviderLike
+  /** Renderer-provided `renderSlot` seat for the session-scoped `dsh-bots.chat` slot. */
+  readonly renderSlot?: (key: string, owner: Record<string, unknown>) => ReactNode
   /** Jump into the official `@matter/ui-agent-channel` panel (`agent-channels`). */
   readonly openAgentChannels?: () => void
   /** Re-read the read-only channel mapping (`listChannelLinks`). */
@@ -48,7 +56,7 @@ export interface BotsPanelProps extends BotsPanelInjected {
 /** Render the Bots workspace: list + inline detail with create dialog. */
 export function BotsPanel({
   loadBotDetail, saveBot, createBot, ensureHomeSession, archiveBot, restoreBot, refreshBots, openSession,
-  openBotChat, openAgentChannels, refreshChannelLinks, ui, useBots, t,
+  openBotChat, openAgentChannels, refreshChannelLinks, sessions, SessionProvider, renderSlot, ui, useBots, t,
 }: BotsPanelProps) {
   const state = useBots(snapshot => snapshot)
   const uiState = useSyncExternalStore(ui.subscribe, ui.getSnapshot, ui.getSnapshot)
@@ -72,15 +80,23 @@ export function BotsPanel({
     })
   }
 
+  // Bot main chat opens inside the Bots panel (embedded Conversation), never
+  // in the Session area: the Home session carries `origin: 'side'` and is
+  // hidden from the user Session list. Ensure the Home session first when the
+  // Bot has none yet, then show the embedded conversation for its id.
   const onOpenChat = (bot: BotSummaryDto): void => {
     void openBotChat(bot).then((result) => {
-      if (!result.ok) showToast(result.reason === 'missing' ? t('bots.chatMissing') : t('bots.chatOpenFailed'), 'error')
+      if (result.ok) {
+        if (result.sessionId !== undefined && result.sessionId !== '') ui.openChat(bot.id, result.sessionId)
+        return
+      }
+      showToast(result.reason === 'missing' ? t('bots.chatMissing') : t('bots.chatOpenFailed'), 'error')
     })
   }
 
-  // The detail's "open Home session" action routes the current Home through the
-  // same ensure-then-open path as the list's → button (legacy read-only Home
-  // opens directly). This guarantees an unattached Home is reconciled first.
+  // The detail's "open Home session" action opens the embedded conversation for
+  // the current Home (legacy read-only Home still opens through the Session
+  // opener as a read-only record).
   const onOpenDetailSession = (sessionId: string): void => {
     if (selected !== undefined && sessionId === selected.homeSessionId) {
       onOpenChat(selected)
@@ -88,6 +104,8 @@ export function BotsPanel({
     }
     openSession(sessionId)
   }
+
+  const chatBot = uiState.chat === undefined ? undefined : bots.find(bot => bot.id === uiState.chat?.botId)
 
   const closeDetail = (): void => {
     ui.selectBot(undefined)
@@ -126,6 +144,18 @@ export function BotsPanel({
             {...(refreshChannelLinks === undefined ? {} : { onRefresh: refreshChannelLinks })}
           />
         </div>
+      ) : uiState.chat !== undefined ? (
+        <BotChatView
+          key={`${uiState.chat.botId}:${uiState.chat.sessionId}`}
+          botId={uiState.chat.botId}
+          {...(chatBot === undefined ? {} : { botName: chatBot.name })}
+          sessionId={uiState.chat.sessionId}
+          {...(sessions === undefined ? {} : { sessions })}
+          {...(SessionProvider === undefined ? {} : { SessionProvider })}
+          {...(renderSlot === undefined ? {} : { renderSlot })}
+          onClose={() => { ui.closeChat() }}
+          t={t}
+        />
       ) : (
       <div className={[css.layout, selected !== undefined ? css.layoutHasDetail : ''].filter(Boolean).join(' ')}>
         <BotsList

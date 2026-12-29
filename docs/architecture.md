@@ -11,7 +11,7 @@
 - **独立服务**：`@matter/matter-server`，独占 SQLite，提供 HTTP/SSE/MCP/Agent/auth。
 - **DSH 客户端**：profile 挂载 `ui-matter`、`client-data`、`ui-appearance`、`ui-workspace-hub`（依赖 `ui-right-rail`）、`ui-gateway`；web 另挂 `ui-agent-channel`。
 - **插件**：DSH `dsh-bots`/`dsh-calendar`/`dsh-mail`；OpenCode `oc-dsh-web`/`oc-model-gateway`；Orca dev `orca-matter-panel`。
-- **外部依赖**：模型访问经独立运行的 matter gateway（`127.0.0.1:4320`，非本仓现役代码）；DSH/OpenCode/Pi 用 `matter-gateway` provider。
+- **模型网关**：`@matter/llm-gateway`（`packages/llm/llm-gateway`）独立进程常驻 `127.0.0.1:4320`，聚合七家标准供应商与三家私有 Agent 上游；DSH/OpenCode/Pi 用 `matter-gateway` provider。
 
 ## 3. 现役核心包与依赖方向
 
@@ -23,6 +23,7 @@
 4. Agent：`@matter/agent-channel`、`@matter/tool-issue`、`@matter/mcp`。
 5. API：`@matter/matter-http-client`、9 个 `@matter/*-controller`（project/issue/document/identity/team/comment/realtime/references/agent-channel）、`@matter/matter-server`。
 6. 客户端：`@matter/client-data` → `@matter/ui-matter`；`@matter/ui-right-rail` → `@matter/ui-workspace-hub`；`@matter/ui-appearance`、`@matter/ui-gateway`、`@matter/ui-agent-channel`。
+7. 模型网关：`@matter/llm-catalog-kit`、`@matter/llm-pricing`、`@matter/llm-catalog`、`@matter/llm-balance`、`@matter/llm-agent` 与 `@matter/llm-agent-{qoder,trae,workbuddy}` → `@matter/llm-gateway`。
 
 ## 4. 各域主循环
 
@@ -31,7 +32,8 @@
 - **实时**：`@matter/comment` 写评论/通知；`@matter/events` 从 outbox 出事件；`@matter/realtime-controller` 提供 Remote 流与 SSE `/api/v1/events`；MCP `matter_watch` 在 `@matter/mcp`（共用事件流，仅同步 `poll`）；见 [`realtime.md`](subsystems/realtime.md)。
 - **身份**：`@matter/auth-host` 鉴 PAT/Cookie/OIDC；`@matter/authorize` 的 `decideRequest` 按角色 × scope × 资源角色判定；见 [`identity.md`](subsystems/identity.md)、[`teams.md`](subsystems/teams.md)。
 - **Agent 通道**：消息/Handoff/outbox 同事务；Worker 经 `/api/v1/agent-worker`（`channel.work` PAT）`inbox`→`accept`→`heartbeat`→`complete`/`fail`；见 [`agent-channel.md`](subsystems/agent-channel.md)。
-- **独立服务与客户端**：`@matter/matter-server` 提供 HTTP/SSE/MCP/Agent/auth；`@matter/ui-matter` 经 DSH Remote 与 `@matter/client-data` 读写，`matterEvents/follow` 驱动失效；见 [`standalone-server.md`](subsystems/standalone-server.md)、[ui-matter](../packages/client/ui-matter/README.md)。
+- **独立服务与客户端**：`@matter/matter-server` 提供 HTTP/SSE/MCP/Agent/auth，并在单写者锁内运行 `ChannelScheduler` 与 Webhook 派发器；`@matter/ui-matter` 经 DSH Remote 与 `@matter/client-data` 读写，`matterEvents/follow` 驱动失效；见 [`standalone-server.md`](subsystems/standalone-server.md)、[ui-matter](../packages/client/ui-matter/README.md)。
+- **模型网关**：`liveSource`/`agentSource` → `GatewayCatalog` → `/v1/*` 数据面与 `/admin/*` 治理面；`@matter/ui-gateway` 代理管理面；见 [`llm.md`](subsystems/llm.md)。
 
 ## 5. Seam
 
@@ -42,6 +44,10 @@
 | 事件流 | `createEventStream` | `@matter/events` | realtime-controller/mcp |
 | 仓库正文 | `DocumentContentReader` | `createRepoReader` | references-controller |
 | 客户端数据 | `MatterTransport`/`matterData` | `@matter/client-data` | `@matter/ui-matter` |
+| 控制器后端 | `XxxBackend`（`AsyncBackend`） | 本地 Service 或 `*RemoteBackend` | 各 `@Remote` 服务 |
+| 跨传输失败形状 | `RemoteFailure` | `@matter/matter-http-client` | 各控制器 `errors.ts` |
+| 文档可见性 | `documentVisible` | `@matter/team` | document/comment/references/realtime 控制器、matter-server、MCP |
+| 频道事件可见性 | `channelEntityVisible` | `@matter/agent-channel` | realtime-controller、MCP |
 
 ## 6. 扩展点
 
@@ -58,9 +64,8 @@
 
 ## 8. 退役清单
 
-- **LLM 域（`packages/llm/*` 共 15 包）**：`llm-accounting`、`llm-agent`、`llm-agent-host`、`llm-agent-qoder`、`llm-agent-trae`、`llm-agent-workbuddy`、`llm-balance`、`llm-catalog`、`llm-catalog-kit`、`llm-gateway`、`llm-ledger`、`llm-price-modelsdev`、`llm-price-upstream`、`llm-pricing`、`llm-serving`；已退役，不属现役地图。
-- **连带退役**：`@matter/ui-llm`、`@matter/llm-controller`、`@matter/llm-accounting-controller`、`@matter/llm-e2e`（均无 profile 挂载）；[`subsystems/llm.md`](subsystems/llm.md) 为退役参考。
-- **无运行面接入**：`@matter/presence`、`@matter/sync-github`、`@matter/tool-project` 无依赖/挂载/进程引用；`@matter/agent-channel-worker` 仅 `scripts/agent-channel/worker.ts` 部署入口引用，无挂载/进程。
+- **LLM host 侧（已删除）**：`llm-controller`、`llm-accounting-controller`、`llm-ledger`、`llm-serving`、`llm-price-upstream`、`llm-price-modelsdev`、`llm-agent-host`、`llm-accounting`、`llm-e2e`、`ui-llm`；现役网关链路见 §2、§3。
+- **无运行面接入**：`@matter/sync-github`、`@matter/tool-project` 无依赖/挂载/进程引用；`@matter/agent-channel-worker` 仅 `scripts/agent-channel/worker.ts` 部署入口引用，无挂载/进程。
 
 ## 9. 非产品与工具
 

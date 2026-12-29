@@ -7,7 +7,7 @@
 | 子系统 | 页面 | 所属包组 |
 |---|---|---|
 | 门禁运行器 | [`gate-runner.md`](gate-runner.md) | `scripts/` |
-| LLM 域 | [`llm.md`](llm.md) | `packages/llm`、`packages/api`、`packages/client` |
+| 统一模型网关 | [`llm.md`](llm.md) | `packages/llm`、`packages/client` |
 | PM 域 | [`pm.md`](pm.md) | `packages/storage`、`packages/pm`、`packages/kb`、`packages/api` |
 | 身份与权限 | [`identity.md`](identity.md) | `packages/identity`、`packages/storage/vocab` |
 | 实时协作 | [`realtime.md`](realtime.md) | `packages/interaction`、`packages/storage` |

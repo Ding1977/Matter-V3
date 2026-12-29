@@ -1,5 +1,5 @@
 import { fetchBalance, opencodeGoBalance } from "../packages/llm/llm-balance/src/index.ts"
-import { resolveOpenCodeKey } from "../packages/llm/llm-accounting/src/index.ts"
+import { resolveOpenCodeKey } from "../packages/llm/llm-gateway/src/opencode-key.ts"
 
 async function main(): Promise<void> {
   const apiKey = resolveOpenCodeKey()

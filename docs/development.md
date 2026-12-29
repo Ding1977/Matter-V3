@@ -16,7 +16,7 @@ Node 24+、Corepack pnpm 10.34.9、Git 2.26+。Windows 用原生工具或 WSL 2�
 
 Orca 插件：本机运行 `pnpm run check:orca-plugin`（需 Orca CLI；CI 不运行）。
 
-LLM 域：`pnpm run typecheck:llm`、`pnpm run test:llm`；`demo:llm` 串联目录/峰谷/账目；`smoke:live-price`、`smoke:live-opencode`、`desktop:live` 验证真实端点与桌面设置页。
+`pnpm run typecheck:packages` 与 `pnpm run test:packages` 覆盖全部包；`smoke:llm-gateway`、`shadow:llm-gateway-dsh`、`project:llm-gateway-dsh` 验证网关与 DSH profile 投影；`smoke:qoder`、`smoke:trae`、`smoke:workbuddy`、`smoke:live-opencode` 验证真实上游。
 
 ## Git 与工作树
 

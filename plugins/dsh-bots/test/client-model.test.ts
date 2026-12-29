@@ -146,7 +146,9 @@ test('buildBotsView and filterBots match names, previews, and worker titles with
 
 test('locale banks cover the same keys and interpolate parameters', () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
-  assert.equal(t('bots.showMoreWorkers', { count: 7 }), '再显示 7 个工作者')
-  assert.equal(ten('bots.showMoreWorkers', { count: 7 }), 'Show 7 more workers')
+  assert.equal(t('bots.summary.running', { count: 2 }), '在跑 2')
+  assert.equal(ten('bots.summary.running', { count: 2 }), '2 running')
+  assert.equal(t('bots.needsYou.waited', { label: '2小时' }), '已等 2小时')
+  assert.equal(ten('bots.needsYou.waited', { label: '2h' }), 'Waiting 2h')
   assert.equal(t('missing.key'), 'missing.key')
 })

@@ -74,6 +74,7 @@ interface FakeContextOptions {
   readonly namespace?: unknown
   readonly onThrows?: boolean
   readonly withWorkspace?: boolean
+  readonly workspacesList?: { getSnapshot(): { readonly items?: readonly { readonly sessionIds?: readonly string[] }[] } }
 }
 
 function makeContext(core: FakeSlots, options: FakeContextOptions = {}) {
@@ -158,6 +159,7 @@ function makeContext(core: FakeSlots, options: FakeContextOptions = {}) {
     get(name: string) {
       if (name === 'remote') return remote
       if (name === 'remote.dshBots' || name === 'remote:dshBots') return (remote as { dshBots?: unknown } | undefined)?.dshBots
+      if (name === 'workspaces') return options.workspacesList === undefined ? undefined : { list: options.workspacesList }
       return services[name]
     },
     inject(deps: readonly string[], callback: (scope: unknown) => void) {
@@ -188,6 +190,7 @@ function makeContext(core: FakeSlots, options: FakeContextOptions = {}) {
     layoutCalls,
     workspaceCalls,
     remote,
+    workspacesList: options.workspacesList,
     mountedContributions: () => mountedContributions,
     unmounted: () => unmounted,
     eventListener: () => eventListener,
@@ -427,7 +430,7 @@ test('panel and rail-list callbacks: navigation, Remote-backed reads/writes, and
   const main = core.entries('main').find(entry => entry.options.key === 'dsh-bots')!
   const face = (main.options.inject as () => Record<string, any>)()
   assert.equal(face.hooks.bots.getSnapshot().status, 'ready')
-  assert.deepEqual(face.ui.getSnapshot(), { query: '', createOpen: false, tab: 'bots' })
+  assert.deepEqual(face.ui.getSnapshot(), { query: '', createOpen: false, view: 'chat', channelLinksOpen: false })
   assert.equal((await face.loadBotDetail('b1')).ok, true)
   assert.equal((await face.saveBot({ requestId: 'req-s1', botId: 'b1', patch: { name: 'beta' }, expectedRev: 2 })).ok, true)
   assert.equal((await face.createBot('Gamma', 'gamma-bot')).ok, true)
@@ -436,11 +439,14 @@ test('panel and rail-list callbacks: navigation, Remote-backed reads/writes, and
   assert.equal((await face.restoreBot({ requestId: 'req-r1', botId: 'b1' })).ok, true)
   face.openSession('home-1')
   assert.deepEqual(app.workspaceCalls.openSession, ['home-1'])
-  // Bot main chat opens embedded inside the Bots panel, never the Session area.
-  assert.deepEqual(await face.openBotChat({ id: 'b1', name: 'alpha', homeSessionId: 'home-1' }), { ok: true, sessionId: 'home-1' })
-  assert.deepEqual(app.workspaceCalls.openSession, ['home-1'])
-  assert.deepEqual(face.ui.getSnapshot().chat, { botId: 'b1', sessionId: 'home-1' })
+  // Opening a Bot chat embeds it in the Bots panel: select the Bot, keep the chat
+  // view, and select the panel; it never opens a Session in the Session area.
+  const opened = await face.openBotChat({ id: 'b1', name: 'alpha', homeSessionId: 'home-1' })
+  assert.deepEqual(opened, { ok: true, sessionId: 'home-1' })
+  assert.equal(face.ui.getSnapshot().selectedBotId, 'b1')
+  assert.equal(face.ui.getSnapshot().view, 'chat')
   assert.equal(app.layoutCalls.selectPanel.at(-1), 'dsh-bots')
+  assert.deepEqual(app.workspaceCalls.openSession, ['home-1'])
   face.openAgentChannels()
   assert.equal(app.layoutCalls.selectPanel.at(-1), 'agent-channels')
   face.refreshChannelLinks()
@@ -460,7 +466,7 @@ test('panel and rail-list callbacks: navigation, Remote-backed reads/writes, and
   const railList = core.entries('sidebar.rail.list').find(entry => entry.options.key === 'dsh-bots')!
   const railFace = (railList.options.inject as () => Record<string, any>)()
   assert.equal(railFace.hooks.bots.getSnapshot().status, 'ready')
-  assert.equal((await railFace.openBotChat({ id: 'b1', name: 'alpha', homeSessionId: 'home-1' })).ok, true)
+  assert.deepEqual(await railFace.openBotChat({ id: 'b1', name: 'alpha', homeSessionId: 'home-1' }), { ok: true, sessionId: 'home-1' })
   assert.equal(railFace.openWorker({ workerRunId: 'w1', title: 't', status: 'running', adapter: 'dsh-session', sessionId: 'worker-sess' }), 'opened')
   assert.equal(railFace.openWorker({ workerRunId: 'w1', title: 't', status: 'queued', adapter: 'dsh-session' }), 'no-session')
   assert.deepEqual(await railFace.createBot('Delta', 'delta'), { ok: true })
@@ -474,10 +480,8 @@ test('panel and rail-list callbacks: navigation, Remote-backed reads/writes, and
   railFace.refreshBots()
   await flushMicrotasks()
 
-  // The embedded chat does not call uiWorkspace.openSession, so a failing
-  // session opener cannot break it; worker navigation still degrades.
+  // Missing session open degrades to a failed result rather than throwing.
   app.setThrowOnOpen(true)
-  assert.deepEqual(await face.openBotChat({ id: 'b1', name: 'alpha', homeSessionId: 'home-1' }), { ok: true, sessionId: 'home-1' })
   assert.equal(railFace.openWorker({ workerRunId: 'w1', title: 't', status: 'running', adapter: 'dsh-session', sessionId: 'worker-sess' }), 'failed')
   app.setThrowOnOpen(false)
 
@@ -537,6 +541,96 @@ test('subscribeChanges stream refreshes stores on change frames and aborts on un
   assert.equal(streamSignals[0]?.aborted, true)
 })
 
+test('openBotChat ensures a missing Home session once and never opens the Session area', async () => {
+  const core = new FakeSlots()
+  const calls: string[] = []
+  const namespace = {
+    ...makeNamespace(),
+    getBotsSnapshot: async () => ({
+      ok: true,
+      value: { revision: 1, generatedAt: 1, bots: [{ id: 'b1', name: 'alpha', homeSessionId: 'home-1' }] },
+    }),
+    ensureHomeSession: async (botId: string) => {
+      calls.push(`ensure:${botId}`)
+      return { ok: true, value: { id: botId, name: 'alpha', rev: 2, homeSessionId: 'home-1', homeSessionState: 'ready' } }
+    },
+  }
+  const app = makeContext(core, { withRemote: true, namespace })
+  apply(app.ctx, { ui: { get: () => ({ sidebarShell: 'two-column' }) } })
+  await flushMicrotasks()
+  const main = core.entries('main').find(entry => entry.options.key === 'dsh-bots')!
+  const face = (main.options.inject as () => Record<string, any>)()
+  // Existing Home session: used directly, no ensure call, no Session-area navigation.
+  assert.deepEqual(await face.openBotChat({ id: 'b1', name: 'alpha', homeSessionId: 'home-1' }), { ok: true, sessionId: 'home-1' })
+  assert.deepEqual(calls, [])
+  assert.deepEqual(app.workspaceCalls.openSession, [])
+  // Missing Home session: ensured first, then the returned id is embedded.
+  assert.deepEqual(await face.openBotChat({ id: 'b1', name: 'alpha' }), { ok: true, sessionId: 'home-1' })
+  assert.deepEqual(calls, ['ensure:b1'])
+  assert.deepEqual(app.workspaceCalls.openSession, [])
+  app.dispose()
+})
+
+test('main entry declares the session-scoped dsh-bots.chat child and registers the chat slot', async () => {
+  const core = new FakeSlots()
+  const app = makeContext(core, { withRemote: true, namespace: makeNamespace() })
+  apply(app.ctx, { ui: { get: () => ({ sidebarShell: 'two-column' }) } })
+  await flushMicrotasks()
+  const main = core.entries('main').find(entry => entry.options.key === 'dsh-bots')!
+  const children = main.options.children as Record<string, { kind: string; scope: string; inject?: unknown }>
+  assert.equal(children['dsh-bots.chat']?.kind, 'single')
+  assert.equal(children['dsh-bots.chat']?.scope, 'session')
+  assert.equal(typeof children['dsh-bots.chat']?.inject, 'object')
+  const chatEntry = core.entries('dsh-bots.chat').find(entry => entry.options.name === 'dsh-bots.chat')
+  assert.ok(chatEntry !== undefined)
+  // Optional sessions service: absent here, the embedded chat degrades without marking unavailable.
+  const face = (main.options.inject as () => Record<string, any>)()
+  assert.equal(face.sessions, undefined)
+  app.dispose()
+})
+
+test('panel callbacks: answerAsk, issue deep link, and archive-by-menu go through the Remote/store', async () => {
+  await import('./client-dom.ts')
+  const core = new FakeSlots()
+  const remoteCalls: string[] = []
+  const namespace = {
+    ...makeNamespace(),
+    listIssueStates: async () => ({ ok: true, value: [] }),
+    answerAsk: async (request: { askId: string }) => { remoteCalls.push(`answer:${request.askId}`); return { ok: true, value: { ok: true, answeredAt: 5 } } },
+    archiveBot: async (request: { botId: string }) => { remoteCalls.push(`archive:${request.botId}`); return { ok: true, value: { id: request.botId, name: 'alpha', rev: 2, archivedAt: 1 } } },
+  }
+  const app = makeContext(core, { withRemote: true, namespace })
+  apply(app.ctx, { ui: { get: () => ({ sidebarShell: 'two-column' }) } })
+  await flushMicrotasks()
+  const main = core.entries('main').find(entry => entry.options.key === 'dsh-bots')!
+  const face = (main.options.inject as () => Record<string, any>)()
+  assert.equal(typeof face.answerAsk, 'function')
+  assert.equal((await face.answerAsk({ requestId: 'r1', issueId: 'ISS-1', askId: 'a-1', choices: ['x'] })).ok, true)
+  assert.ok(remoteCalls.includes('answer:a-1'))
+  assert.equal(typeof face.refreshIssueStates, 'function')
+  // Issue deep link: writes ?issue=, dispatches the same-page event, selects matter-issues.
+  const seen: string[] = []
+  const listener = (event: Event): void => { seen.push((event as CustomEvent<string>).detail) }
+  window.addEventListener('matter:open-issue', listener)
+  face.openIssue('ISS-42')
+  window.removeEventListener('matter:open-issue', listener)
+  assert.deepEqual(seen, ['ISS-42'])
+  assert.match(window.location.search, /issue=ISS-42/)
+  assert.equal(app.layoutCalls.selectPanel.at(-1), 'matter-issues')
+  window.history.replaceState(null, '', 'http://localhost/')
+  // Rail face exposes archive + panel switching + channel overlay.
+  const railList = core.entries('sidebar.rail.list').find(entry => entry.options.key === 'dsh-bots')!
+  const railFace = (railList.options.inject as () => Record<string, any>)()
+  assert.deepEqual(await railFace.archiveBot('b1'), { ok: true })
+  assert.ok(remoteCalls.includes('archive:b1'))
+  railFace.openPanel('needsYou')
+  assert.equal(face.ui.getSnapshot().view, 'needsYou')
+  railFace.onOpenChannelLinks()
+  assert.equal(face.ui.getSnapshot().channelLinksOpen, true)
+  assert.equal(railFace.ui.getSnapshot().channelLinksOpen, true)
+  app.dispose()
+})
+
 test('missing uiWorkspace degrades navigation callbacks without throwing', async () => {
   const core = new FakeSlots()
   const app = makeContext(core, { withRemote: true, namespace: makeNamespace(), withWorkspace: false })
@@ -544,9 +638,8 @@ test('missing uiWorkspace degrades navigation callbacks without throwing', async
   await flushMicrotasks()
   const main = core.entries('main').find(entry => entry.options.key === 'dsh-bots')!
   const face = (main.options.inject as () => Record<string, any>)()
-  // Embedded chat does not depend on uiWorkspace: it still opens in the Bots panel.
+  // Embedded chat needs no uiWorkspace service; only the direct session opener degrades.
   assert.deepEqual(await face.openBotChat({ id: 'b1', name: 'alpha', homeSessionId: 'home-1' }), { ok: true, sessionId: 'home-1' })
-  assert.deepEqual(face.ui.getSnapshot().chat, { botId: 'b1', sessionId: 'home-1' })
   assert.equal(face.openSession('s1'), undefined)
   app.dispose()
 })

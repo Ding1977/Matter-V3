@@ -142,29 +142,26 @@ test('ChannelLinkTab renders loading, empty, error/unavailable with retry, and E
   assert.equal(/[\u3400-\u9fff]/.test(enText), false)
 })
 
-test('BotsPanel exposes the ChannelLinkTab tab and keeps the Bot list tab intact', async () => {
-  const { props, calls } = panelOptions(stateOf())
+test('BotsPanel opens ChannelLinkTab as a menu-driven overlay and closes it', async () => {
+  const { props, calls, ui } = panelOptions(stateOf())
   const h = await track(await mountWorkspace(<BotsPanel {...props} />))
-  assert.deepEqual(h.qa('[data-bots-tab]').map(el => el.getAttribute('data-bots-tab')), ['bots', 'channelLinks'])
-  // Default tab is the Bot list; the channel mapping tab is hidden until selected.
-  assert.ok(h.q('[data-bots-list]') !== null)
+  // No tab strip any more: the chat view is the default main-column content.
+  assert.equal(h.q('[data-bots-tab]'), null)
   assert.equal(h.q('[data-dsh-bots-channel-links]'), null)
+  assert.equal(h.q('[data-bots-view]')?.getAttribute('data-bots-view'), 'chat')
 
-  await h.click(h.q('[data-bots-tab="channelLinks"]')!)
-  assert.equal(h.q('[data-bots-tab="channelLinks"]')?.getAttribute('aria-selected'), 'true')
+  // Channel mapping opens from the ⋯ menu.
+  await h.click(h.q('[data-bots-chat-menu]')!)
+  await h.click(h.q('[data-bots-menu-item="channelLinks"]')!)
   assert.equal(h.q('[data-dsh-bots-channel-links]')?.getAttribute('data-state'), 'ready')
   assert.deepEqual(h.qa('[data-channel-link-row]').map(el => el.getAttribute('data-channel-link-row')), ['room_ops', 'room_local'])
-  assert.ok(h.q('[data-bots-list]') === null)
 
   await h.click(h.q('[data-channel-links-open]')!)
   assert.equal(calls.openedAgentChannels, 1)
 
-  // Switching back restores the Bot list.
-  await h.click(h.q('[data-bots-tab="bots"]')!)
-  assert.ok(h.q('[data-bots-list]') !== null)
+  // Close returns to the chat; rail summary can reopen the overlay through ui-store.
+  await h.click(h.q('[data-channel-links-close]')!)
   assert.equal(h.q('[data-dsh-bots-channel-links]'), null)
-  // Wide/narrow switch of the channel tab keeps the table inside the panel (no inner horizontal overflow assertion at CSS level).
-  await h.click(h.q('[data-bots-tab="channelLinks"]')!)
-  assert.equal(h.q('[data-dsh-bots-channel-links]')?.getAttribute('data-state'), 'ready')
   void act
+  void ui
 })

@@ -7,6 +7,8 @@
  * state, and degrades to explicit loading/empty/error/unavailable states.
  */
 import type {
+  AnswerAskRequestDto,
+  AnswerAskResultDto,
   BotDetailDto,
   BotsChangedEvent,
   BotSummaryDto,
@@ -16,10 +18,17 @@ import type {
   ListWorkerRunsOptionsDto,
   ArchiveBotRequestDto,
   RestoreBotRequestDto,
+  IssueSecondaryStateDto,
   UpdateBotRequestDto,
   WorkerRunDto,
 } from '../shared/remote-types.ts'
 import { buildBotsView, needsYouCountOf, type BotsView } from './model.ts'
+import {
+  createFixtureLayer,
+  fixtureActive,
+  fixtureSnapshot,
+  type FixtureStorage,
+} from './ui-fixture.ts'
 
 /** Structural subset of DSH `RemoteResult` needed by the sidebar reads. */
 export type RemoteOutcome<T> =
@@ -38,6 +47,10 @@ export interface BotsRemoteApi {
   restoreBot?(request: RestoreBotRequestDto): Promise<RemoteOutcome<BotDetailDto>>
   /** R5 channel mapping read model for `ChannelLinkTab` (room ↔ Agent Channel channel). */
   listChannelLinks?(): Promise<RemoteOutcome<readonly ChannelLinkDto[]>>
+  /** Task 164 §2.1: issue secondary states (needs-you / running / waiting / reviewing). */
+  listIssueStates?(): Promise<RemoteOutcome<readonly IssueSecondaryStateDto[]>>
+  /** Task 164 §2.2: owner-only answer write for a pending ask. */
+  answerAsk?(request: AnswerAskRequestDto): Promise<RemoteOutcome<AnswerAskResultDto>>
   /**
    * Optional owner-only change stream. The first frame is the current revision
    * baseline, followed by every Host `dshBots/changed` notification.
@@ -68,6 +81,13 @@ export interface BotsStoreState {
   readonly updatedAt?: number
   /** Latest blocking-question notification derived from snapshot needs-you counts. */
   readonly notice?: BotsNotice
+  /** Secondary issue states read through `listIssueStates` (empty before wiring). */
+  readonly issueStates?: readonly IssueSecondaryStateDto[]
+  readonly issueStatesStatus?: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable'
+  readonly issueStatesError?: string
+  readonly issueStatesUpdatedAt?: number
+  /** True while the deletable sample layer answers reads (review switch + unwired Remote). */
+  readonly fixtureActive?: boolean
 }
 
 const INITIAL: BotsStoreState = {
@@ -76,6 +96,8 @@ const INITIAL: BotsStoreState = {
   channelLinks: [],
   channelLinksStatus: 'idle',
   refreshing: false,
+  issueStates: [],
+  issueStatesStatus: 'idle',
 }
 
 function errorCodeOf(error: { readonly code?: string; readonly message?: string } | undefined): string {
@@ -101,6 +123,7 @@ export class BotsStore {
   private readonly listeners = new Set<() => void>()
   private api: BotsRemoteApi | undefined
   private requestSeq = 0
+  private issueStatesSeq = 0
   private noticeSeq = 0
   private disposed = false
 
@@ -108,7 +131,17 @@ export class BotsStore {
    * @param options.clock - injectable wall clock for deterministic tests.
    * @param options.now - alias kept as a plain function override.
    */
-  constructor(private readonly options: { readonly now?: () => number } = {}) {}
+  constructor(private readonly options: {
+    readonly now?: () => number
+    /** Injectable storage faces for the deletable sample layer (tests). */
+    readonly localStorage?: FixtureStorage
+    readonly sessionStorage?: FixtureStorage
+  } = {}) {}
+
+  /** Whether the sample layer is active for this attached Remote. */
+  private fixtureFor(api: BotsRemoteApi): boolean {
+    return fixtureActive(api, this.options.localStorage)
+  }
 
   /** Read the current immutable snapshot. */
   getSnapshot = (): BotsStoreState => this.state
@@ -134,8 +167,11 @@ export class BotsStore {
   attach(api: BotsRemoteApi): void {
     if (this.disposed) return
     this.api = api
+    const fixture = this.fixtureFor(api)
     if (this.state.snapshot === undefined) {
-      this.set({ ...this.state, status: 'loading', error: undefined, refreshing: true })
+      this.set({ ...this.state, status: 'loading', error: undefined, refreshing: true, fixtureActive: fixture })
+    } else if (this.state.fixtureActive !== fixture) {
+      this.set({ ...this.state, fixtureActive: fixture })
     }
     void this.refresh()
   }
@@ -144,6 +180,7 @@ export class BotsStore {
   detach(): void {
     this.api = undefined
     this.requestSeq += 1
+    this.issueStatesSeq += 1
     this.set({ ...INITIAL, status: 'unavailable' })
   }
 
@@ -151,6 +188,7 @@ export class BotsStore {
   markUnavailable(): void {
     this.api = undefined
     this.requestSeq += 1
+    this.issueStatesSeq += 1
     this.set({ ...INITIAL, status: 'unavailable' })
   }
 
@@ -175,10 +213,16 @@ export class BotsStore {
     let snapshotOutcome: RemoteOutcome<BotsSnapshotDto>
     let runsOutcome: RemoteOutcome<readonly WorkerRunDto[]> | undefined
     let linksOutcome: RemoteOutcome<readonly ChannelLinkDto[]> | undefined
+    const fixture = this.fixtureFor(api)
     try {
       const [snapshot, runs, links] = await Promise.all([
-        api.getBotsSnapshot().catch(fromThrown),
-        api.listWorkerRuns({}).catch(fromThrown),
+        fixture
+          ? api.getBotsSnapshot().catch(() => undefined).then((base) => {
+            const baseBots = base?.ok === true ? base.value.bots : []
+            return { ok: true as const, value: fixtureSnapshot(this.now(), baseBots) }
+          })
+          : api.getBotsSnapshot().catch(fromThrown),
+        fixture ? Promise.resolve({ ok: true as const, value: [] as readonly WorkerRunDto[] }) : api.listWorkerRuns({}).catch(fromThrown),
         typeof api.listChannelLinks === 'function'
           ? api.listChannelLinks().catch(fromThrown)
           : Promise.resolve(undefined),
@@ -214,6 +258,7 @@ export class BotsStore {
       : linksOutcome.ok
         ? 'ready'
         : 'error'
+    const updatedAt = this.now()
     this.set({
       status: 'ready',
       snapshot: snapshotOutcome.value,
@@ -222,9 +267,98 @@ export class BotsStore {
       channelLinksStatus,
       ...(linksOutcome !== undefined && !linksOutcome.ok ? { channelLinksError: errorCodeOf(linksOutcome.error) } : {}),
       refreshing: false,
-      updatedAt: this.options.now?.() ?? Date.now(),
+      updatedAt,
+      fixtureActive: fixture,
       ...(notice === undefined ? {} : { notice }),
     })
+    await this.refreshIssueStates()
+  }
+
+  private now(): number {
+    return this.options.now?.() ?? Date.now()
+  }
+
+  /**
+   * Read secondary issue states (`dshBots/listIssueStates`). When the Remote
+   * lacks the method this never errors: the sample layer answers only when
+   * its review switch is on, otherwise the list stays empty.
+   */
+  async refreshIssueStates(): Promise<void> {
+    const api = this.api
+    if (api === undefined || this.disposed) return
+    const fixture = this.fixtureFor(api)
+    if (fixture) {
+      const layer = createFixtureLayer({
+        ...(this.options.sessionStorage === undefined ? {} : { session: this.options.sessionStorage }),
+      })
+      this.set({
+        ...this.state,
+        issueStates: layer.listIssueStates(this.now()),
+        issueStatesStatus: 'ready',
+        issueStatesError: undefined,
+        issueStatesUpdatedAt: this.now(),
+        fixtureActive: true,
+      })
+      return
+    }
+    if (typeof api.listIssueStates !== 'function') {
+      this.set({
+        ...this.state,
+        issueStates: [],
+        issueStatesStatus: 'idle',
+        issueStatesError: undefined,
+        issueStatesUpdatedAt: this.now(),
+        fixtureActive: false,
+      })
+      return
+    }
+    const seq = ++this.issueStatesSeq
+    this.set({ ...this.state, issueStatesStatus: 'loading' })
+    let outcome: RemoteOutcome<readonly IssueSecondaryStateDto[]>
+    try {
+      outcome = await api.listIssueStates().catch(fromThrown)
+    } catch (error: unknown) {
+      outcome = fromThrown(error)
+    }
+    if (this.disposed || this.api !== api || seq !== this.issueStatesSeq) return
+    if (outcome.ok) {
+      this.set({
+        ...this.state,
+        issueStates: outcome.value,
+        issueStatesStatus: 'ready',
+        issueStatesError: undefined,
+        issueStatesUpdatedAt: this.now(),
+        fixtureActive: false,
+      })
+      return
+    }
+    this.set({
+      ...this.state,
+      issueStatesStatus: 'error',
+      issueStatesError: errorCodeOf(outcome.error),
+      issueStatesUpdatedAt: this.now(),
+      fixtureActive: false,
+    })
+  }
+
+  /** Answer a pending ask through the Remote or the deletable sample layer. */
+  async answerAsk(request: AnswerAskRequestDto): Promise<RemoteOutcome<AnswerAskResultDto>> {
+    const api = this.api
+    if (api === undefined || this.disposed) return { ok: false, error: { code: 'remote-unavailable' } }
+    if (this.fixtureFor(api)) {
+      const layer = createFixtureLayer({
+        ...(this.options.sessionStorage === undefined ? {} : { session: this.options.sessionStorage }),
+      })
+      const value = layer.answerAsk(request, this.now())
+      if (value.ok) await this.refreshIssueStates()
+      return { ok: true, value }
+    }
+    if (typeof api.answerAsk !== 'function') {
+      return { ok: false, error: { code: 'remote-unavailable' } }
+    }
+    const outcome = await this.invoke(api => api.answerAsk?.(request))
+    if (outcome.ok && outcome.value.ok) await this.refreshIssueStates()
+    return outcome
   }
 
   private unavailable<T>(): RemoteOutcome<T> {

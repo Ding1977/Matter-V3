@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   ArchiveBotRequestDto,
   BotDetailDto,
@@ -20,7 +21,7 @@ import type {
 import { newRequestId, type RemoteOutcome } from '../bots-store.ts'
 import { truncateText, type Translate } from '../model.ts'
 import {
-  IconCloseOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Modal, Switch, focusWithoutRing,
+  IconCloseOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Switch, focusWithoutRing, useModalLayer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './BotsWorkspace.module.css'
 
@@ -32,8 +33,11 @@ export interface BotDetailDialogProps {
   readonly onClose: () => void
   readonly onChanged?: () => void
   readonly onToast?: (text: string, tone?: 'success' | 'warning' | 'error') => void
-  /** Panel presentation keeps the form inline; `dialog` (default) wraps it as a modal. */
-  readonly mode?: 'dialog' | 'inline'
+  /**
+   * Presentation: `drawer` (default, item 164 ②) slides in from the right as
+   * a 420px settings drawer; `inline` keeps the legacy in-panel card.
+   */
+  readonly mode?: 'drawer' | 'inline'
   /** Open a native DSH session (Bot Home / legacy read-only Home / Home repair). */
   readonly onOpenSession?: (sessionId: string) => void
   /** Create or repair the Bot's `matter-bot` Home session. */
@@ -100,7 +104,7 @@ function JsonValue({ value }: { readonly value: unknown }) {
  */
 export function BotDetailDialog({
   botId, t, loadBotDetail, saveBot, onClose, onChanged, onToast,
-  mode = 'dialog', onOpenSession, onEnsureHome, onArchive, onRestore,
+  mode = 'drawer', onOpenSession, onEnsureHome, onArchive, onRestore,
 }: BotDetailDialogProps) {
   const titleId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const nameId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
@@ -127,8 +131,10 @@ export function BotDetailDialog({
   const close = useCallback(() => {
     if (!savingRef.current) onClose()
   }, [onClose])
+  // Drawer mode: official modal-layer ownership (Escape, Tab trap, focus restore).
+  useModalLayer(dialogRef, mode === 'drawer', close)
   // Move initial focus from the loading-state Close button to the name field once rendered
-  // (the official Modal layer owns Escape/Tab/return focus for dialog mode).
+  // (the official modal layer owns Escape/Tab/return focus for the drawer).
   useEffect(() => {
     if (!autoFocusPending.current) return
     const target = dialogRef.current?.querySelector<HTMLElement>('[data-modal-autofocus]')
@@ -367,23 +373,24 @@ export function BotDetailDialog({
       ].filter((row): row is { key: string; label: string; value: string } => row !== undefined)
 
   const inline = mode === 'inline'
+  const head = (
+    <div className={css.drawerHead}>
+      <h2 id={titleId} className={css.dialogTitle} data-bot-detail-title="">{detail?.name ?? dialogTitle}</h2>
+      <button
+        type="button"
+        className={css.iconBtn}
+        data-bot-detail-close=""
+        aria-label={t('bots.drawer.close')}
+        disabled={saving}
+        onClick={close}
+      >
+        <IconCloseOutlineRegular size={14} />
+      </button>
+    </div>
+  )
   const body = (
     <>
-        {inline && (
-          <div className={css.dialogHead}>
-            <h2 id={titleId} className={css.dialogTitle} data-bot-detail-title="">{detail?.name ?? dialogTitle}</h2>
-            <button
-              type="button"
-              className={css.iconBtn}
-              data-bot-detail-close=""
-              aria-label={t('bot.detail.back')}
-              disabled={saving}
-              onClick={close}
-            >
-              <IconCloseOutlineRegular size={14} />
-            </button>
-          </div>
-        )}
+        {!inline && head}
 
         {loading && detail === undefined ? (
           <div className={css.state} role="status" data-bot-state="loading">
@@ -731,23 +738,27 @@ export function BotDetailDialog({
           role="region"
           aria-labelledby={titleId}
         >
+          {head}
           {body}
         </div>
       </div>
     )
   }
-  return (
-    <Modal
-        open
-        onClose={close}
-        title={dialogTitle}
-        closeLabel={t('bot.detail.close')}
-        className={[css.detailDialog, css.botDialog].filter(Boolean).join(' ')}
-        contentClassName={css.dialogContent}
+  const drawer = (
+    <div className={css.drawerRoot} data-bots-drawer-overlay="">
+      <div className={css.drawerMask} aria-hidden="true" data-bots-drawer-mask="" onClick={close} />
+      <div
+        ref={dialogRef}
+        className={css.drawer}
+        role="dialog"
+        aria-modal="true"
+        aria-label={dialogTitle}
+        data-bot-detail={botId}
+        data-bot-detail-mode="drawer"
       >
-        <div ref={dialogRef} className={css.dialogContent} tabIndex={-1} data-bot-detail={botId} data-bot-detail-mode="dialog">
-          {body}
-        </div>
-    </Modal>
+        {body}
+      </div>
+    </div>
   )
+  return typeof document === 'undefined' ? drawer : createPortal(drawer, document.body)
 }

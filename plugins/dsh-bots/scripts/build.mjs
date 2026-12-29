@@ -40,12 +40,14 @@ function scopeOf(path) {
 /** Scope `.class` selectors and collect the `{ local: scoped }` export map. */
 function scopeCss(source, scope) {
   const mapping = new Map()
-  const css = source
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(?<![\w-])\.([A-Za-z_][\w-]*)/g, (_match, local) => {
-      mapping.set(local, `${scope}_${local}`)
-      return `.${scope}_${local}`
-    })
+  // Mark every module class before emitting: compound selectors like `.root.collapsed`
+  // are two local classes, so the second must resolve to the first's scoped name.
+  const locals = new Set()
+  const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const match of stripped.matchAll(/\.([A-Za-z_][\w-]*)/g)) locals.add(match[1])
+  for (const local of locals) mapping.set(local, `${scope}_${local}`)
+  const css = stripped
+    .replace(/\.([A-Za-z_][\w-]*)/g, (_match, local) => `.${mapping.get(local) ?? `${scope}_${local}`}`)
     .replace(/\n{3,}/g, '\n\n')
   return { css, exports: Object.fromEntries(mapping) }
 }

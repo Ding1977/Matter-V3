@@ -110,6 +110,17 @@ test('bundled sidebar fork registers @matter/ui-sidebar-two-column with its own 
   const text = Object.values(stylesheets).map(resource => resource.text()).join('\n')
   assert.ok(text.includes('--dsh-rail-width: 56px'))
   assert.ok(text.includes('var(--dsw-alias-interactive-bg-active)'))
+  // CSS Modules `:global(...)` is unwrapped at build time; a literal :global() in
+  // the published CSS is dropped by browsers, silently disabling the darwin rules.
+  assert.equal(/:global\(/.test(text), false)
+  assert.ok(text.includes("html[data-platform='darwin']:not([data-fullscreen])"))
+  assert.ok(/_topStrip\b/.test(text))
+  assert.ok(text.includes('html[data-fullscreen]'))
+  assert.ok(/_railOnly\b/.test(text))
+  // Compound module selectors (`.root.collapsed`, `.iconButton.toggle`) scope every class; a bare
+  // `.collapsed`/`.toggle` never matches the scoped DOM class names.
+  assert.equal(/\.(?:root|collapsed|toggle|railOnly|topStrip)\b(?![_])/.test(text.replace(/[A-Za-z0-9]+_(?:root|collapsed|toggle|railOnly|topStrip)\b/g, '')), false)
+  assert.match(text, /html\[data-platform='darwin'\][^{]*\.\w+_root\.\w+_collapsed\s+\.\w+_railOnly\s*\{/)
   assert.ok(source.includes('data-two-column-root'))
   assert.ok(source.includes('data-two-column-rail'))
   assert.ok(source.includes('sidebar.rail.list'))

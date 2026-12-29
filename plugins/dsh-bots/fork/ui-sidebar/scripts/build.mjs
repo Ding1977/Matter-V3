@@ -29,15 +29,38 @@ function scopeOf(path) {
   return value[0].toUpperCase() + value.slice(1)
 }
 
+/** Unwrap CSS Modules `:global(...)` (balanced parens) into the raw selector. */
+function unwrapGlobals(css) {
+  let out = ''
+  let index = 0
+  while (index < css.length) {
+    const start = css.indexOf(':global(', index)
+    if (start === -1) { out += css.slice(index); break }
+    out += css.slice(index, start)
+    let depth = 1
+    let cursor = start + ':global('.length
+    while (cursor < css.length && depth > 0) {
+      if (css[cursor] === '(') depth += 1
+      else if (css[cursor] === ')') depth -= 1
+      cursor += 1
+    }
+    out += css.slice(start + ':global('.length, cursor - 1)
+    index = cursor
+  }
+  return out
+}
+
 /** Scope `.class` selectors and collect the export map. */
 function scopeCss(source, scope) {
   const mapping = new Map()
-  const css = source
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(?<![\w-])\.([A-Za-z_][\w-]*)/g, (_match, local) => {
-      mapping.set(local, `${scope}_${local}`)
-      return `.${scope}_${local}`
-    })
+  // Mark every module class before emitting: compound selectors like `.root.collapsed`
+  // are two local classes, so the second must resolve to the first's scoped name.
+  const locals = new Set()
+  const stripped = unwrapGlobals(source.replace(/\/\*[\s\S]*?\*\//g, ''))
+  for (const match of stripped.matchAll(/\.([A-Za-z_][\w-]*)/g)) locals.add(match[1])
+  for (const local of locals) mapping.set(local, `${scope}_${local}`)
+  const css = stripped
+    .replace(/\.([A-Za-z_][\w-]*)/g, (_match, local) => `.${mapping.get(local) ?? `${scope}_${local}`}`)
     .replace(/\n{3,}/g, '\n\n')
   return { css, exports: Object.fromEntries(mapping) }
 }

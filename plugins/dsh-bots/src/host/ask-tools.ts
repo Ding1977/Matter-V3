@@ -207,10 +207,10 @@ export function createAskTools(deps: AskToolDeps): BotToolDefinition[] {
         const options = (args.options ?? []).map(option => ({ key: option.key, label: option.label }))
         const seq = nextWriteSeq()
         await matter.appendBotTimeline({
-          requestId: `ask-state:${args.issueId}:${askId}:${seq}`,
+          requestId: `ask-state:${args.issueId}:${askId}:${at}:${seq}`,
           issueId: args.issueId,
           sourceKind: 'dsh-bot-state',
-          sourceId: `${caller.sessionId}:ask:${askId}:${seq}`,
+          sourceId: `${caller.sessionId}:ask:${askId}:${at}:${seq}`,
           event: 'bots/state',
           actorId: `dsh:${caller.sessionId}`,
           at,
@@ -263,10 +263,10 @@ export function createAskTools(deps: AskToolDeps): BotToolDefinition[] {
         const at = now()
         const seq = nextWriteSeq()
         await matter.appendBotTimeline({
-          requestId: `state:${args.issueId}:${caller.sessionId}:${seq}`,
+          requestId: `state:${args.issueId}:${caller.sessionId}:${at}:${seq}`,
           issueId: args.issueId,
           sourceKind: 'dsh-bot-state',
-          sourceId: `${caller.sessionId}:state:${seq}`,
+          sourceId: `${caller.sessionId}:state:${at}:${seq}`,
           event: 'bots/state',
           actorId: `dsh:${caller.sessionId}`,
           at,

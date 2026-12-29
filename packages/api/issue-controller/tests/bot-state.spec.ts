@@ -166,6 +166,66 @@ describe("IssueService bot state and ask", () => {
     db.close()
   })
 
+  it("reopens an ask id reused after an answer in getActivity and listBotStates", () => {
+    const { db, service, issueId, setNow } = seeded()
+    const first = service.answerAsk(ownerCaller, { requestId: "ans-1", issueId, askId: "ask-1", choices: ["thu"] })
+    expect(first).toMatchObject({ ok: true, duplicate: false })
+    setNow(6_000)
+    service.appendBotTimeline(serviceCaller, {
+      requestId: "ask-2",
+      issueId,
+      sourceKind: "dsh-bot-ask",
+      sourceId: "ask-1",
+      event: "bots/ask",
+      actorId: "dsh:bot-1",
+      at: 6_000,
+      payload: { ...askPayload, question: "改到周五？", recommendedKey: "fri" } as never,
+    })
+    const states = service.listBotStates(ownerCaller)
+    expect(states[0]?.ask).toMatchObject({ askId: "ask-1", question: "改到周五？", recommendedKey: "fri" })
+    expect(states[0]?.actorId).toBe("dsh:bot-1")
+
+    const page = service.getActivity(ownerCaller, { issueId, limit: 10 })
+    const asks = page.items.filter(item => item.eventType === "bots/ask").map(item => JSON.parse(item.payloadJson ?? "{}") as { question: string; state: string; answeredCount: number; answer?: string })
+    expect(asks).toEqual([
+      expect.objectContaining({ question: "改到周五？", state: "open", answeredCount: 0 }),
+      expect.objectContaining({ question: "周四还是周五发版？", state: "answered", answeredCount: 1, answer: "周四" }),
+    ])
+    const second = service.answerAsk(ownerCaller, { requestId: "ans-2", issueId, askId: "ask-1", choices: ["fri"] })
+    expect(second).toMatchObject({ ok: true, duplicate: false })
+    const after = service.getActivity(ownerCaller, { issueId, limit: 10 })
+    const answered = after.items.filter(item => item.eventType === "bots/ask").map(item => JSON.parse(item.payloadJson ?? "{}") as { question: string; state: string; answer?: string })
+    expect(answered.map(payload => [payload.question, payload.state, payload.answer])).toEqual([
+      ["改到周五？", "answered", "周五"],
+      ["周四还是周五发版？", "answered", "周四"],
+    ])
+    expect(service.listBotStates(ownerCaller)[0]?.ask).toBeUndefined()
+    db.close()
+  })
+
+  it("rejects answer choices outside the ask options, too many single-select choices and free text when disallowed", () => {
+    const { db, service, issueId } = seeded()
+    expect(() => service.answerAsk(ownerCaller, { requestId: "bad-1", issueId, askId: "ask-1", choices: ["sat"] }))
+      .toThrowError(expect.objectContaining({ code: "issue/invalid", details: expect.objectContaining({ field: "choices", reason: "unknown-option" }) }))
+    expect(() => service.answerAsk(ownerCaller, { requestId: "bad-2", issueId, askId: "ask-1", choices: ["thu", "fri"] }))
+      .toThrowError(expect.objectContaining({ code: "issue/invalid", details: expect.objectContaining({ field: "choices", reason: "too-many" }) }))
+    const noText = seeded()
+    noText.service.appendBotTimeline(serviceCaller, {
+      requestId: "ask-notext",
+      issueId: noText.issueId,
+      sourceKind: "dsh-bot-ask",
+      sourceId: "ask-2",
+      event: "bots/ask",
+      actorId: "dsh:bot-1",
+      at: 2_500,
+      payload: { ...askPayload, askId: "ask-2", askFreeText: false } as never,
+    })
+    expect(() => noText.service.answerAsk(ownerCaller, { requestId: "bad-3", issueId: noText.issueId, askId: "ask-2", text: "写点" }))
+      .toThrowError(expect.objectContaining({ code: "issue/invalid", details: expect.objectContaining({ field: "text", reason: "free-text-not-allowed" }) }))
+    noText.db.close()
+    db.close()
+  })
+
   it("maps bots/wait to kind wait and bots/worker-* to their worker kinds", () => {
     const { db, service, issueId } = seeded()
     service.appendBotTimeline(serviceCaller, {

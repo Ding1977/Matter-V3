@@ -279,20 +279,25 @@ export class IssueService {
   }
 
   /**
-   * Build an ask-id to first-answer lookup for one issue's activity projection.
+   * Build an ask-id to answer lookup for one issue's activity projection.
+   * Answers are indexed with their sequence so only a `bots/answer` later than
+   * the ask it answers (`answer.seq > ask.seq`) seals that ask.
    * @param issueId - work-item id.
-   * @returns resolver returning the first stored `bots/answer` payload for an ask id.
+   * @returns resolver returning the first stored `bots/answer` payload after the given ask sequence.
    */
-  private answerLookup(issueId: string): (askId: string) => BotTimelineAnswerPayload | undefined {
-    const answers = new Map<string, BotTimelineAnswerPayload>()
+  private answerLookup(issueId: string): (askId: string, askSeq?: number) => BotTimelineAnswerPayload | undefined {
+    const answers = new Map<string, Array<{ readonly seq: number; readonly payload: BotTimelineAnswerPayload }>>()
     this.db.read((tx) => {
       for (const row of tx.activity.list("issue", issueId, 10_000)) {
         if (row.event !== "bots/answer") continue
         const payload = answerPayloadOf(row)
-        if (payload !== undefined && !answers.has(payload.askId)) answers.set(payload.askId, payload)
+        if (payload === undefined) continue
+        const entries = answers.get(payload.askId) ?? []
+        entries.push({ seq: row.seq, payload })
+        answers.set(payload.askId, entries)
       }
     })
-    return askId => answers.get(askId)
+    return (askId, askSeq = 0) => answers.get(askId)?.find(entry => entry.seq > askSeq)?.payload
   }
 
   /**
@@ -311,13 +316,17 @@ export class IssueService {
     const oldest = pageRows[0]
     const hasOlder = rows.length > pageRows.length
     const names = this.resolveNames(pageRows.map(row => row.actorId))
-    const answers = new Map<string, BotTimelineAnswerPayload>()
+    const answers = new Map<string, Array<{ readonly seq: number; readonly payload: BotTimelineAnswerPayload }>>()
     for (const row of rows) {
       if (row.event !== "bots/answer") continue
       const payload = answerPayloadOf(row)
-      if (payload !== undefined && !answers.has(payload.askId)) answers.set(payload.askId, payload)
+      if (payload === undefined) continue
+      const entries = answers.get(payload.askId) ?? []
+      entries.push({ seq: row.seq, payload })
+      answers.set(payload.askId, entries)
     }
-    const answerOf = (askId: string): BotTimelineAnswerPayload | undefined => answers.get(askId)
+    const answerOf = (askId: string, askSeq = 0): BotTimelineAnswerPayload | undefined =>
+      answers.get(askId)?.find(entry => entry.seq > askSeq)?.payload
     return {
       items: [...pageRows].reverse().map(row => toIssueActivityDto(row, names.get(row.actorId), answerOf)),
       ...(hasOlder && oldest !== undefined ? { nextBeforeSeq: oldest.seq } : {}),

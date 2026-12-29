@@ -117,7 +117,7 @@ export interface AppendBotTimelineInput {
   readonly issueId: string
   /** Source family paired with `event` (step, report, secondary state, ask, answer or wait). */
   readonly sourceKind: BotTimelineSourceKind
-  /** Source-local idempotency key (step: `{sessionId}:{writeSeq}:{index}`; report: `{workerRunId}:{terminalSeq}`; ask/answer: the `askId`; state: `{sessionId}:{stateSeq}`; wait: `{sessionId}:{waitSeq}`). */
+  /** Source-local idempotency key (step: `{sessionId}:{writeSeq}:{index}`; report: `{workerRunId}:{terminalSeq}`; ask/answer: the `askId`; state: `{sessionId}:{stateSeq}`; wait: `{sessionId}:{waitSeq}`). Ask and answer `uid`s are scoped by issue and ask occurrence (`bots:ask:{issueId}:{askId}` and `bots:ask:{issueId}:{askId}:{n}` for later occurrences). */
   readonly sourceId: string
   /** Activity event name paired with the source kind. */
   readonly event: BotTimelineEvent
@@ -173,7 +173,7 @@ export interface IssueBotState {
   readonly since?: number
   /** Latest unanswered `bots/ask`, when one exists. */
   readonly ask?: IssueBotAsk
-  /** Actor id of the latest `bots/state`, when one exists. */
+  /** Actor id of the latest `bots/state`; when that state was written by `answerAsk` (`reason: "answer"`), the actor id of the most recent bot-written `bots/state`, or the answer writer when no bot state exists. */
   readonly actorId?: string
 }
 
@@ -1154,10 +1154,16 @@ function normalizePatch(patch: IssueFieldsPatch): MutableIssuePatch {
  * writes the `activity` row (with a derived dedupe `uid`) and one outbox row so
  * realtime subscribers refresh. `requestId` and `uid` are both idempotent:
  * replaying either returns the first row with `duplicate: true` and never
- * throws a uniqueness failure. For `bots/answer` the answer itself is immutable:
- * the first answer for an ask id wins, and `answerAsk` is the owner path that
- * enforces it. Payloads follow the event shape rules (no forbidden keys, at
- * most 16 KiB JSON) plus the per-event field rules in
+ * throws a uniqueness failure. Ask and answer `uid`s are scoped by issue and
+ * ask occurrence (`bots:ask|answer:{issueId}:{askId}`, later occurrences of the
+ * same ask id append `:{n}`): while the latest ask for an ask id is unanswered
+ * a repeated `bots/ask` returns it as a duplicate, and once an answer covers
+ * that ask a later `bots/ask` with the same ask id starts a new occurrence.
+ * For `bots/answer` the answer covers only the latest ask before it: when the
+ * latest ask for the ask id already has a later `bots/answer`, that answer is
+ * returned unchanged with `duplicate: true`; an answer with no matching later
+ * ask is also idempotent. Payloads follow the event shape rules (no forbidden
+ * keys, at most 16 KiB JSON) plus the per-event field rules in
  * {@link validateBotTimelinePayload}.
  * @param db - database handle.
  * @param actor - who is writing.
@@ -1203,11 +1209,6 @@ export function appendBotTimeline(
   // Round-trip through JSON so the stored payload is exactly what a subscriber sees.
   const payload = JSON.parse(serialized) as Record<string, unknown>
   validateBotTimelinePayload(input.event, payload, bad)
-  // Ask and answer rows dedupe on the ask id itself so every write path shares one identity.
-  const uidSource = input.event === "bots/ask" || input.event === "bots/answer"
-    ? String(payload["askId"])
-    : input.sourceId
-  const uid = `${BOT_EVENT_UID_PREFIX[input.event]}:${uidSource}`
   const now = input.at ?? (options.now ?? Date.now)()
   if (typeof now !== "number" || !Number.isFinite(now)) bad("at", "invalid")
   const actorId = input.actorId === undefined ? actor.actorId : input.actorId
@@ -1219,10 +1220,37 @@ export function appendBotTimeline(
     if (issue === undefined || issue.workspaceId !== actor.workspaceId || issue.deletedAt !== undefined) {
       throw new StorageError("storage/not-found", `no issue ${input.issueId}`, { cause: { issueId: input.issueId } })
     }
-    const existing = tx.activity.findByUid(uid)
-    if (existing !== undefined) {
-      tx.idempotency.put(BOT_TIMELINE_SCOPE, input.requestId, JSON.stringify(existing), now)
-      return { row: existing, duplicate: true }
+    let uid: string
+    if (input.event === "bots/ask" || input.event === "bots/answer") {
+      const askId = String(payload["askId"])
+      const rows = tx.activity.list("issue", issue.id, 10_000)
+      const askRows = rows.filter(row => row.event === "bots/ask" && payloadAskId(row) === askId)
+      const answerRows = rows.filter(row => row.event === "bots/answer" && payloadAskId(row) === askId)
+      if (input.event === "bots/ask") {
+        const latestAsk = askRows.at(-1)
+        if (latestAsk !== undefined && answerRows.every(row => row.seq < latestAsk.seq)) {
+          tx.idempotency.put(BOT_TIMELINE_SCOPE, input.requestId, JSON.stringify(latestAsk), now)
+          return { row: latestAsk, duplicate: true }
+        }
+        uid = botAskUid("bots:ask", issue.id, askId, askRows.length + 1)
+      } else {
+        const latestAsk = askRows.at(-1)
+        const covering = latestAsk === undefined
+          ? answerRows.at(-1)
+          : answerRows.find(row => row.seq > latestAsk.seq)
+        if (covering !== undefined) {
+          tx.idempotency.put(BOT_TIMELINE_SCOPE, input.requestId, JSON.stringify(covering), now)
+          return { row: covering, duplicate: true }
+        }
+        uid = botAskUid("bots:answer", issue.id, askId, answerRows.length + 1)
+      }
+    } else {
+      uid = `${BOT_EVENT_UID_PREFIX[input.event]}:${input.sourceId}`
+      const existing = tx.activity.findByUid(uid)
+      if (existing !== undefined) {
+        tx.idempotency.put(BOT_TIMELINE_SCOPE, input.requestId, JSON.stringify(existing), now)
+        return { row: existing, duplicate: true }
+      }
     }
     const row = tx.activity.append({
       entityKind: "issue",
@@ -1251,13 +1279,19 @@ export function appendBotTimeline(
  * Answer one open `bots/ask` as the deployment owner.
  *
  * Only `actor.kind === "owner"` may answer; members and services get
- * `issue/forbidden`. The answer is looked up by `askId` on the same issue
- * (`issue/invalid` with reason `ask-not-found` when missing). The first answer
- * for an ask id wins: when a `bots/answer` row already exists it is returned
- * unchanged with `duplicate: true`. A new answer writes `bots/answer` and then
- * `bots/state {state: "working"}` so the bot resumes work; that state row uses
- * the same `bots:state:{issueId}:{askId}:answer` uid so a retried answer never
- * writes a second state transition.
+ * `issue/forbidden`. The answer targets the latest `bots/ask` with this
+ * `askId` on the same issue (`issue/invalid` with reason `ask-not-found` when
+ * missing); an answer covers only that ask when its `seq` is later than the
+ * ask's (`answer.row.seq > ask.row.seq`). When such an answer already exists
+ * it is returned unchanged with `duplicate: true`; an answer written before
+ * the latest ask does not seal it. Choices must be option keys of that ask
+ * (`choices`/`unknown-option`), a single-select ask accepts at most one choice
+ * unless `multi: true` (`choices`/`too-many`), and `text` is rejected when the
+ * ask sets `askFreeText: false` (`text`/`free-text-not-allowed`). A new answer
+ * writes `bots/answer` and then `bots/state {state: "working", by, since,
+ * reason: "answer"}` so the bot resumes work; each ask occurrence writes at
+ * most one state row (`bots:state:{issueId}:{askId}:answer`, later occurrences
+ * append `:{n}`).
  * @param db - database handle.
  * @param actor - who is answering; must be the deployment owner.
  * @param input - issue, ask id, request id, choices and/or free text.
@@ -1291,7 +1325,6 @@ export function answerAsk(
     by: actor.actorId,
     at: now,
   }
-  const answerUid = `bots:answer:${input.askId}`
   try {
     assertEventPayload(answerPayload)
   } catch (error) {
@@ -1306,14 +1339,18 @@ export function answerAsk(
       throw new StorageError("storage/not-found", `no issue ${input.issueId}`, { cause: { issueId: input.issueId } })
     }
     const rows = tx.activity.list("issue", issue.id, 10_000)
-    const askRow = rows.find(row => row.event === "bots/ask" && payloadAskId(row) === input.askId)
-    if (askRow === undefined) bad("askId", "ask-not-found")
-    const existing = tx.activity.findByUid(answerUid)
-      ?? rows.find(row => row.event === "bots/answer" && payloadAskId(row) === input.askId)
+    const askRows = rows.filter(row => row.event === "bots/ask" && payloadAskId(row) === input.askId)
+    const askRow = askRows.at(-1)
+    if (askRow === undefined) return bad("askId", "ask-not-found")
+    const answerRows = rows.filter(row => row.event === "bots/answer" && payloadAskId(row) === input.askId)
+    const existing = answerRows.find(row => row.seq > askRow.seq)
     if (existing !== undefined) {
       tx.idempotency.put(BOT_ANSWER_SCOPE, input.requestId, JSON.stringify(existing), now)
       return { row: existing, duplicate: true }
     }
+    validateAnswerAgainstAsk(askRow, choices, text, bad)
+    const answerGen = answerRows.length + 1
+    const answerUid = botAskUid("bots:answer", issue.id, input.askId, answerGen)
     const row = tx.activity.append({
       entityKind: "issue",
       entityId: issue.id,
@@ -1332,9 +1369,11 @@ export function answerAsk(
       at: now,
       payload: answerPayload,
     })
-    const stateUid = `bots:state:${issue.id}:${input.askId}:answer`
+    const stateUid = answerGen <= 1
+      ? `bots:state:${issue.id}:${input.askId}:answer`
+      : `bots:state:${issue.id}:${input.askId}:answer:${String(answerGen)}`
     if (tx.activity.findByUid(stateUid) === undefined) {
-      const statePayload = { state: "working", by: actor.actorId, since: now }
+      const statePayload = { state: "working", by: actor.actorId, since: now, reason: "answer" }
       tx.activity.append({
         entityKind: "issue",
         entityId: issue.id,
@@ -1365,9 +1404,16 @@ export function answerAsk(
  * recent bot activity; issues without a secondary state or unanswered ask
  * (for example an issue that only carries step rows) are omitted.
  *
- * A latest `bots/ask` is unanswered until a `bots/answer` with the same
- * `askId` exists on that issue. A bot that asks twice keeps the newest open
- * ask; an answered ask is never returned. Non-finite or missing payload fields
+ * For each `askId`, only the latest `bots/ask` counts. That ask is unanswered
+ * until a `bots/answer` with the same `askId` and a later `seq`
+ * (`answer.seq > ask.seq`) exists on that issue; an answer written before the
+ * latest ask does not seal it, and older asks sharing the same `askId` are
+ * ignored once a newer ask exists. `bots/wait` is activity-stream only and
+ * never contributes to this aggregation (a bot waiting externally writes
+ * `bots/state(waiting)`). `actorId` is the latest `bots/state` row's actor; when
+ * that state was written by `answerAsk` (`payload.reason === "answer"`), it
+ * falls back to the most recent bot-written `bots/state` row's actor, or the
+ * answer writer when no bot state exists. Non-finite or missing payload fields
  * are ignored rather than guessed.
  * @param db - database handle.
  * @param workspaceId - owning workspace.
@@ -1385,25 +1431,36 @@ export function listBotStates(
     for (const issue of tx.issues.list(workspaceId)) {
       const rows = tx.activity.listNewest("issue", issue.id, { limit: 10_000 }).filter(row => row.event.startsWith("bots/"))
       if (rows.length === 0) continue
-      let latestState: ActivityRow | undefined
-      const asks: ActivityRow[] = []
-      const answeredAskIds = new Set<string>()
+      const stateRows: ActivityRow[] = []
+      const answerSeqsByAskId = new Map<string, number[]>()
+      const latestAskByAskId = new Map<string, ActivityRow>()
       for (const row of rows) {
         if (row.event === "bots/answer") {
           const askId = payloadAskId(row)
-          if (askId !== undefined) answeredAskIds.add(askId)
+          if (askId === undefined) continue
+          const seqs = answerSeqsByAskId.get(askId) ?? []
+          seqs.push(row.seq)
+          answerSeqsByAskId.set(askId, seqs)
         } else if (row.event === "bots/ask") {
-          asks.push(row)
-        } else if (row.event === "bots/state" && latestState === undefined) {
-          latestState = row
+          const askId = payloadAskId(row)
+          if (askId !== undefined && !latestAskByAskId.has(askId)) latestAskByAskId.set(askId, row)
+        } else if (row.event === "bots/state") {
+          stateRows.push(row)
         }
       }
+      const latestState = stateRows[0]
       const state = latestState === undefined ? undefined : payloadState(latestState)
+      let actorId = latestState?.actorId
+      if (latestState !== undefined && payloadStateReason(latestState) === "answer") {
+        const botState = stateRows.slice(1).find(row => payloadStateReason(row) !== "answer")
+        if (botState !== undefined) actorId = botState.actorId
+      }
       let ask: IssueBotAsk | undefined
-      for (const candidate of asks) {
+      for (const [askId, candidate] of latestAskByAskId) {
         const parsed = payloadAsk(candidate)
         if (parsed === undefined) continue
-        if (answeredAskIds.has(parsed.askId)) continue
+        const answerSeqs = answerSeqsByAskId.get(askId) ?? []
+        if (answerSeqs.some(seq => seq > candidate.seq)) continue
         ask = parsed
         break
       }
@@ -1412,7 +1469,7 @@ export function listBotStates(
         value: {
           issueId: issue.id,
           issueTitle: issue.title,
-          ...(state === undefined ? {} : { state: state.state, since: state.since, actorId: latestState?.actorId }),
+          ...(state === undefined ? {} : { state: state.state, since: state.since, ...(actorId === undefined ? {} : { actorId }) }),
           ...(ask === undefined ? {} : { ask }),
         },
         lastSeq: rows[0]?.seq ?? 0,
@@ -1497,6 +1554,53 @@ function validateBotTimelinePayload(
   }
 }
 
+/**
+ * Build a per-issue, per-occurrence dedupe uid for an ask or answer row.
+ * @param prefix - `bots:ask` or `bots:answer`.
+ * @param issueId - owning work-item id.
+ * @param askId - bot-reported ask id.
+ * @param generation - 1-based occurrence of the ask id on this issue; 1 uses the base uid.
+ * @returns stable activity uid.
+ */
+function botAskUid(prefix: "bots:ask" | "bots:answer", issueId: string, askId: string, generation: number): string {
+  const base = `${prefix}:${issueId}:${askId}`
+  return generation <= 1 ? base : `${base}:${String(generation)}`
+}
+
+/**
+ * Validate one answer against the ask it targets (option keys, single/multi
+ * count and free-text permission).
+ * @param askRow - latest stored `bots/ask` row for the ask id.
+ * @param choices - normalized choices, when present.
+ * @param text - normalized free text, when present.
+ * @param bad - throws `issue/invalid` with `{field, reason}`.
+ */
+function validateAnswerAgainstAsk(
+  askRow: ActivityRow,
+  choices: readonly string[] | undefined,
+  text: string | undefined,
+  bad: (field: string, reason: string) => never,
+): void {
+  const payload = askRow.payload
+  const record = payload !== null && typeof payload === "object" && !Array.isArray(payload)
+    ? payload as Readonly<Record<string, unknown>>
+    : {}
+  const rawOptions = Array.isArray(record["options"]) ? record["options"] : []
+  const optionKeys = new Set<string>()
+  for (const entry of rawOptions) {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue
+    const key = (entry as Readonly<Record<string, unknown>>)["key"]
+    if (typeof key === "string" && key.trim() !== "") optionKeys.add(key)
+  }
+  if (choices !== undefined) {
+    for (const choice of choices) {
+      if (!optionKeys.has(choice)) bad("choices", "unknown-option")
+    }
+    if (record["multi"] !== true && choices.length > 1) bad("choices", "too-many")
+  }
+  if (text !== undefined && record["askFreeText"] === false) bad("text", "free-text-not-allowed")
+}
+
 /** Normalize and de-duplicate answer choices, keeping order. */
 function normalizeAnswerChoices(raw: readonly string[], bad: (field: string, reason: string) => never): readonly string[] {
   if (!Array.isArray(raw)) bad("choices", "must-be-array")
@@ -1526,6 +1630,14 @@ function payloadAskId(row: ActivityRow): string | undefined {
   if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return undefined
   const askId = (payload as Readonly<Record<string, unknown>>)["askId"]
   return typeof askId === "string" && askId.trim() !== "" ? askId : undefined
+}
+
+/** Read the optional `reason` of one `bots/state` payload, ignoring malformed values. */
+function payloadStateReason(row: ActivityRow): string | undefined {
+  const payload = row.payload
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return undefined
+  const reason = (payload as Readonly<Record<string, unknown>>)["reason"]
+  return typeof reason === "string" ? reason : undefined
 }
 
 /** Read the latest `bots/state` payload, ignoring malformed values. */

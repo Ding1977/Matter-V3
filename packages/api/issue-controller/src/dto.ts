@@ -383,7 +383,7 @@ export interface IssueBotStateDto {
   readonly since?: number
   /** Latest unanswered `bots/ask`, when one exists. */
   readonly ask?: IssueBotAskDto
-  /** Actor id of the latest `bots/state`, when one exists. */
+  /** Actor id of the latest `bots/state`; when that state was written by `answerAsk` (`reason: "answer"`), the actor of the most recent bot-written `bots/state`, or the answer writer when none exists. */
   readonly actorId?: string
 }
 
@@ -453,13 +453,13 @@ export function activityKindOf(event: string): string {
  * Project one local activity row onto the normalized wire item.
  * @param row - stored activity row.
  * @param actorName - resolved actor display name, when known.
- * @param answerOf - resolves the first `bots/answer` payload for an ask id on the same issue; when absent, asks stay open.
+ * @param answerOf - resolves the first `bots/answer` payload for an ask id written after the ask's sequence; when absent, asks stay open.
  * @returns wire activity item.
  */
 export function toIssueActivityDto(
   row: ActivityRow,
   actorName?: string,
-  answerOf?: (askId: string) => BotTimelineAnswerPayload | undefined,
+  answerOf?: (askId: string, askSeq?: number) => BotTimelineAnswerPayload | undefined,
 ): IssueActivityItemDto {
   const kind = activityKindOf(row.event)
   const payload = kind === "ask" ? askCardPayload(row, answerOf) : row.payload
@@ -480,18 +480,19 @@ export function toIssueActivityDto(
  * Fold a `bots/ask` payload into the ask-card shape the ui-matter activity
  * view model reads: `{question, steps, total, answeredCount, state, askId}`.
  * One ask counts as one answer: `total` is `1`, and `answeredCount` becomes
- * `1` with `state: "answered"` once a `bots/answer` with the same `askId`
- * exists. Options become steps with `recommended`/`multi` flags; when answered,
- * the chosen option's step carries the chosen label in `answer`, free text is
- * appended as its own step, and the top-level `answer` field carries the
+ * `1` with `state: "answered"` once a `bots/answer` with the same `askId` and a
+ * later `seq` than this ask row exists. An answer written before this ask does
+ * not seal it. Options become steps with `recommended`/`multi` flags; when
+ * answered, the chosen option's step carries the chosen label in `answer`, free
+ * text is appended as its own step, and the top-level `answer` field carries the
  * combined display text.
  * @param row - stored `bots/ask` activity row.
- * @param answerOf - resolves the first `bots/answer` payload for an ask id on the same issue.
+ * @param answerOf - resolves the first `bots/answer` payload for an ask id whose sequence is later than the given ask sequence.
  * @returns ask-card payload, or the original payload when it is malformed.
  */
 export function askCardPayload(
   row: ActivityRow,
-  answerOf?: (askId: string) => BotTimelineAnswerPayload | undefined,
+  answerOf?: (askId: string, askSeq?: number) => BotTimelineAnswerPayload | undefined,
 ): Record<string, unknown> {
   const raw = row.payload
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {}
@@ -519,7 +520,7 @@ export function askCardPayload(
     })
   }
   const askId = typeof payload["askId"] === "string" ? payload["askId"] : undefined
-  const answer = askId === undefined || answerOf === undefined ? undefined : answerOf(askId)
+  const answer = askId === undefined || answerOf === undefined ? undefined : answerOf(askId, row.seq)
   const steps = options.map(option => option.step)
   const answered = answer !== undefined
   let answerText: string | undefined

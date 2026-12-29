@@ -76,7 +76,7 @@ describe("bots timeline events", () => {
     const ask = appendBotTimeline(handle, service, askInput(issue.id))
     expect(ask.duplicate).toBe(false)
     expect(ask.row.event).toBe("bots/ask")
-    expect(ask.row.uid).toBe("bots:ask:ask-1")
+    expect(ask.row.uid).toBe(`bots:ask:${issue.id}:ask-1`)
 
     const answer = appendBotTimeline(handle, owner, {
       requestId: "ans-1",
@@ -87,7 +87,7 @@ describe("bots timeline events", () => {
       payload: { askId: "ask-1", choices: ["thu"], by: "owner", at: 3_000 },
     })
     expect(answer.duplicate).toBe(false)
-    expect(answer.row.uid).toBe("bots:answer:ask-1")
+    expect(answer.row.uid).toBe(`bots:answer:${issue.id}:ask-1`)
 
     const wait = appendBotTimeline(handle, service, {
       requestId: "wait-1",
@@ -219,7 +219,7 @@ describe("answerAsk", () => {
     const rows = handle.read(tx => tx.activity.list("issue", issue.id, 100))
     const states = rows.filter(row => row.event === "bots/state")
     expect(states).toHaveLength(1)
-    expect(states[0]?.payload).toMatchObject({ state: "working", by: "owner", since: 5_000 })
+    expect(states[0]?.payload).toMatchObject({ state: "working", by: "owner", since: 5_000, reason: "answer" })
 
     const duplicate = answerAsk(handle, owner, {
       requestId: "ans-2",
@@ -329,6 +329,196 @@ describe("listBotStates", () => {
     const handle = db()
     createIssue(handle, owner, { requestId: "r1", title: "空", issueType: "task" })
     expect(listBotStates(handle, owner.workspaceId)).toEqual([])
+    handle.close()
+  })
+})
+
+describe("ask scoping and occurrence semantics", () => {
+  it("isolates bots/ask and bots/answer uids per issue so the same askId on two issues never collides", () => {
+    const handle = db()
+    const a = createIssue(handle, owner, { requestId: "r1", title: "工单 A", issueType: "task" })
+    const b = createIssue(handle, owner, { requestId: "r2", title: "工单 B", issueType: "task" })
+    const askA = appendBotTimeline(handle, service, askInput(a.id))
+    const askB = appendBotTimeline(handle, service, askInput(b.id))
+    expect(askA.duplicate).toBe(false)
+    expect(askB.duplicate).toBe(false)
+    expect(askB.row.entityId).toBe(b.id)
+    expect(askA.row.uid).not.toBe(askB.row.uid)
+
+    const states = listBotStates(handle, owner.workspaceId)
+    expect(states).toHaveLength(2)
+    expect(states.map(entry => [entry.issueId, entry.ask?.askId])).toEqual([
+      [b.id, "ask-1"],
+      [a.id, "ask-1"],
+    ])
+
+    const ansA = answerAsk(handle, owner, { requestId: "ans-a", issueId: a.id, askId: "ask-1", choices: ["thu"], at: 3_000 })
+    expect(ansA.duplicate).toBe(false)
+    expect(ansA.row.entityId).toBe(a.id)
+    // Answering A leaves B's ask open and answerable.
+    const afterA = listBotStates(handle, owner.workspaceId)
+    expect(afterA.find(entry => entry.issueId === a.id)?.ask).toBeUndefined()
+    expect(afterA.find(entry => entry.issueId === b.id)?.ask?.askId).toBe("ask-1")
+
+    const ansB = answerAsk(handle, owner, { requestId: "ans-b", issueId: b.id, askId: "ask-1", choices: ["fri"], at: 4_000 })
+    expect(ansB.duplicate).toBe(false)
+    expect(ansB.row.entityId).toBe(b.id)
+    expect(ansB.row.uid).not.toBe(ansA.row.uid)
+    expect((ansB.row.payload as { choices?: string[] }).choices).toEqual(["fri"])
+    expect(listBotStates(handle, owner.workspaceId).every(entry => entry.ask === undefined)).toBe(true)
+    handle.close()
+  })
+
+  it("treats only an answer written after the latest ask as sealing it, so a reused askId can be asked and answered again", () => {
+    const handle = db()
+    const issue = createIssue(handle, owner, { requestId: "r1", title: "复用 askId", issueType: "task" })
+    const firstAsk = appendBotTimeline(handle, service, askInput(issue.id, { at: 2_000 }))
+    expect(firstAsk.duplicate).toBe(false)
+
+    // A replay of the same ask while it is unanswered is still a duplicate.
+    const replay = appendBotTimeline(handle, service, askInput(issue.id, { requestId: "ask-replay", at: 2_100 }))
+    expect(replay.duplicate).toBe(true)
+    expect(replay.row.seq).toBe(firstAsk.row.seq)
+
+    const firstAnswer = answerAsk(handle, owner, {
+      requestId: "ans-1", issueId: issue.id, askId: "ask-1", choices: ["thu"], at: 3_000,
+    })
+    expect(firstAnswer.duplicate).toBe(false)
+    expect(listBotStates(handle, owner.workspaceId)[0]?.ask).toBeUndefined()
+
+    // Reusing ask-1 after it was answered starts a new open ask.
+    const secondAsk = appendBotTimeline(handle, service, askInput(issue.id, {
+      requestId: "ask-new",
+      at: 4_000,
+      payload: { ...askPayload, question: "改到周五？", recommendedKey: "fri" },
+    }))
+    expect(secondAsk.duplicate).toBe(false)
+    expect(secondAsk.row.seq).toBeGreaterThan(firstAsk.row.seq)
+    expect(secondAsk.row.uid).toBe(`bots:ask:${issue.id}:ask-1:2`)
+    const open = listBotStates(handle, owner.workspaceId)[0]
+    expect(open?.ask).toMatchObject({ askId: "ask-1", question: "改到周五？", recommendedKey: "fri" })
+
+    const secondAnswer = answerAsk(handle, owner, {
+      requestId: "ans-2", issueId: issue.id, askId: "ask-1", choices: ["fri"], at: 5_000,
+    })
+    expect(secondAnswer.duplicate).toBe(false)
+    expect(secondAnswer.row.seq).toBeGreaterThan(secondAsk.row.seq)
+    expect(secondAnswer.row.uid).toBe(`bots:answer:${issue.id}:ask-1:2`)
+    expect((secondAnswer.row.payload as { choices?: string[] }).choices).toEqual(["fri"])
+    expect(listBotStates(handle, owner.workspaceId)[0]?.ask).toBeUndefined()
+
+    // Answering the now-answered occurrence again is a duplicate of the second answer.
+    const thirdAnswer = answerAsk(handle, owner, {
+      requestId: "ans-3", issueId: issue.id, askId: "ask-1", choices: ["thu"], at: 6_000,
+    })
+    expect(thirdAnswer.duplicate).toBe(true)
+    expect(thirdAnswer.row.seq).toBe(secondAnswer.row.seq)
+
+    // A third ask occurrence is answerable and gets its own state row rather than
+    // being swallowed by the earlier occurrence's answer or state uid.
+    const thirdAsk = appendBotTimeline(handle, service, askInput(issue.id, {
+      requestId: "ask-new-3", at: 7_000, payload: { ...askPayload, question: "第三次问？" },
+    }))
+    expect(thirdAsk.duplicate).toBe(false)
+    expect(listBotStates(handle, owner.workspaceId)[0]?.ask?.question).toBe("第三次问？")
+    const fourthAnswer = answerAsk(handle, owner, {
+      requestId: "ans-4", issueId: issue.id, askId: "ask-1", choices: ["thu"], at: 8_000,
+    })
+    expect(fourthAnswer.duplicate).toBe(false)
+    expect(fourthAnswer.row.uid).toBe(`bots:answer:${issue.id}:ask-1:3`)
+    expect(listBotStates(handle, owner.workspaceId)[0]?.ask).toBeUndefined()
+    const states = handle.read(tx => tx.activity.list("issue", issue.id, 100)).filter(row => row.event === "bots/state")
+    expect(states).toHaveLength(3)
+    expect(states.map(row => row.uid)).toEqual([
+      `bots:state:${issue.id}:ask-1:answer`,
+      `bots:state:${issue.id}:ask-1:answer:2`,
+      `bots:state:${issue.id}:ask-1:answer:3`,
+    ])
+    handle.close()
+  })
+
+  it("only counts the latest ask per askId and ignores older answers when a newer ask exists", () => {
+    const handle = db()
+    const issue = createIssue(handle, owner, { requestId: "r1", title: "只认最新 ask", issueType: "task" })
+    appendBotTimeline(handle, service, askInput(issue.id, { at: 1_000, payload: { ...askPayload, question: "旧问题" } }))
+    answerAsk(handle, owner, { requestId: "a-1", issueId: issue.id, askId: "ask-1", choices: ["thu"], at: 1_500 })
+    appendBotTimeline(handle, service, askInput(issue.id, { requestId: "ask-2", at: 2_000, payload: { ...askPayload, question: "新问题" } }))
+    const states = listBotStates(handle, owner.workspaceId)
+    expect(states[0]?.ask?.question).toBe("新问题")
+    const rows = handle.read(tx => tx.activity.list("issue", issue.id, 100))
+    expect(rows.filter(row => row.event === "bots/ask")).toHaveLength(2)
+    handle.close()
+  })
+
+  it("validates choices, single/multi count and free-text permission against the targeted ask", () => {
+    const handle = db()
+    const expectInvalid = (input: Parameters<typeof answerAsk>[2], field: string, reason: string): void => {
+      expect(() => answerAsk(handle, owner, input)).toThrowError(
+        expect.objectContaining({ code: "issue/invalid", details: expect.objectContaining({ field, reason }) }),
+      )
+    }
+    const withAsk = (requestId: string, payload: Record<string, unknown> = askPayload): string => {
+      const created = createIssue(handle, owner, { requestId, title: requestId, issueType: "task" })
+      appendBotTimeline(handle, service, askInput(created.id, { payload }))
+      return created.id
+    }
+
+    const singleId = withAsk("r-single", { ...askPayload, multi: false, askFreeText: true })
+    expectInvalid({ requestId: "v1", issueId: singleId, askId: "ask-1", choices: ["not-an-option"] }, "choices", "unknown-option")
+    expectInvalid({ requestId: "v2", issueId: singleId, askId: "ask-1", choices: ["thu", "fri"] }, "choices", "too-many")
+    expect(() => answerAsk(handle, owner, { requestId: "v3", issueId: singleId, askId: "ask-1", text: "补充" })).not.toThrow()
+
+    // Multi-select accepts several option keys but still rejects unknown keys.
+    const multiId = withAsk("r-multi", { ...askPayload, multi: true })
+    expectInvalid({ requestId: "m-1", issueId: multiId, askId: "ask-1", choices: ["thu", "sat"] }, "choices", "unknown-option")
+    expect(() => answerAsk(handle, owner, { requestId: "m1", issueId: multiId, askId: "ask-1", choices: ["thu", "fri"] })).not.toThrow()
+
+    // askFreeText: false rejects free text but accepts option choices.
+    const noTextId = withAsk("r-notext", { ...askPayload, askFreeText: false })
+    expectInvalid({ requestId: "n1", issueId: noTextId, askId: "ask-1", text: "写点什么" }, "text", "free-text-not-allowed")
+    expect(() => answerAsk(handle, owner, { requestId: "n2", issueId: noTextId, askId: "ask-1", choices: ["thu"] })).not.toThrow()
+    handle.close()
+  })
+
+  it("keeps the bot actor on listBotStates.actorId when answerAsk writes the working state", () => {
+    const handle = db()
+    const issue = createIssue(handle, owner, { requestId: "r1", title: "回答后 actor", issueType: "task" })
+    appendBotTimeline(handle, service, stateInput(issue.id, { actorId: "dsh:bot-1", payload: { state: "needs_you", by: "vela", since: 1_000 } }))
+    appendBotTimeline(handle, service, askInput(issue.id))
+    answerAsk(handle, owner, { requestId: "ans-1", issueId: issue.id, askId: "ask-1", choices: ["thu"], at: 3_000 })
+
+    const after = listBotStates(handle, owner.workspaceId)[0]
+    expect(after).toMatchObject({ state: "working", since: 3_000, actorId: "dsh:bot-1" })
+    const rows = handle.read(tx => tx.activity.list("issue", issue.id, 100))
+    const answerState = rows.filter(row => row.event === "bots/state").at(-1)
+    expect(answerState?.actorId).toBe("owner")
+    expect(answerState?.payload).toMatchObject({ state: "working", reason: "answer" })
+
+    // Without an earlier bot-written state the answer writer is the only actor available.
+    const bare = createIssue(handle, owner, { requestId: "r2", title: "无先前状态", issueType: "task" })
+    appendBotTimeline(handle, service, askInput(bare.id))
+    answerAsk(handle, owner, { requestId: "ans-2", issueId: bare.id, askId: "ask-1", choices: ["thu"], at: 4_000 })
+    expect(listBotStates(handle, owner.workspaceId).find(entry => entry.issueId === bare.id)).toMatchObject({
+      state: "working",
+      actorId: "owner",
+    })
+    handle.close()
+  })
+
+  it("keeps bots/wait out of listBotStates (activity stream only; waiting state uses bots/state)", () => {
+    const handle = db()
+    const issue = createIssue(handle, owner, { requestId: "r1", title: "只有 wait", issueType: "task" })
+    appendBotTimeline(handle, service, {
+      requestId: "w-1",
+      issueId: issue.id,
+      sourceKind: "dsh-bot-wait",
+      sourceId: "wait-1",
+      event: "bots/wait",
+      payload: { waitingBy: "vela", waitingFor: "CI" },
+    })
+    expect(listBotStates(handle, owner.workspaceId)).toEqual([])
+    appendBotTimeline(handle, service, stateInput(issue.id, { payload: { state: "waiting", by: "vela", since: 1_000 } }))
+    expect(listBotStates(handle, owner.workspaceId)[0]).toMatchObject({ issueId: issue.id, state: "waiting", since: 1_000 })
     handle.close()
   })
 })

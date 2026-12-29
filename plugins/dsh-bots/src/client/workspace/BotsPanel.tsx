@@ -78,6 +78,17 @@ export function BotsPanel({
     })
   }
 
+  // The detail's "open Home session" action routes the current Home through the
+  // same ensure-then-open path as the list's → button (legacy read-only Home
+  // opens directly). This guarantees an unattached Home is reconciled first.
+  const onOpenDetailSession = (sessionId: string): void => {
+    if (selected !== undefined && sessionId === selected.homeSessionId) {
+      onOpenChat(selected)
+      return
+    }
+    openSession(sessionId)
+  }
+
   const closeDetail = (): void => {
     ui.selectBot(undefined)
   }
@@ -145,7 +156,7 @@ export function BotsPanel({
               onClose={closeDetail}
               onChanged={refreshBots}
               onToast={showToast}
-              onOpenSession={openSession}
+              onOpenSession={onOpenDetailSession}
               onEnsureHome={ensureHomeSession}
               onArchive={archiveBot}
               onRestore={restoreBot}

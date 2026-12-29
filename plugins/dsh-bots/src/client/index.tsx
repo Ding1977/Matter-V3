@@ -257,22 +257,73 @@ function workspaceOf(ctx: ClientContext): WorkspaceNavigationLike | undefined {
   return (ctx.get?.('uiWorkspace') as WorkspaceNavigationLike | undefined) ?? ctx.uiWorkspace
 }
 
+interface WorkspacesClientLike {
+  readonly list?: {
+    getSnapshot?(): {
+      readonly items?: readonly { readonly sessionIds?: readonly string[] }[]
+    }
+  }
+}
+
+/** Whether the client Workspace snapshot already accounts `sessionId`; undefined when unavailable. */
+function clientWorkspaceAccountsSession(ctx: ClientContext, sessionId: string): boolean | undefined {
+  let workspaces: WorkspacesClientLike | undefined
+  try {
+    workspaces = ctx.get?.('workspaces') as WorkspacesClientLike | undefined
+  } catch {
+    workspaces = undefined
+  }
+  try {
+    const snapshot = workspaces?.list?.getSnapshot?.()
+    if (snapshot === undefined || !Array.isArray(snapshot.items)) return undefined
+    return snapshot.items.some(item => Array.isArray(item.sessionIds) && item.sessionIds.includes(sessionId))
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Wait briefly until the client Workspace snapshot accounts `sessionId` so opening
+ * the Conversation shows its Workspace chip and an enabled composer instead of the
+ * no-workspace placeholder. Resolves immediately when the snapshot is unknown or
+ * already accounts the session; bounded so navigation never hangs.
+ */
+async function waitForClientWorkspace(
+  ctx: ClientContext,
+  sessionId: string,
+  timeoutMs = 1200,
+): Promise<void> {
+  if (clientWorkspaceAccountsSession(ctx, sessionId) !== false) return
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    await new Promise<void>((resolve) => { setTimeout(resolve, 25) })
+    if (clientWorkspaceAccountsSession(ctx, sessionId) !== false) return
+  }
+}
+
 function callbacksOf(ctx: ClientContext, store: BotsStore, uiStore: BotsUiStore) {
   return {
-    openBotChat: async (bot: { readonly id: string; readonly homeSessionId?: string }) => {
+    openBotChat: async (bot: { readonly id: string; readonly homeSessionId?: string; readonly workspaceId?: string }) => {
       try {
         let sessionId = bot.homeSessionId
-        if (sessionId === undefined || sessionId === '') {
+        let workspaceId = bot.workspaceId
+        // A Home session owned by no DSH Workspace opens the inert placeholder
+        // ("选择一个工作区开始"). Ensure when missing or unattached so the host
+        // repairs the session and attaches it to the shared Bots Workspace.
+        if (sessionId === undefined || sessionId === '' || workspaceId === undefined || workspaceId === '') {
           const detail = await store.ensureHomeSession(bot.id)
-          if (!detail.ok) {
+          if (detail.ok) {
+            sessionId = detail.value.homeSessionId ?? sessionId
+            workspaceId = detail.value.workspaceId ?? workspaceId
+          } else if (sessionId === undefined || sessionId === '') {
             const code = detail.error.code ?? ''
             return { ok: false as const, reason: code.includes('home-session-unavailable') || code.includes('not-ready') ? 'missing' as const : 'failed' as const }
           }
-          sessionId = detail.value.homeSessionId
           if (sessionId === undefined || sessionId === '') return { ok: false as const, reason: 'missing' as const }
         }
         const workspace = workspaceOf(ctx)
         if (workspace === undefined) return { ok: false as const, reason: 'failed' as const }
+        if (workspaceId !== undefined && workspaceId !== '') await waitForClientWorkspace(ctx, sessionId)
         workspace.openSession(sessionId)
         return { ok: true as const }
       } catch {

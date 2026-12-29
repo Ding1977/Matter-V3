@@ -20,6 +20,8 @@ import type {
 export const FIXTURE_STORAGE_KEY = 'matter.bots.uiFixture.v1'
 /** sessionStorage record of asks already answered in the sample layer. */
 export const FIXTURE_ANSWERED_KEY = 'matter.bots.uiFixture.answered.v1'
+/** sessionStorage flag that ages the first ask (fallback when the app strips the query string). */
+export const FIXTURE_AGED_KEY = 'matter.bots.uiFixture.aged.v1'
 
 const HOUR_MS = 3_600_000
 const DAY_MS = 86_400_000
@@ -60,11 +62,43 @@ export function fixtureActive(remote: {
   return readSwitch(storage) && remote.listIssueStates === undefined && remote.answerAsk === undefined
 }
 
-/** `?fixtureAged=1` ages the first ask to three days for the 「已等 3 天」 state. */
-function fixtureAged(): boolean {
+/**
+ * Ages the first ask to three days for the 「已等 3 天」 state.
+ * Reads `?fixtureAged=1` from the current URL (search or hash), then from the
+ * original navigation entry (the DSH web token login rewrites `/?token=…` to
+ * `/`, dropping the query), then from
+ * `sessionStorage['matter.bots.uiFixture.aged.v1'] === '1'` so a reload after
+ * login keeps the aged state.
+ */
+export function fixtureAged(
+  session: FixtureStorage | undefined = defaultStorage('session'),
+  locationLike: Pick<Location, 'search' | 'hash'> | undefined = typeof window === 'undefined' ? undefined : window.location,
+): boolean {
   try {
-    if (typeof window === 'undefined') return false
-    return new URLSearchParams(window.location.search).get('fixtureAged') === '1'
+    const search = locationLike?.search ?? ''
+    const hash = locationLike?.hash ?? ''
+    if (new URLSearchParams(search).get('fixtureAged') === '1') return true
+    const hashParams = hash.startsWith('#') ? hash.slice(1) : hash
+    if (new URLSearchParams(hashParams).get('fixtureAged') === '1') return true
+  } catch {
+    // Location access can be restricted in embedded contexts.
+  }
+  // The DSH web token login rewrites the URL to `/`, dropping `?fixtureAged=1`;
+  // the original navigation entry still keeps the query the page was opened with.
+  try {
+    const entries = typeof performance === 'undefined' ? undefined : performance.getEntriesByType?.('navigation') as PerformanceNavigationTiming[] | undefined
+    const initial = entries?.[0]?.name
+    if (typeof initial === 'string' && initial !== '') {
+      const url = new URL(initial)
+      if (url.searchParams.get('fixtureAged') === '1') return true
+      const hashParams = url.hash.startsWith('#') ? url.hash.slice(1) : url.hash
+      if (new URLSearchParams(hashParams).get('fixtureAged') === '1') return true
+    }
+  } catch {
+    // Navigation timing is best-effort; storage fallback still applies.
+  }
+  try {
+    return session?.getItem(FIXTURE_AGED_KEY) === '1'
   } catch {
     return false
   }
@@ -182,6 +216,7 @@ export function createFixtureLayer(options: {
   readonly aged?: boolean
 } = {}): FixtureLayer {
   const session = options.session ?? defaultStorage('session')
+  const aged = options.aged ?? fixtureAged(session)
   const answered = new Set<string>()
   try {
     const raw = session?.getItem(FIXTURE_ANSWERED_KEY)
@@ -202,7 +237,7 @@ export function createFixtureLayer(options: {
   }
   return {
     snapshot: (now, baseBots) => fixtureSnapshot(now, baseBots),
-    listIssueStates: now => sampleStates(now, options.aged === true && !answered.has('a-1'), answered),
+    listIssueStates: now => sampleStates(now, aged && !answered.has('a-1'), answered),
     answerAsk: (request, now) => {
       if (request.askId !== 'a-1') return { ok: false, code: 'ask-not-found' }
       if (answered.has(request.askId)) return { ok: false, code: 'ask-already-answered' }

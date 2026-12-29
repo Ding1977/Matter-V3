@@ -88,6 +88,9 @@ test('ChannelLinkTab renders the read-only mapping table, unmapped rows, policy,
   ))
   const root = h.q('[data-dsh-bots-channel-links]')!
   assert.equal(root.getAttribute('data-state'), 'ready')
+  // Embedded (non-overlay) rendering is not a dialog and carries no aria-modal.
+  assert.equal(root.getAttribute('role'), null)
+  assert.equal(root.getAttribute('aria-modal'), null)
   const rows = [...root.querySelectorAll('[data-channel-link-row]')].map(el => el.getAttribute('data-channel-link-row'))
   assert.deepEqual(rows, ['room_ops', 'room_local'])
   assert.equal(root.querySelector('[data-channel-link-channel="CHN-1"]')?.textContent, 'CHN-1')
@@ -159,9 +162,35 @@ test('BotsPanel opens ChannelLinkTab as a menu-driven overlay and closes it', as
   await h.click(h.q('[data-channel-links-open]')!)
   assert.equal(calls.openedAgentChannels, 1)
 
-  // Close returns to the chat; rail summary can reopen the overlay through ui-store.
-  await h.click(h.q('[data-channel-links-close]')!)
+  // Overlay is a true modal: role=dialog aria-modal, initial focus on the close button.
+  const overlay = h.q('[data-dsh-bots-channel-links]')!
+  assert.equal(overlay.getAttribute('role'), 'dialog')
+  assert.equal(overlay.getAttribute('aria-modal'), 'true')
+  assert.equal(document.activeElement, h.q('[data-channel-links-close]'))
+  // Tab trap stays inside the overlay (last focusable wraps to the first).
+  const focusables = [...overlay.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]')]
+  assert.ok(focusables.length >= 2)
+  focusables.at(-1)!.focus()
+  await h.key(document, 'Tab')
+  assert.equal(document.activeElement, focusables[0])
+  await h.key(document, 'Tab', { shiftKey: true })
+  assert.equal(document.activeElement, focusables.at(-1))
+  // Escape closes the overlay too.
+  await h.key(document, 'Escape')
+  await h.flush(0)
   assert.equal(h.q('[data-dsh-bots-channel-links]'), null)
+  assert.equal(ui.getSnapshot().channelLinksOpen, false)
+
+  // Escape restores focus to the opener captured before the modal (the ⋯ menu trigger).
+  const trigger = h.q<HTMLButtonElement>('[data-bots-chat-menu]')!
+  trigger.focus()
+  await h.click(trigger)
+  await h.click(h.q('[data-bots-menu-item="channelLinks"]')!)
+  await h.flush(0)
+  assert.ok(h.q('[data-dsh-bots-channel-links]') !== null)
+  await h.key(document, 'Escape')
+  await h.flush(0)
+  assert.equal(h.q('[data-dsh-bots-channel-links]'), null)
+  assert.equal(document.activeElement, trigger)
   void act
-  void ui
 })

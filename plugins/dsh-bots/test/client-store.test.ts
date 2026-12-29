@@ -369,3 +369,26 @@ test('fixture layer: active only with switch on AND unwired Remote; answers flow
   assert.deepEqual(realAnswer, { ok: true, value: { ok: true, answeredAt: 1 } })
   real.detach()
 })
+
+test('fixture aged path: ?fixtureAged=1 makes the sample ask 3 days old through the store, and clearing it restores 2h', async () => {
+  const local = new Map<string, string>([['matter.bots.uiFixture.v1', '1']])
+  const session = new Map<string, string>()
+  const localStorageFace = { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => { local.set(k, v) } }
+  const sessionStorageFace = { getItem: (k: string) => session.get(k) ?? null, setItem: (k: string, v: string) => { session.set(k, v) } }
+  const now = 1_700_000_000_000
+  const fixture = makeApi()
+  let aged = true
+  const store = new BotsStore({ now: () => now, localStorage: localStorageFace, sessionStorage: sessionStorageFace, fixtureAged: () => aged })
+  store.attach(fixture.api)
+  await flush()
+  const first = store.getSnapshot().issueStates?.[0]
+  assert.equal(first?.issueId, 'ISS-201')
+  assert.equal(now - (first?.ask?.askedAt ?? 0), 3 * 86_400_000)
+  assert.equal(store.getSnapshot().fixtureActive, true)
+  // Turning the probe off returns the 2h sample without changing the switch.
+  aged = false
+  await store.refreshIssueStates()
+  const second = store.getSnapshot().issueStates?.[0]
+  assert.equal(now - (second?.ask?.askedAt ?? 0), 2 * 3_600_000)
+  store.detach()
+})

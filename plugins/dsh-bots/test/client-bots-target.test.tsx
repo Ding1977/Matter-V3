@@ -516,6 +516,22 @@ test('NeedsYouPanel waited reminder: 3+ days shows the aged state without downgr
   assert.ok(h.q('[data-needs-you-row="ISS-501"]') !== null)
 })
 
+test('BotsPanel needs-you panel shows the aged reminder (data-needs-you-reminder=true) for a 3-day-old ask', async () => {
+  const now = Date.now()
+  const aged: IssueSecondaryStateDto = {
+    issueId: 'ISS-601', issueTitle: '等很久', botId: 'vela', botName: 'vela', state: 'needs_you', since: now - 3 * 86_400_000,
+    ask: { askId: 'a-6', question: '还做吗？', options: [{ key: 'yes', label: '做' }], askedAt: now - 3 * 86_400_000 },
+  }
+  const { props, ui } = makePanel(readyState({ issueStates: [aged] }))
+  const h = await track(await mountWorkspace(<BotsPanel {...props} />))
+  await h.flush(0)
+  await act(async () => { ui.setView('needsYou') })
+  await h.flush(0)
+  assert.equal(h.q('[data-needs-you-waited="3"]')?.textContent, '已等 3天')
+  assert.equal(h.q('[data-needs-you-reminder="true"]') !== null, true)
+  assert.equal(h.q('[data-needs-you-row="ISS-601"]') !== null, true)
+})
+
 test('RunningPanel lists working/waiting/reviewing rows with localized status, PR link, and issue jump', async () => {
   const now = Date.now()
   const { props, calls, ui } = makePanel(readyState({ issueStates: states(now) }))

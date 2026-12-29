@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  FIXTURE_STORAGE_KEY, FIXTURE_ANSWERED_KEY, createFixtureLayer, fixtureActive, fixtureListIssueStates, fixtureSwitchOn,
+  FIXTURE_STORAGE_KEY, FIXTURE_ANSWERED_KEY, FIXTURE_AGED_KEY, createFixtureLayer, fixtureActive, fixtureAged,
+  fixtureListIssueStates, fixtureSwitchOn,
 } from '../src/client/ui-fixture.ts'
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -115,4 +116,16 @@ test('only ui-fixture.ts reads the sample switch; components never import fixtur
     assert.equal(source.includes('ISS-201'), false, `sample issue constant leaked into ${file}`)
     assert.equal(source.includes('发版日期定在周四还是周五'), false, `sample question leaked into ${file}`)
   }
+})
+
+test('fixtureAged reads query, hash, the original navigation entry, and the sessionStorage fallback', () => {
+  assert.equal(fixtureAged(undefined, { search: '', hash: '' }), false)
+  assert.equal(fixtureAged(undefined, { search: '?fixtureAged=1', hash: '' }), true)
+  assert.equal(fixtureAged(undefined, { search: '?token=x&fixtureAged=1', hash: '' }), true)
+  assert.equal(fixtureAged(undefined, { search: '?fixtureAged=0', hash: '' }), false)
+  assert.equal(fixtureAged(undefined, { search: '', hash: '#fixtureAged=1' }), true)
+  // sessionStorage fallback (after the app stripped the query on token login).
+  const session = memoryStorage({ [FIXTURE_AGED_KEY]: '1' })
+  assert.equal(fixtureAged(session, { search: '', hash: '' }), true)
+  assert.equal(fixtureAged(memoryStorage({}), { search: '', hash: '' }), false)
 })

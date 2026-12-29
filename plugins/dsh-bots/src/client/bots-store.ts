@@ -26,6 +26,7 @@ import { buildBotsView, needsYouCountOf, type BotsView } from './model.ts'
 import {
   createFixtureLayer,
   fixtureActive,
+  fixtureAged,
   fixtureSnapshot,
   type FixtureStorage,
 } from './ui-fixture.ts'
@@ -136,7 +137,13 @@ export class BotsStore {
     /** Injectable storage faces for the deletable sample layer (tests). */
     readonly localStorage?: FixtureStorage
     readonly sessionStorage?: FixtureStorage
+    /** Injectable `?fixtureAged=1` probe for the deletable sample layer (tests). */
+    readonly fixtureAged?: () => boolean
   } = {}) {}
+
+  private fixtureAgedNow(): boolean {
+    return this.options.fixtureAged?.() ?? fixtureAged()
+  }
 
   /** Whether the sample layer is active for this attached Remote. */
   private fixtureFor(api: BotsRemoteApi): boolean {
@@ -290,6 +297,7 @@ export class BotsStore {
     if (fixture) {
       const layer = createFixtureLayer({
         ...(this.options.sessionStorage === undefined ? {} : { session: this.options.sessionStorage }),
+        aged: this.fixtureAgedNow(),
       })
       this.set({
         ...this.state,
@@ -348,6 +356,7 @@ export class BotsStore {
     if (this.fixtureFor(api)) {
       const layer = createFixtureLayer({
         ...(this.options.sessionStorage === undefined ? {} : { session: this.options.sessionStorage }),
+        aged: this.fixtureAgedNow(),
       })
       const value = layer.answerAsk(request, this.now())
       if (value.ok) await this.refreshIssueStates()

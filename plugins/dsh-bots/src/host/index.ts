@@ -644,6 +644,24 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
   void workerRuns.reconcile().catch((error: unknown) => {
     ctx.logger?.warn?.(`dsh-bots: worker reconcile failed: ${error instanceof Error ? error.message : 'unknown'}`)
   })
+  // Attach existing Home sessions without a Workspace to the shared `Bots`
+  // Workspace once the optional registry is mounted; a missing service degrades.
+  const startedRegistry = registry
+  const reconcileHomeWorkspaces = (scope: { readonly logger?: { info?(message: string): void; warn?(message: string): void } }): void => {
+    void startedRegistry.reconcileHomeWorkspaces().then((summary) => {
+      if (summary.attached === 0 && summary.failed === 0) return
+      scope.logger?.info?.(`dsh-bots: Home sessions attached to Bots workspace: ${summary.attached}, failed: ${summary.failed}`)
+    }).catch((error: unknown) => {
+      scope.logger?.warn?.(`dsh-bots: Home session workspace reconcile failed: ${error instanceof Error ? error.message : 'unknown'}`)
+    })
+  }
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['workspaceRegistry'], (scope) => {
+      reconcileHomeWorkspaces(scope as unknown as { readonly logger?: { info?(message: string): void; warn?(message: string): void } })
+    })
+  } else {
+    reconcileHomeWorkspaces(ctx)
+  }
   ctx.provide(BOTS_WAKE_SERVICE, wake)
   ctx.provide(BOTS_MATTER_SERVICE, matter)
   ctx.provide(BOTS_SCHEDULER_SERVICE, scheduler)

@@ -140,3 +140,80 @@ test('apply wires worker tools and real scheduler handlers into the Matter tool 
     await harness.dispose()
   }
 })
+
+test('apply reconciles unattached Home sessions into the Bots workspace at startup when workspaceRegistry is mounted', async () => {
+  const harness = await createStorageHarness()
+  const { realpathSync, mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const botsRoot = mkdtempSync(join(tmpdir(), 'dsh-bots-apply-ws-'))
+  const canonicalRoot = realpathSync(botsRoot)
+  try {
+    provide(harness.ctx, 'storageDomain', harness.facility)
+    let createCalls = 0
+    const workspaces: Array<{ id: string; title: string; path: string; sessionIds: string[]; attachSession(id: string): Promise<void> }> = []
+    const makeWorkspace = (path: string, title: string) => {
+      const ws = {
+        id: `ws-${workspaces.length + 1}`,
+        title,
+        path,
+        sessionIds: [] as string[],
+        async attachSession(id: string) { if (!ws.sessionIds.includes(id)) ws.sessionIds.unshift(id) },
+      }
+      workspaces.push(ws)
+      return ws
+    }
+    provide(harness.ctx, 'workspaceRegistry', {
+      archivedSessionIds: [] as string[],
+      async resolveByPath(path: string) { return workspaces.find(ws => ws.path === path) },
+      resolveBySession(id: string) { return workspaces.find(ws => ws.sessionIds.includes(id)) },
+      async create(path: string, title?: string) { createCalls += 1; return makeWorkspace(path, title ?? 'x') },
+    })
+    for (const service of REQUIRED_STUB_SERVICES) {
+      if (service === 'tools') {
+        provide(harness.ctx, service, { register: () => () => undefined, guard: () => () => undefined })
+      } else if (service === 'agents') {
+        provide(harness.ctx, service, { list: () => [], get: () => undefined })
+      } else {
+        provide(harness.ctx, service, {})
+      }
+    }
+    provide(harness.ctx, 'sessionController', {
+      async create() { return { sessionId: 'session-created', agent: null } },
+      async resolveAgent(id: string) {
+        return {
+          agent: {
+            id,
+            session: { id, append() {} },
+            model: { select() {} },
+            ctx: { effect(cb: () => () => void) { return cb() }, get() { return undefined } },
+          },
+        }
+      },
+    })
+    // Seed an existing Bot with an unattached Home session before the plugin mounts.
+    const domain = await harness.facility.open(dshBotsDomain)
+    await domain.table('bots').put('bot_startup', {
+      id: 'bot_startup', hostId: 'local', name: 'Startup', folder: 'startup',
+      homeDir: join(canonicalRoot, 'startup'), agentPreset: 'matter-bot',
+      homeSessionId: 'session-existing-home', homeSessionState: 'ready',
+      whoCanAsk: [], paused: false, createdAt: 1, updatedAt: 1, rev: 1,
+    } as never)
+    await domain.close()
+    const fork = await harness.ctx.plugin(BotsPlugin as never, { botsRoot } as never) as unknown as MountedFork
+    for (let i = 0; i < 80; i += 1) {
+      if (workspaces.some(ws => ws.sessionIds.includes('session-existing-home'))) break
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    assert.equal(createCalls, 1, 'the shared Bots workspace is created once')
+    const botsWorkspace = workspaces.find(ws => ws.path === canonicalRoot)
+    assert.ok(botsWorkspace, 'Bots workspace rooted at canonical botsRoot')
+    assert.equal(botsWorkspace.title, 'Bots')
+    assert.ok(botsWorkspace.sessionIds.includes('session-existing-home'), 'existing unattached Home session was attached at startup')
+    await fork.dispose()
+    await settle()
+  } finally {
+    await harness.dispose()
+    rmSync(botsRoot, { recursive: true, force: true })
+  }
+})

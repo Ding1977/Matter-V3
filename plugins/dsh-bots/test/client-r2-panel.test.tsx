@@ -225,10 +225,12 @@ test('BotsPanel selects a Bot inline, opens Home/legacy Home, repairs Home, arch
   assert.equal(h.q('[data-bot-detail-mode="inline"]') !== null, true)
   assert.equal(h.q('[data-dsh-bots-panel]')?.getAttribute('role'), null)
 
-  // Open current Home and legacy Home through the native session opener.
+  // The current Home action routes through openBotChat (ensure + open); the
+  // read-only legacy Home still opens directly through the session opener.
   await h.click(h.q('[data-bot-open-home]')!)
   await h.click(h.q('[data-bot-open-legacy-home]')!)
-  assert.deepEqual(calls.opened, ['home-1', 'legacy-home-0'])
+  assert.deepEqual(calls.chats, ['b1'])
+  assert.deepEqual(calls.opened, ['legacy-home-0'])
   assert.match(h.q('[data-settings-readonly="legacyHomeSession"]')?.textContent ?? '', /旧 Home 会话（只读）/)
 
   // Create/repair Home action.

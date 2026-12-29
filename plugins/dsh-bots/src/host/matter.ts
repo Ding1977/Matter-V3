@@ -757,11 +757,6 @@ export class BotMatter {
     }
   }
 
-  /** Whether this bridge has a configured or injected Matter backend. */
-  hasBackend(): boolean {
-    return this.isConfigured()
-  }
-
   /** Require the configured client, mapping an unconfigured backend to `bots/not-ready`. */
   private async requireClient(): Promise<MatterClient> {
     if (!this.isConfigured()) throw notReady('matter-not-configured')

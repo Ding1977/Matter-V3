@@ -121,6 +121,17 @@ test('bundled sidebar fork registers @matter/ui-sidebar-two-column with its own 
   // `.collapsed`/`.toggle` never matches the scoped DOM class names.
   assert.equal(/\.(?:root|collapsed|toggle|railOnly|topStrip)\b(?![_])/.test(text.replace(/[A-Za-z0-9]+_(?:root|collapsed|toggle|railOnly|topStrip)\b/g, '')), false)
   assert.match(text, /html\[data-platform='darwin'\][^{]*\.\w+_root\.\w+_collapsed\s+\.\w+_railOnly\s*\{/)
+  // macOS glass sidebar: rail transparent, New Session glass fills (incl. collapsed), scroll fade hidden.
+  assert.match(text, /\[data-platform='darwin'\]\s+\.\w+_rail\s*\{\s*background:\s*transparent;/)
+  assert.match(text, /\.\w+_rail\s*\{[^}]*background:\s*var\(--dsw-specific-sidebar-fill\)/)
+  assert.match(text, /\[data-platform='darwin'\]\s+:where\(\.\w+_root:not\(\[role='dialog'\]\)\)\s+\.\w+_newSession\s*\{\s*transition:\s*background-color/)
+  assert.match(text, /\[data-platform='darwin'\]:not\(\[data-fullscreen\]\)\s+:where\(\.\w+_root:not\(\[role='dialog'\]\)\)\s+\.\w+_newSession\s*\{\s*background:\s*var\(--dsw-specific-sidebar-glass-fill\)/)
+  assert.match(text, /\[data-platform='darwin'\]:not\(\[data-fullscreen\]\)\s+:where\(\.\w+_root:not\(\[role='dialog'\]\)\)\.\w+_collapsed\s+\.\w+_newSession\s*\{\s*background:\s*var\(--dsw-specific-sidebar-glass-collapsed-fill\)/)
+  assert.match(text, /\[data-platform='darwin'\]\s+\.\w+_scrollFade\s*\{\s*opacity:\s*1;/)
+  assert.match(text, /\[data-platform='darwin'\]:not\(\[data-fullscreen\]\)\s+\.\w+_scrollFade\s*\{\s*opacity:\s*0;/)
+  assert.ok(text.includes('var(--dsw-specific-sidebar-glass-hover)'))
+  assert.ok(text.includes('var(--dsw-specific-sidebar-glass-collapsed-hover)'))
+  assert.match(text, /\.\w+_newSession\s*\{[^}]*background:\s*var\(--dsw-alias-button-elevated-fill\)/)
   assert.ok(source.includes('data-two-column-root'))
   assert.ok(source.includes('data-two-column-rail'))
   assert.ok(source.includes('sidebar.rail.list'))

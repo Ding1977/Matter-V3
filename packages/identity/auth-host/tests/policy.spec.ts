@@ -127,6 +127,7 @@ describe("Matter remote-access policy", () => {
       "matterIssues/getForEditor",
       "matterIssues/getSessions",
       "matterIssues/list",
+      "matterIssues/listBotStates",
       "matterIssues/listLabels",
       "matterIssues/listProperties",
       "matterProjects/get",

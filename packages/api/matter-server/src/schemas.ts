@@ -9,6 +9,7 @@
  */
 
 import type {
+  AnswerAskRequest,
   AppendBotTimelineRequest,
   CreateIssuePropertyRequest,
   CreateLabelRequest,
@@ -18,6 +19,7 @@ import type {
   IssueCustomValue,
   IssueListFilters,
   LinkDocumentRequest,
+  ListBotStatesRequest,
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
@@ -143,6 +145,20 @@ export const appendBotTimelineSchema = object<AppendBotTimelineRequest>({
       return value as unknown as AppendBotTimelineRequest["payload"]
     },
   },
+})
+
+/** `matterIssues/answerAsk` arguments. */
+export const answerAskSchema = object<AnswerAskRequest>({
+  requestId: string(),
+  issueId: string(),
+  askId: string(),
+  choices: optional(stringList()),
+  text: optional(string()),
+})
+
+/** `matterIssues/listBotStates` arguments. */
+export const listBotStatesSchema = object<ListBotStatesRequest>({
+  limit: optional(number()),
 })
 
 /** `matterIssues/create` arguments. */

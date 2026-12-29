@@ -8,6 +8,8 @@ import type { Context } from "@deepseek-ai/cordis"
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol"
 import { StorageError, type ActorContext } from "@matter/storage"
 import type {
+  AnswerAskRequest,
+  AnswerAskResult,
   AppendBotTimelineRequest,
   AppendBotTimelineResultDto,
   CreateIssuePropertyRequest,
@@ -18,6 +20,7 @@ import type {
   GetIssueActivityRequest,
   IssueActivityItemDto,
   IssueActivityPageDto,
+  IssueBotStateDto,
   IssueDetailDto,
   IssueDto,
   IssueEditorDto,
@@ -26,6 +29,7 @@ import type {
   IssuePropertyDto,
   LabelDto,
   LinkDocumentRequest,
+  ListBotStatesRequest,
   SetAssigneesRequest,
   SetStatusRequest,
   UpdateIssueContentRequest,
@@ -125,6 +129,28 @@ export class IssueRemoteService extends TypertRemoteService {
   @Remote("getActivity")
   async getActivity(request: GetIssueActivityRequest): Promise<IssueActivityPageDto> {
     return translate(() => this.service.getActivity({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
+  /**
+   * Answer one open `bots/ask` as the deployment owner; the first answer for an
+   * ask id wins and later attempts return `ask-already-answered`.
+   * @param request - issue, ask id, request id and the chosen keys and/or text.
+   * @returns the answer instant and whether the ask had already been answered.
+   */
+  @Remote("answerAsk")
+  async answerAsk(request: AnswerAskRequest): Promise<AnswerAskResult> {
+    return translate(() => this.service.answerAsk({ actor: this.resolveCaller(this.ctx.invocation) }, request))
+  }
+
+  /**
+   * Aggregate each issue's latest secondary state and unanswered ask from its
+   * `bots/*` activity rows, most recent bot activity first.
+   * @param request - optional result cap, defaults to 100.
+   * @returns per-issue secondary states visible to the caller.
+   */
+  @Remote("listBotStates")
+  async listBotStates(request?: ListBotStatesRequest): Promise<readonly IssueBotStateDto[]> {
+    return translate(() => this.service.listBotStates({ actor: this.resolveCaller(this.ctx.invocation) }, request ?? {}))
   }
 
   @Remote("getForEditor")

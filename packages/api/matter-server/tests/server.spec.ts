@@ -350,6 +350,72 @@ describe("standalone Matter server", () => {
     expect(forbiddenKey.body).toMatchObject({ ok: false, error: { code: "issue/invalid" } })
   })
 
+  it("serves bots/ask/state/answer over HTTP with owner-only answerAsk and listBotStates", async () => {
+    const seeded = seed()
+    const server = await serve(seeded)
+    const issue = await call(server, seeded.memberToken, "matterIssues/create", {
+      request: { requestId: "i1", title: "Bot ask", issueType: "task" },
+    })
+    const issueId = issue.body.value.id as string
+    const state = await call(server, seeded.memberToken, "matterIssues/appendBotTimeline", {
+      request: {
+        requestId: "st-1", issueId, sourceKind: "dsh-bot-state", sourceId: "sess:st:1",
+        event: "bots/state", actorId: "dsh:bot-1", at: 1_000,
+        payload: { state: "needs_you", by: "vela", since: 1_000 },
+      },
+    })
+    expect(state.body).toMatchObject({ ok: true, value: { duplicate: false, item: { eventType: "bots/state" } } })
+    const ask = await call(server, seeded.memberToken, "matterIssues/appendBotTimeline", {
+      request: {
+        requestId: "ask-1", issueId, sourceKind: "dsh-bot-ask", sourceId: "ask-1",
+        event: "bots/ask", actorId: "dsh:bot-1", at: 2_000,
+        payload: {
+          askId: "ask-1", question: "周四还是周五？",
+          options: [{ key: "thu", label: "周四" }, { key: "fri", label: "周五" }],
+          recommendedKey: "thu", multi: false, askFreeText: true, askedBy: "vela", askedAt: 2_000,
+        },
+      },
+    })
+    expect(ask.body).toMatchObject({ ok: true, value: { item: { kind: "ask", eventType: "bots/ask" } } })
+    const activity = await call(server, seeded.viewerToken, "matterIssues/getActivity", { request: { issueId, limit: 10 } })
+    expect(activity.body.value.items[0]).toMatchObject({ kind: "ask", eventType: "bots/ask" })
+    expect(JSON.parse(activity.body.value.items[0].payloadJson)).toMatchObject({
+      question: "周四还是周五？",
+      steps: [{ question: "周四", recommended: true }, { question: "周五" }],
+      total: 1,
+      answeredCount: 0,
+      state: "open",
+    })
+    const states = await call(server, seeded.viewerToken, "matterIssues/listBotStates", {})
+    expect(states.body).toMatchObject({
+      ok: true,
+      value: [{ issueId, issueTitle: "Bot ask", state: "needs_you", ask: { askId: "ask-1" } }],
+    })
+    const denied = await call(server, seeded.memberToken, "matterIssues/answerAsk", {
+      request: { requestId: "ans-1", issueId, askId: "ask-1", choices: ["thu"] },
+    })
+    expect(denied.body).toMatchObject({ ok: false, error: { code: "issue/forbidden" } })
+    const answered = await call(server, seeded.ownerToken, "matterIssues/answerAsk", {
+      request: { requestId: "ans-2", issueId, askId: "ask-1", choices: ["thu"], text: "顺便发版" },
+    })
+    expect(answered.body).toMatchObject({ ok: true, value: { ok: true, duplicate: false, answeredAt: expect.any(Number) } })
+    const duplicate = await call(server, seeded.ownerToken, "matterIssues/answerAsk", {
+      request: { requestId: "ans-3", issueId, askId: "ask-1", choices: ["fri"] },
+    })
+    expect(duplicate.body).toMatchObject({ ok: true, value: { ok: false, code: "ask-already-answered", duplicate: true } })
+    const after = await call(server, seeded.viewerToken, "matterIssues/listBotStates", {})
+    expect(after.body.value[0]).toMatchObject({ state: "working", issueId })
+    expect(after.body.value[0].ask).toBeUndefined()
+    const missing = await call(server, seeded.ownerToken, "matterIssues/answerAsk", {
+      request: { requestId: "ans-4", issueId, askId: "ask-404", choices: ["thu"] },
+    })
+    expect(missing.body).toMatchObject({ ok: false, error: { code: "issue/invalid", details: { field: "askId", reason: "ask-not-found" } } })
+    const viewerDenied = await call(server, seeded.viewerToken, "matterIssues/answerAsk", {
+      request: { requestId: "ans-5", issueId, askId: "ask-1", choices: ["thu"] },
+    })
+    expect(viewerDenied.body).toMatchObject({ ok: false, error: { code: "remote-access/denied", details: { action: "issue.write" } } })
+  })
+
   it("mirrors every controller Remote endpoint except the SSE stream", async () => {
     const root = join(import.meta.dirname, "..", "..", "..", "..")
     const declared: string[] = []

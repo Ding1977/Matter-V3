@@ -42,8 +42,13 @@ import type {
   IssueWriteResultDto,
   IssueIntentDto,
   ListIssueIntentsOptionsDto,
+  AnswerAskRequestDto,
+  AnswerAskResultDto,
+  IssueSecondaryStateDto,
 } from '../shared/remote-types.ts'
 import { BotMatter } from './matter.ts'
+import { composeIssueSecondaryStates, resolveIssueBotId } from './secondary-state.ts'
+import { truncateSummaryBytes } from './text.ts'
 import { BotAutomations } from './automations.ts'
 import type { Config } from './config.ts'
 import type { DshBotsDomain } from './domain.ts'
@@ -346,6 +351,84 @@ export class BotAdminService extends TypertRemoteService {
     return issueWriteResultDto(result)
   }
 
+  /**
+   * List per-issue secondary states (`working`/`waiting`/`needs_you`/`reviewing`)
+   * from Matter's `listBotStates`, composed with the owning Bot identity and
+   * live non-terminal WorkerRun reference from the local `dsh_bots` domain.
+   * Matter order (most recent bot activity first) is preserved; the cap is 100.
+   * An unconfigured Matter backend degrades to an empty list.
+   * @returns wire rows for the Bots summary/panels.
+   */
+  @Remote('listIssueStates')
+  async listIssueStates(): Promise<readonly IssueSecondaryStateDto[]> {
+    this.requireOwner()
+    return await this.readIssueStates()
+  }
+
+  /** Shared read path for `listIssueStates` and the pre-answer Bot hint. */
+  private async readIssueStates(): Promise<readonly IssueSecondaryStateDto[]> {
+    const domain = await this.openDomain()
+    if (!this.matter.isConfigured()) return []
+    let states
+    try {
+      states = await this.matter.listBotStates({ limit: 100 })
+    } catch (error) {
+      if (error instanceof RemoteError && error.code === BOT_ERROR_CODES.notReady) return []
+      throw error
+    }
+    return composeIssueSecondaryStates(states, domain)
+  }
+
+  /**
+   * Answer one open `bots/ask` as the local owner through Matter's `answerAsk`.
+   * On a first successful answer the owning Bot is woken with a bounded
+   * `question-answered` digest (idempotency key `answer:<issueId>:<askId>`);
+   * wake failures never fail the answer. A duplicate answer returns Matter's
+   * `{ok:false, code:'ask-already-answered', answeredAt}` unchanged.
+   * @param request - requestId, issue, ask, choices and/or text.
+   * @returns Matter's answer outcome mapped onto the wire DTO.
+   */
+  @Remote('answerAsk')
+  async answerAsk(request: AnswerAskRequestDto): Promise<AnswerAskResultDto> {
+    this.requireOwner()
+    if (typeof request !== 'object' || request === null) invalidField('request', 'must-be-object')
+    const requestId = this.store.validateRequestId(request.requestId)
+    if (typeof request.issueId !== 'string' || request.issueId.trim().length === 0) invalidField('issueId', 'required')
+    if (typeof request.askId !== 'string' || request.askId.trim().length === 0) invalidField('askId', 'required')
+    if (request.choices !== undefined && (!Array.isArray(request.choices) || request.choices.some(item => typeof item !== 'string' || item.trim().length === 0))) {
+      invalidField('choices', 'must-be-string-array')
+    }
+    if (request.text !== undefined && typeof request.text !== 'string') invalidField('text', 'must-be-string')
+    // Read the pre-answer state so the Bot fallback still sees `ask.askedBy`
+    // (Matter drops an answered ask from `listBotStates`) and the state actor.
+    let wakeHint: { readonly actorId?: string; readonly askedBy?: string } = {}
+    try {
+      const before = await this.readIssueStates().catch(() => [])
+      const state = before.find(item => item.issueId === request.issueId)
+      wakeHint = {
+        ...(state?.actorId === undefined ? {} : { actorId: state.actorId }),
+        ...(state?.ask?.askedBy === undefined ? {} : { askedBy: state.ask.askedBy }),
+      }
+    } catch {
+      // Pre-answer lookup is advisory; wake falls back to worker_runs.
+    }
+    const result = await this.matter.answerAsk({
+      requestId,
+      issueId: request.issueId,
+      askId: request.askId,
+      ...(request.choices === undefined ? {} : { choices: request.choices }),
+      ...(request.text === undefined ? {} : { text: request.text }),
+    })
+    if (result.ok) {
+      await this.wakeAnsweredBot(request.issueId, request.askId, request.choices, request.text, wakeHint)
+    }
+    return {
+      ok: result.ok,
+      ...(result.code === undefined ? {} : { code: result.code }),
+      ...(result.answeredAt === undefined ? {} : { answeredAt: result.answeredAt }),
+    }
+  }
+
   /** List Matter write intents recorded in `matter_intents`, in creation order. */
   @Remote('listIssueIntents')
   async listIssueIntents(options?: ListIssueIntentsOptionsDto): Promise<readonly IssueIntentDto[]> {
@@ -465,6 +548,65 @@ export class BotAdminService extends TypertRemoteService {
    */
   hasOptionalService(service: OptionalServiceName): boolean {
     return this.deps.optionalServices.isAvailable(service)
+  }
+
+  /**
+   * Wake the Bot that owns one issue after a first successful ask answer. The
+   * owning Bot resolves through the same fallback as `listIssueStates`
+   * (`actorId` from the issue's Matter state, latest `worker_runs`, then
+   * `ask.askedBy`); an unknown Bot skips the wake, and an enqueue failure is
+   * logged without failing the answer.
+   */
+  private async wakeAnsweredBot(
+    issueId: string,
+    askId: string,
+    choices: readonly string[] | undefined,
+    text: string | undefined,
+    hint: { readonly actorId?: string; readonly askedBy?: string },
+  ): Promise<void> {
+    try {
+      const domain = await this.openDomain()
+      const botId = resolveIssueBotId(domain, {
+        issueId,
+        ...(hint.actorId === undefined ? {} : { actorId: hint.actorId }),
+        ...(hint.askedBy === undefined ? {} : { askedBy: hint.askedBy }),
+      })
+      if (botId.length === 0) {
+        this.logBot('warn', `dsh-bots answerAsk: no Bot resolved for issue ${issueId}; skipping wake`)
+        return
+      }
+      const summary = [
+        ...(choices === undefined ? [] : [`选项=${choices.join(',')}`]),
+        ...(text === undefined ? [] : [`文字=${text}`]),
+      ].join('；')
+      const fact = truncateSummaryBytes(`老板已回答：${summary.length === 0 ? '（无内容）' : summary}`, 280)
+      await this.wake.enqueue({
+        botId,
+        issueId,
+        kind: 'question-answered',
+        idempotencyKey: `answer:${issueId}:${askId}`,
+        digestItem: {
+          issueId,
+          kind: 'bots/answer',
+          fact,
+          requiredAction: '读取该工单的最新 bots/answer 与状态后继续。',
+        },
+      })
+    } catch (error) {
+      this.logBot('warn', `dsh-bots answerAsk: wake enqueue failed for ${issueId}: ${error instanceof Error ? error.message : 'unknown'}`)
+    }
+  }
+
+  /** Best-effort log through the Cordis logger; never throws. */
+  private logBot(level: 'warn' | 'info' | 'debug', message: string): void {
+    try {
+      const logger = this.ctx.logger
+      if (level === 'warn') logger?.warn?.(message)
+      else if (level === 'info') logger?.info?.(message)
+      else logger?.debug?.(message)
+    } catch {
+      // Logging must never fail a Remote call.
+    }
   }
 
   /** Local-owner-only default: a non-owner principal never reaches storage. */

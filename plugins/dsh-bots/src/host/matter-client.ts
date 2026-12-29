@@ -29,6 +29,8 @@ export class MatterClientError extends Error {
   readonly status?: number
   readonly currentRev?: number
   readonly causeCode?: string
+  /** Structured Matter failure details (`field`/`reason`), when the endpoint envelope carried them. */
+  readonly details?: Readonly<Record<string, unknown>>
 
   constructor(
     code: MatterClientErrorCode,
@@ -38,6 +40,7 @@ export class MatterClientError extends Error {
       readonly status?: number
       readonly currentRev?: number
       readonly causeCode?: string
+      readonly details?: Readonly<Record<string, unknown>>
       readonly cause?: unknown
     } = {},
   ) {
@@ -48,6 +51,7 @@ export class MatterClientError extends Error {
     if (options.status !== undefined) this.status = options.status
     if (options.currentRev !== undefined) this.currentRev = options.currentRev
     if (options.causeCode !== undefined) this.causeCode = options.causeCode
+    if (options.details !== undefined) this.details = options.details
   }
 }
 
@@ -627,7 +631,11 @@ function mapEndpointError(code: string, message: string, details: Record<string,
     return new MatterClientError('matter/unauthorized', message || 'Matter rejected the Bot credential', { retryable: false, causeCode: code })
   }
   if (code === 'issue/invalid' || code === 'http/invalid-request' || code === 'gateway/bad-request') {
-    return new MatterClientError('matter/invalid', message || 'Matter rejected the request', { retryable: false, causeCode: code })
+    return new MatterClientError('matter/invalid', message || 'Matter rejected the request', {
+      retryable: false,
+      causeCode: code,
+      details,
+    })
   }
   if (code === 'http/too-large') {
     return new MatterClientError('matter/invalid', message || 'Matter rejected an oversized request', { retryable: false, causeCode: code })

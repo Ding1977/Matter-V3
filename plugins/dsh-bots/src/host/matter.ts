@@ -32,9 +32,15 @@ import { truncateSummaryBytes } from './text.ts'
 import {
   HttpMatterClient,
   MatterClientError,
+  type MatterActivityPage,
+  type MatterAnswerAskInput,
+  type MatterAnswerAskResult,
+  type MatterBotStateView,
   type MatterClient,
   type MatterEventFrame,
+  type MatterGetActivityInput,
   type MatterIssueView,
+  type MatterListBotStatesInput,
 } from './matter-client.ts'
 import { MatterEventConsumer, type MatterEventConsumerMode, type MatterEventTimers } from './matter-events.ts'
 import type { BotsLogger, BotsMetrics } from './metrics.ts'
@@ -747,6 +753,112 @@ export class BotMatter {
       return { issue, intent: confirmed, duplicate: false }
     } catch (error) {
       await this.recordIntentFailure(prepared.intent, error)
+      throw this.mapMatterError(error, { issueId: input.issueId, requestId: input.requestId })
+    }
+  }
+
+  /** Whether this bridge has a configured or injected Matter backend. */
+  hasBackend(): boolean {
+    return this.isConfigured()
+  }
+
+  /** Require the configured client, mapping an unconfigured backend to `bots/not-ready`. */
+  private async requireClient(): Promise<MatterClient> {
+    if (!this.isConfigured()) throw notReady('matter-not-configured')
+    return await this.getClient().catch((error: unknown) => { throw this.mapMatterError(error) })
+  }
+
+  /**
+   * List Matter's per-issue secondary states and unanswered asks.
+   * @param input - optional result cap (Matter defaults to 100).
+   * @returns rows ordered by most recent bot activity, newest first.
+   */
+  async listBotStates(input: MatterListBotStatesInput = {}): Promise<readonly MatterBotStateView[]> {
+    const client = await this.requireClient()
+    if (typeof client.listBotStates !== 'function') {
+      throw new RemoteError(BOT_ERROR_CODES.upstreamUnavailable, 'Matter client does not support listBotStates', { causeCode: 'matter/unsupported' })
+    }
+    try {
+      return await client.listBotStates(input)
+    } catch (error) {
+      throw this.mapMatterError(error)
+    }
+  }
+
+  /**
+   * Answer one open `bots/ask` through Matter's owner-only `answerAsk`.
+   * Failure codes come back in the result (`ask-not-found`, `invalid`,
+   * `forbidden`, `matter-unavailable`) instead of throwing, so callers map one
+   * stable shape to `AnswerAskResultDto`; a first answer already recorded for
+   * the ask returns `{ok:false, code:'ask-already-answered', duplicate:true}`.
+   * @param input - requestId, issue, ask, choices and/or text.
+   * @returns Matter's answer result (`ok`, `code`, `answeredAt`, `duplicate`).
+   */
+  async answerAsk(input: MatterAnswerAskInput): Promise<MatterAnswerAskResult> {
+    if (!this.isConfigured()) return { ok: false, code: 'matter-unavailable' }
+    let client: MatterClient
+    try {
+      client = await this.getClient()
+    } catch (error) {
+      const mapped = this.mapMatterError(error)
+      if (mapped.code === BOT_ERROR_CODES.forbidden) return { ok: false, code: 'forbidden' }
+      return { ok: false, code: 'matter-unavailable' }
+    }
+    if (typeof client.answerAsk !== 'function') return { ok: false, code: 'matter-unavailable' }
+    try {
+      return await client.answerAsk(input)
+    } catch (error) {
+      if (error instanceof MatterClientError) {
+        switch (error.code) {
+          case 'matter/invalid':
+          case 'matter/conflict':
+          case 'matter/unsupported':
+          case 'matter/tool':
+            return { ok: false, code: error.details?.reason === 'ask-not-found' ? 'ask-not-found' : 'invalid' }
+          case 'matter/not-found':
+            return { ok: false, code: 'ask-not-found' }
+          case 'matter/forbidden':
+          case 'matter/unauthorized':
+            return { ok: false, code: 'forbidden' }
+          case 'matter/unavailable':
+          case 'matter/not-ready':
+            return { ok: false, code: 'matter-unavailable' }
+        }
+      }
+      return { ok: false, code: 'matter-unavailable' }
+    }
+  }
+
+  /**
+   * Read one issue's local activity page, newest first.
+   * @param input - issue id, page size, and exclusive sequence cursor.
+   * @returns normalized activity items.
+   */
+  async getIssueActivity(input: MatterGetActivityInput): Promise<MatterActivityPage> {
+    const client = await this.requireClient()
+    if (typeof client.getActivity !== 'function') {
+      throw new RemoteError(BOT_ERROR_CODES.upstreamUnavailable, 'Matter client does not support getActivity', { causeCode: 'matter/unsupported' })
+    }
+    try {
+      return await client.getActivity(input)
+    } catch (error) {
+      throw this.mapMatterError(error, { issueId: input.issueId })
+    }
+  }
+
+  /**
+   * Append one bot timeline row (step, report, state, ask, answer, or wait)
+   * directly through Matter's `appendBotTimeline`; `requestId` and uid are
+   * idempotent on the Matter side.
+   */
+  async appendBotTimeline(input: Parameters<NonNullable<MatterClient['appendBotTimeline']>>[0]): Promise<{ readonly seq: number; readonly eventType: string; readonly duplicate: boolean }> {
+    const client = await this.requireClient()
+    if (typeof client.appendBotTimeline !== 'function') {
+      throw new RemoteError(BOT_ERROR_CODES.upstreamUnavailable, 'Matter client does not support appendBotTimeline', { causeCode: 'matter/unsupported' })
+    }
+    try {
+      return await client.appendBotTimeline(input)
+    } catch (error) {
       throw this.mapMatterError(error, { issueId: input.issueId, requestId: input.requestId })
     }
   }

@@ -11,6 +11,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -56,6 +57,79 @@ const LAUNCHCTL_TIMEOUT_MS = 2_000
 const MATTER_TITLE = /matter[\s-]*v3/i
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 export const DEFAULT_TARGET_BOT = 'linmo'
+/** Default fixed target workspace: the Matter team group-chat folder workspace. */
+export const DEFAULT_TARGET_WORKTREE = 'folder:c7a869ef-7d44-4371-84f0-c95966918fce'
+/**
+ * Placeholder suffix a user can leave in the legacy Web profile (`profiles/web`) to keep the
+ * plugin from overwriting it: when `<file>.bak-matter-v3` exists as a directory (or any
+ * non-regular file), the sync is skipped and the placeholder is left untouched.
+ */
+export const PROFILE_PLACEHOLDER_SUFFIX = '.bak-matter-v3'
+
+/** Plugin settings declared in orca-plugin.json (`settings.get`); every field is optional. */
+export interface MatterPanelSettings {
+  worktree?: string
+  bot?: string
+  dshApp?: string
+  dshBin?: string
+  dshHome?: string
+  syncProfile?: boolean
+}
+
+/** Defaults matching the manifest declarations, used when `settings.get` is unavailable. */
+export const DEFAULT_SETTINGS: Readonly<MatterPanelSettings> = {
+  worktree: DEFAULT_TARGET_WORKTREE,
+  bot: DEFAULT_TARGET_BOT,
+  dshApp: '',
+  dshBin: '',
+  dshHome: '',
+  syncProfile: true
+}
+
+/** Keep only known settings with the declared types; unknown keys and wrong types are ignored. */
+export function parsePanelSettings(raw: unknown): MatterPanelSettings {
+  if (!isRecord(raw)) return {}
+  const out: MatterPanelSettings = {}
+  const readString = (key: 'worktree' | 'bot' | 'dshApp' | 'dshBin' | 'dshHome'): void => {
+    const value = raw[key]
+    if (typeof value === 'string') out[key] = value.trim()
+  }
+  readString('worktree')
+  readString('bot')
+  readString('dshApp')
+  readString('dshBin')
+  readString('dshHome')
+  if (typeof raw.syncProfile === 'boolean') out.syncProfile = raw.syncProfile
+  return out
+}
+
+/**
+ * Reads the plugin's own settings once when the worker activates. Falls back to the manifest
+ * defaults when `settings.get` is missing or throws, and says so in the plugin log.
+ */
+export async function loadPanelSettings(orca: OrcaWorkerApi): Promise<MatterPanelSettings> {
+  const defaults: MatterPanelSettings = { ...DEFAULT_SETTINGS }
+  const log = (message: string): void => {
+    try {
+      orca.log(redactSecrets(message))
+    } catch {
+      // Logging is cosmetic.
+    }
+  }
+  try {
+    const has = typeof orca.host?.has === 'function' ? orca.host.has('settings.get') : true
+    if (!has) {
+      log('Matter v3: 当前 Orca 不提供 settings.get，使用默认设置与环境变量。')
+      return defaults
+    }
+    const result = await orca.host.call('settings.get', {})
+    const raw = isRecord(result) && isRecord(result.settings) ? result.settings : result
+    return { ...defaults, ...parsePanelSettings(raw) }
+  } catch (error) {
+    log(`Matter v3: 读取插件设置失败，已回退默认设置与环境变量：${sanitizeError(error)}`)
+    return defaults
+  }
+}
 
 export interface MatterTokenSources {
   env: Record<string, string | undefined>
@@ -281,16 +355,32 @@ export interface MatterV3Config {
   stateFile: string
 }
 
-/** Resolve the launcher configuration from environment variables without touching the network. */
-export function resolveConfig(env: Record<string, string | undefined>, home = homedir()): MatterV3Config {
-  const rawApp = env.MATTER_PANEL_DSH_APP?.trim()
+function readSyncFlag(raw: string | undefined): boolean | null {
+  const value = (raw ?? '').trim().toLowerCase()
+  if (!value) return null
+  return !(value === '0' || value === 'false' || value === 'off' || value === 'no')
+}
+
+/**
+ * Resolve the launcher configuration. Precedence per field: environment variable (legacy,
+ * backward compatible) > plugin setting > code default.
+ */
+export function resolveConfig(
+  env: Record<string, string | undefined>,
+  home = homedir(),
+  settings: MatterPanelSettings = {}
+): MatterV3Config {
+  const rawApp = env.MATTER_PANEL_DSH_APP?.trim() || settings.dshApp?.trim()
   const dshApp = rawApp ? expandHome(rawApp, home) : DEFAULT_DSH_APP
-  const rawBin = env.MATTER_PANEL_DSH_BIN?.trim()
+  const rawBin = env.MATTER_PANEL_DSH_BIN?.trim() || settings.dshBin?.trim()
   const dshBin = rawBin ? expandHome(rawBin, home) : binPathForApp(dshApp)
-  const rawHome = env.MATTER_PANEL_DSH_HOME?.trim() || env.DSH_HOME?.trim()
+  const rawHome =
+    env.MATTER_PANEL_DSH_HOME?.trim() || env.DSH_HOME?.trim() || settings.dshHome?.trim()
   const dshHome = rawHome ? expandHome(rawHome, home) : join(home, '.dsh')
-  const syncFlag = (env.MATTER_PANEL_SYNC_PROFILE ?? '').trim().toLowerCase()
-  const syncProfile = !(syncFlag === '0' || syncFlag === 'false' || syncFlag === 'off' || syncFlag === 'no')
+  const envSync = readSyncFlag(env.MATTER_PANEL_SYNC_PROFILE)
+  const syncProfile =
+    envSync ??
+    (typeof settings.syncProfile === 'boolean' ? settings.syncProfile : DEFAULT_SETTINGS.syncProfile === true)
   const rawStateDir = env.MATTER_PANEL_STATE_DIR?.trim()
   const userData = env.ORCA_USER_DATA_PATH?.trim() || join(home, '.orca')
   const stateDir = rawStateDir ? expandHome(rawStateDir, home) : join(userData, 'matter-v3-panel')
@@ -378,6 +468,29 @@ export interface SyncProfileResult {
   nodeModules: number
   copiedPatch: boolean
   webDir: string
+  /** True when the user's placeholder prevented writing anything to the Web profile. */
+  skipped?: boolean
+}
+
+/**
+ * True when a `<file>.bak-matter-v3` placeholder exists as a directory or other non-regular
+ * file. Users leave such placeholders in `profiles/web` to keep the legacy profile sync from
+ * touching that directory; the plugin never deletes, moves or rewrites them.
+ */
+function hasProfilePlaceholder(webDir: string): boolean {
+  const candidates = [
+    join(webDir, `package.json${PROFILE_PLACEHOLDER_SUFFIX}`),
+    join(webDir, `cordis.patch.yml${PROFILE_PLACEHOLDER_SUFFIX}`)
+  ]
+  for (const candidate of candidates) {
+    try {
+      const info = lstatSync(candidate)
+      if (!info.isFile()) return true
+    } catch {
+      // No placeholder at this path.
+    }
+  }
+  return false
 }
 
 function readJsonFile(file: string): Record<string, unknown> {
@@ -413,6 +526,19 @@ function writePrivateWithBackup(file: string, text: string): void {
 export function syncWebProfile(options: SyncProfileOptions): SyncProfileResult {
   const desktopDir = options.desktopDir ?? join(options.dshHome, 'profiles', 'desktop')
   const webDir = options.webDir ?? join(options.dshHome, 'profiles', 'web')
+  // A `<file>.bak-matter-v3` directory in `profiles/web` is the user's opt-out placeholder; leave
+  // it (and the whole profile) untouched and tell the caller the sync was skipped.
+  if (hasProfilePlaceholder(webDir)) {
+    return {
+      summary: `matter-v3: skipped sync because ${webDir} keeps a ${PROFILE_PLACEHOLDER_SUFFIX} placeholder`,
+      bundles: 0,
+      dependencies: 0,
+      nodeModules: 0,
+      copiedPatch: false,
+      webDir,
+      skipped: true
+    }
+  }
   const desktopPkgFile = join(desktopDir, 'package.json')
   const desktopPatchFile = join(desktopDir, 'cordis.patch.yml')
   if (!existsSync(desktopPkgFile)) {
@@ -742,9 +868,9 @@ export interface WorktreeTarget {
   selector: string | null
   workspaceId?: string
   error?: string
-  /** Where the selector came from: fixed env config, discovered bot Home Chat, or focused fallback. */
+  /** Where the selector came from: fixed settings/env config, discovered bot Home Chat, or focused fallback. */
   source?: 'configured' | 'bot-home' | 'focused'
-  /** Display name for user-facing copy, such as `linmo 工作区（Home Chat 所在文件夹）`. */
+  /** Display name for user-facing copy, such as `固定工作区（Matter team）`. */
   label?: string
   /** Chinese notice when the fixed target cannot be resolved and the focused workspace is used. */
   notice?: string
@@ -757,6 +883,8 @@ export interface SyncOutcome {
 export interface ServiceDeps {
   env: Record<string, string | undefined>
   home?: string
+  /** Plugin settings from `settings.get`; environment variables still win over these. */
+  settings?: MatterPanelSettings
   now?: () => number
   spawnDsh: (config: MatterV3Config) => DshProcessHandle
   runCli: (args: string[], timeoutMs?: number) => Promise<CliResult>
@@ -846,7 +974,7 @@ function hasMatterTitle(tab: TabInfo): boolean {
 }
 
 export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
-  const config = resolveConfig(deps.env, deps.home)
+  const config = resolveConfig(deps.env, deps.home, deps.settings)
   const now = deps.now ?? (() => Date.now())
   const wait = deps.wait ?? defaultSleep
   const isAlive = deps.isProcessAlive ?? defaultIsProcessAlive
@@ -864,6 +992,13 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
   let warning: string | null = null
   let disposed = false
   let knownPorts: number[] = []
+  let lastTarget: { label: string; selector: string } | null = null
+
+  function targetSummary(target: WorktreeTarget | null): { label: string; selector: string } | null {
+    const label = target?.label?.trim()
+    if (!target?.selector || !label) return null
+    return { label, selector: target.selector }
+  }
 
   function currentDsh(): DshState {
     if (phase === 'running') return runtime && !runtime.exited ? 'running' : 'error'
@@ -1138,20 +1273,31 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     }
   }
 
-  function pickReusableTab(tabs: TabInfo[], rt: Runtime | null): TabInfo | null {
+  function isMatterTab(tab: TabInfo): boolean {
+    if (currentTabId && tab.pageId === currentTabId) return true
+    const ports = new Set<number>()
+    if (runtime && !runtime.exited) ports.add(runtime.port)
+    for (const port of knownPorts) ports.add(port)
+    const port = localTabPort(tab)
+    if (port !== null && ports.has(port)) return true
+    return hasMatterTitle(tab)
+  }
+
+  /** Matter v3 tabs that belong to the target workspace; only these are ever reused or focused. */
+  function pickReusableTab(tabs: TabInfo[], target: WorktreeTarget | null): TabInfo | null {
+    if (!target?.selector) return null
+    const inTarget = tabs.filter((tab) => isMatterTab(tab) && tabMatchesTarget(tab, target))
+    if (inTarget.length === 0) return null
     if (currentTabId) {
-      const current = tabs.find((tab) => tab.pageId === currentTabId)
+      const current = inTarget.find((tab) => tab.pageId === currentTabId)
       if (current) return current
     }
-    const ports = new Set<number>()
-    if (rt) ports.add(rt.port)
-    for (const port of knownPorts) ports.add(port)
-    const byPort = tabs.find((tab) => {
-      const port = localTabPort(tab)
-      return port !== null && ports.has(port)
-    })
-    if (byPort) return byPort
-    return tabs.find((tab) => hasMatterTitle(tab)) ?? null
+    return inTarget[0]
+  }
+
+  /** Matter v3 tabs outside the target workspace: reported, never reused, focused or killed. */
+  function pickOtherTabs(tabs: TabInfo[], target: WorktreeTarget): TabInfo[] {
+    return tabs.filter((tab) => isMatterTab(tab) && !tabMatchesTarget(tab, target))
   }
 
   async function getStatus(checkTab: boolean): Promise<MatterLauncherStatus> {
@@ -1159,8 +1305,15 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     let tab: TabState = tabState
     if (checkTab && !disposed) {
       const listed = await listTabs()
+      let target: WorktreeTarget | null = null
+      try {
+        target = await deps.getWorktree()
+      } catch {
+        target = null
+      }
+      lastTarget = targetSummary(target)
       if (listed.ok) {
-        const found = pickReusableTab(listed.tabs, runtime && !runtime.exited ? runtime : null)
+        const found = target?.selector ? pickReusableTab(listed.tabs, target) : null
         tab = found ? 'open' : 'none'
         tabState = tab
       } else {
@@ -1168,7 +1321,12 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
         tabState = 'unknown'
       }
     }
-    return { dsh, tab, detail: detail ? redactSecrets(detail) : null }
+    return {
+      dsh,
+      tab,
+      detail: detail ? redactSecrets(detail) : null,
+      ...(lastTarget ? { target: lastTarget } : {})
+    }
   }
 
   function recordFailure(message: string): MatterOpenResult {
@@ -1179,7 +1337,12 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     return {
       outcome: 'error',
       message: safe,
-      status: { dsh: currentDsh(), tab: tabState, detail: safe }
+      status: {
+        dsh: currentDsh(),
+        tab: tabState,
+        detail: safe,
+        ...(lastTarget ? { target: lastTarget } : {})
+      }
     }
   }
 
@@ -1191,21 +1354,16 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     return tabSelector !== null && tabSelector === target.selector
   }
 
-  async function focusTab(pageId: string, targetSelector: string): Promise<{ inTarget: boolean }> {
+  async function focusTab(pageId: string, targetSelector: string): Promise<void> {
+    // Only in-target tabs reach here (pickReusableTab filters by the target workspace), so a
+    // scoped switch is always the right ask and there is no global fallback to another worktree.
     const scoped = await deps.runCli(
       ['tab', 'switch', '--page', pageId, '--focus', '--worktree', targetSelector, '--json'],
       CLI_TIMEOUT_MS
     )
-    if (scoped.ok) return { inTarget: true }
-    // Page ids are global; `--worktree` only validates the tab's owning worktree. When the
-    // reused tab lives elsewhere the scoped switch fails with browser_tab_not_found, so fall
-    // back to a global switch that still focuses the existing tab in its own worktree.
-    const global = await deps.runCli(
-      ['tab', 'switch', '--page', pageId, '--focus', '--json'],
-      CLI_TIMEOUT_MS
-    )
-    if (global.ok) return { inTarget: false }
-    throw new Error(`无法聚焦 Matter v3 标签页：${global.error ?? scoped.error ?? '未知错误'}`)
+    if (!scoped.ok) {
+      throw new Error(`无法聚焦 Matter v3 标签页：${scoped.error ?? '未知错误'}`)
+    }
   }
 
   async function openTabAt(selector: string, url: string): Promise<string> {
@@ -1233,33 +1391,32 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
       return recordFailure(fallbackNotice ? `${base}（${fallbackNotice}）` : base)
     }
     const targetLabel = target.label?.trim() || '目标工作区'
+    lastTarget = targetSummary(target)
+    const otherTabsNotice = (others: TabInfo[]): string | null => {
+      if (others.length === 0) return null
+      return `另有 ${others.length} 个 Matter v3 标签页在其它工作区（未动它）。`
+    }
+    let others: TabInfo[] = []
     const detailForOpen = (): string | null => {
-      const parts = [warning, fallbackNotice].filter((part): part is string => Boolean(part))
+      const parts = [warning, fallbackNotice, otherTabsNotice(others)].filter(
+        (part): part is string => Boolean(part)
+      )
       return parts.length ? redactSecrets(parts.join('；')) : null
     }
-    const withNotice = (message: string): string =>
-      fallbackNotice ? `${message} ${fallbackNotice}` : message
-    const reusedMessage = (existing: TabInfo, focus: { inTarget: boolean }, reloaded: boolean): string => {
-      const inTarget = focus.inTarget || tabMatchesTarget(existing, target)
-      if (!inTarget) {
-        const base = reloaded
-          ? `已复用并聚焦原有工作区的 Matter v3 标签页（不在 ${targetLabel}）；关闭该标签页后再次点击会在 ${targetLabel} 重新打开。`
-          : `已复用并聚焦原有工作区的 Matter v3 标签页（不在 ${targetLabel}）；关闭该标签页后再次点击会在 ${targetLabel} 新开。`
-        return withNotice(base)
-      }
-      return withNotice(
-        reloaded
-          ? `已复用 ${targetLabel} 的 Matter v3 标签页并重新载入页面。`
-          : `已复用并聚焦 ${targetLabel} 的 Matter v3 标签页。`
-      )
+    const notesFor = (othersList: TabInfo[]): string | null => {
+      const parts = [fallbackNotice, otherTabsNotice(othersList)].filter((part): part is string => Boolean(part))
+      return parts.length ? parts.join('；') : null
     }
+    const appendNote = (message: string, note: string | null): string =>
+      note ? `${message} ${note}` : message
     try {
       const listedBefore = await listTabs()
       if (!listedBefore.ok) {
         throw new Error(`无法查询 Orca 内置浏览器标签页：${listedBefore.error}`)
       }
+      others = pickOtherTabs(listedBefore.tabs, target)
       const rt = await ensureRuntime()
-      const existing = pickReusableTab(listedBefore.tabs, rt)
+      const existing = pickReusableTab(listedBefore.tabs, target)
       if (existing) {
         const sameLivePort = rt.openedOnce && localTabPort(existing) === rt.port
         if (!sameLivePort) {
@@ -1280,11 +1437,11 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
             currentTabId = existing.pageId
             tabState = 'open'
             detail = detailForOpen()
-            const focus = await focusTab(existing.pageId, target.selector)
+            await focusTab(existing.pageId, target.selector)
             publishStatusBar()
             return {
               outcome: 'reused',
-              message: reusedMessage(existing, focus, true),
+              message: appendNote(`已复用 ${targetLabel} 的 Matter v3 标签页并重新载入页面。`, notesFor(others)),
               status: await getStatus(false)
             }
           }
@@ -1292,11 +1449,11 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
           currentTabId = existing.pageId
           tabState = 'open'
           detail = detailForOpen()
-          const focus = await focusTab(existing.pageId, target.selector)
+          await focusTab(existing.pageId, target.selector)
           publishStatusBar()
           return {
             outcome: 'reused',
-            message: reusedMessage(existing, focus, false),
+            message: appendNote(`已复用并聚焦 ${targetLabel} 的 Matter v3 标签页。`, notesFor(others)),
             status: await getStatus(false)
           }
         }
@@ -1312,10 +1469,11 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
       publishStatusBar()
       return {
         outcome: 'opened',
-        message: withNotice(
+        message: appendNote(
           reopeningWithSession
             ? `Matter v3 已在 Orca 内置浏览器的新标签页中打开（${targetLabel}）。`
-            : `Matter v3 已在 Orca 内置浏览器中打开（${targetLabel}）。`
+            : `Matter v3 已在 Orca 内置浏览器中打开（${targetLabel}）。`,
+          notesFor(others)
         ),
         status: await getStatus(false)
       }
@@ -1329,7 +1487,12 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
       return Promise.resolve({
         outcome: 'error',
         message: '插件正在停止，无法打开 Matter v3。',
-        status: { dsh: currentDsh(), tab: tabState, detail: null }
+        status: {
+          dsh: currentDsh(),
+          tab: tabState,
+          detail: null,
+          ...(lastTarget ? { target: lastTarget } : {})
+        }
       })
     }
     if (opening) return opening
@@ -1345,7 +1508,12 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     try {
       return await getStatus(!disposed)
     } catch (error) {
-      return { dsh: currentDsh(), tab: 'unknown', detail: sanitizeError(error) }
+      return {
+        dsh: currentDsh(),
+        tab: 'unknown',
+        detail: sanitizeError(error),
+        ...(lastTarget ? { target: lastTarget } : {})
+      }
     }
   }
 
@@ -1502,34 +1670,51 @@ async function discoverBotHomeWorktree(
 export interface ResolveTargetOptions {
   env: Record<string, string | undefined>
   runCli: (args: string[], timeoutMs?: number) => Promise<CliResult>
+  /** Plugin settings from `settings.get`; env variables still win over them. */
+  settings?: MatterPanelSettings
 }
 
+const TARGET_HINT = '可在插件设置「固定目标工作区」或环境变量 MATTER_PANEL_WORKTREE 中配置固定工作区选择器。'
+
 /**
- * Resolves the fixed worktree where new Matter v3 tabs open:
- * 1. `MATTER_PANEL_WORKTREE` (an explicit Orca selector or absolute path),
- * 2. the Home Chat worktree of `MATTER_PANEL_BOT` (default `linmo`), discovered through
- *    `orca bot chats --bot <bot> --json` and `orca agent list --json`,
- * 3. the currently focused worktree, with a Chinese notice explaining the fallback.
+ * Resolves the fixed worktree where new Matter v3 tabs open. Precedence:
+ * 1. `MATTER_PANEL_WORKTREE` env (legacy override),
+ * 2. `settings.worktree` (plugin setting; default is the Matter team group-chat folder),
+ * 3. the Home Chat worktree of the bot (`MATTER_PANEL_BOT` env > `settings.bot` > `linmo`),
+ *    discovered through `orca bot chats --bot <bot> --json` and `orca agent list --json`,
+ * 4. the currently focused worktree, with a Chinese notice explaining the fallback.
  */
 export async function resolveTargetWorktree(
   orca: OrcaWorkerApi,
   options: ResolveTargetOptions
 ): Promise<WorktreeTarget> {
   const env = options.env
-  const bot = env.MATTER_PANEL_BOT?.trim() || DEFAULT_TARGET_BOT
-  const configuredRaw = env.MATTER_PANEL_WORKTREE?.trim()
+  const settings = options.settings === undefined ? { ...DEFAULT_SETTINGS } : options.settings
+  const envBot = env.MATTER_PANEL_BOT?.trim()
+  const settingBot = settings.bot?.trim()
+  const bot = envBot || settingBot || DEFAULT_TARGET_BOT
+  const envWorktree = env.MATTER_PANEL_WORKTREE?.trim()
+  const settingWorktree = settings.worktree?.trim()
+  const configuredRaw = envWorktree || settingWorktree
   if (configuredRaw) {
+    const label =
+      envWorktree
+        ? '固定工作区（MATTER_PANEL_WORKTREE 指定）'
+        : configuredRaw === DEFAULT_TARGET_WORKTREE
+          ? '固定工作区（Matter team）'
+          : '固定工作区（插件设置）'
     const selector = normalizeConfiguredSelector(configuredRaw)
     if (selector) {
       return {
         selector,
         workspaceId: selector,
         source: 'configured',
-        label: '固定工作区（MATTER_PANEL_WORKTREE 指定）'
+        label
       }
     }
     const fallback = await resolveFocusedWorktree(orca)
-    const notice = 'MATTER_PANEL_WORKTREE 不是有效的 Orca 工作区选择器（示例：folder:<id>、id:<repo>::<path>、path:/abs/path）；已回退到当前聚焦工作区打开 Matter v3。'
+    const settingName = envWorktree ? 'MATTER_PANEL_WORKTREE' : '插件设置「固定目标工作区」'
+    const notice = `${settingName} 不是有效的 Orca 工作区选择器（示例：folder:<id>、id:<repo>::<path>、path:/abs/path）；已回退到当前聚焦工作区打开 Matter v3。`
     if (!fallback.selector) {
       return {
         ...fallback,
@@ -1556,32 +1741,30 @@ export async function resolveTargetWorktree(
   }
   const fallback = await resolveFocusedWorktree(orca)
   const detail = discoveryError || `未找到 ${bot} 的 Home Chat 工作区`
-  const hint = '可在环境变量 MATTER_PANEL_WORKTREE 中配置固定工作区选择器。'
   if (!fallback.selector) {
     return {
       ...fallback,
       source: 'focused',
-      notice: `无法定位 ${bot} 的固定工作区（Home Chat）：${detail}；${hint}`
+      notice: `无法定位 ${bot} 的固定工作区（Home Chat）：${detail}；${TARGET_HINT}`
     }
   }
   return {
     ...fallback,
     source: 'focused',
     label: '当前聚焦工作区',
-    notice: `无法定位 ${bot} 的固定工作区（Home Chat）：${detail}；已回退到当前聚焦工作区打开 Matter v3。${hint}`
+    notice: `无法定位 ${bot} 的固定工作区（Home Chat）：${detail}；已回退到当前聚焦工作区打开 Matter v3。${TARGET_HINT}`
   }
 }
 
-function statusBarText(status: MatterLauncherStatus, bot = DEFAULT_TARGET_BOT): string {
+function statusBarText(status: MatterLauncherStatus): string {
   if (status.dsh === 'starting') return 'Matter v3 · 启动中…'
   if (status.dsh === 'error') return 'Matter v3 · 启动失败'
-  if (status.dsh === 'running' && status.tab === 'open') return `Matter v3 · 已打开（${bot} 工作区）`
+  if (status.dsh === 'running' && status.tab === 'open') return 'Matter v3 · 已打开'
   return 'Matter v3'
 }
 
-function createWorkerDeps(orca: OrcaWorkerApi): ServiceDeps {
+function createWorkerDeps(orca: OrcaWorkerApi, settings: MatterPanelSettings = {}): ServiceDeps {
   const env = process.env
-  const bot = env.MATTER_PANEL_BOT?.trim() || DEFAULT_TARGET_BOT
   const runCli = async (args: string[], timeoutMs?: number): Promise<CliResult> => {
     const cli = resolveOrcaCli(env)
     if (!cli) {
@@ -1595,15 +1778,18 @@ function createWorkerDeps(orca: OrcaWorkerApi): ServiceDeps {
   return {
     env,
     home: homedir(),
+    settings,
     now: () => Date.now(),
     spawnDsh: spawnDshProcess,
     runCli,
-    getWorktree: () => resolveTargetWorktree(orca, { env, runCli }),
+    getWorktree: () => resolveTargetWorktree(orca, { env, runCli, settings }),
     syncProfile: async (config) => {
       if (!config.syncProfile) return {}
       try {
-        syncWebProfile({ dshHome: config.dshHome })
-        return {}
+        const synced = syncWebProfile({ dshHome: config.dshHome })
+        return synced.skipped
+          ? { warning: `检测到 ${PROFILE_PLACEHOLDER_SUFFIX} 占位，已跳过 profile 同步，继续使用现有 Web 配置。` }
+          : {}
       } catch (error) {
         return { warning: `配置同步失败，已使用现有 Web 配置：${sanitizeError(error)}` }
       }
@@ -1626,12 +1812,12 @@ function createWorkerDeps(orca: OrcaWorkerApi): ServiceDeps {
               : 'neutral'
       const tooltip = status.detail
         ? `Matter v3：${truncateText(status.detail, 120)}`
-        : `打开 Matter v3（DSH Web，固定开在 ${bot} 工作区）`
+        : '打开 Matter v3（固定开在设置的固定工作区，默认 Matter team）'
       try {
         void orca.host
           .call('statusBar.update', {
             id: STATUS_BAR_ID,
-            text: statusBarText(status, bot),
+            text: statusBarText(status),
             tone,
             tooltip
           })
@@ -1643,8 +1829,9 @@ function createWorkerDeps(orca: OrcaWorkerApi): ServiceDeps {
   }
 }
 
-export default function activate(orca: OrcaWorkerApi): void {
-  const service = createMatterV3Service(createWorkerDeps(orca))
+export default async function activate(orca: OrcaWorkerApi): Promise<void> {
+  const settings = await loadPanelSettings(orca)
+  const service = createMatterV3Service(createWorkerDeps(orca, settings))
   activeService = service
   orca.panels.handle('matter.status', () => service.status())
   orca.panels.handle('matter.open', () => service.open())

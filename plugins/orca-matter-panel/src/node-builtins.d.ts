@@ -4,6 +4,7 @@ declare module 'node:fs' {
   export interface Stats {
     isFile(): boolean
     isSymbolicLink(): boolean
+    isDirectory?(): boolean
     mode: number
   }
   export function existsSync(path: string): boolean

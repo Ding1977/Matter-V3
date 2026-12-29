@@ -4,7 +4,7 @@ import { defineCheck } from 'orca/testing'
 
 const openedResult = {
   outcome: 'opened' as const,
-  message: 'Matter v3 已在 Orca 内置浏览器中打开（linmo 工作区（Home Chat 所在文件夹））。',
+  message: 'Matter v3 已在 Orca 内置浏览器中打开（固定工作区（Matter team））。',
   status: { dsh: 'running' as const, tab: 'open' as const, detail: null }
 }
 

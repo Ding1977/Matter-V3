@@ -58,7 +58,7 @@
 
 ## 8. 退役清单
 
-- **LLM 域（`packages/llm/*`，16 个包）**：`llm-accounting`、`llm-agent`、`llm-agent-host`、`llm-agent-qoder`、`llm-agent-trae`、`llm-agent-workbuddy`、`llm-balance`、`llm-catalog`、`llm-catalog-kit`、`llm-credentials`（仅 main 工作区残留 `lib/`，未入库）、`llm-gateway`、`llm-ledger`、`llm-price-modelsdev`、`llm-price-upstream`、`llm-pricing`、`llm-serving`；已退役。
+- **LLM 域（`packages/llm/*` 共 15 包）**：`llm-accounting`、`llm-agent`、`llm-agent-host`、`llm-agent-qoder`、`llm-agent-trae`、`llm-agent-workbuddy`、`llm-balance`、`llm-catalog`、`llm-catalog-kit`、`llm-gateway`、`llm-ledger`、`llm-price-modelsdev`、`llm-price-upstream`、`llm-pricing`、`llm-serving`；已退役，不属现役地图。
 - **连带退役**：`@matter/ui-llm`、`@matter/llm-controller`、`@matter/llm-accounting-controller`、`@matter/llm-e2e`（均无 profile 挂载）；[`subsystems/llm.md`](subsystems/llm.md) 为退役参考。
 - **无运行面接入**：`@matter/presence`、`@matter/sync-github`、`@matter/tool-project` 无依赖/挂载/进程引用；`@matter/agent-channel-worker` 仅 `scripts/agent-channel/worker.ts` 部署入口引用，无挂载/进程。
 

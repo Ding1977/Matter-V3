@@ -134,6 +134,7 @@ test("syncs the Matter Web bundles and host/client packages from Desktop node_mo
             "@deepseek-ai/dsh-web-app",
             "@deepseek-ai/dsh-desktop-host",
             "@matter/dsh-calendar",
+            "@matter/ui-appearance",
           ],
         },
       },
@@ -179,6 +180,7 @@ test("syncs the Matter Web bundles and host/client packages from Desktop node_mo
       dependencies: Record<string, string>
     }
     assert.ok(pkg.dsh.profile.bundles.includes("@matter/ui-matter"))
+    assert.ok(pkg.dsh.profile.bundles.includes("@matter/ui-appearance"))
     assert.equal(pkg.dsh.profile.bundles.includes("@matter/ui-workspace-hub"), false)
     assert.equal(pkg.dsh.profile.bundles.includes("@matter/desktop-only"), false)
     for (const name of linked) {

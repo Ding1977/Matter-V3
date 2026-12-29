@@ -8,7 +8,9 @@ The package ships the DSH default plus all 47 OpenCode themes, with OpenCode fir
 
 ## Use this package
 
-The Host assembly must mount the package's Host entry so the index can carry the selected tokens and pin the browser tab title to `Matter v3`. The Client assembly must inject `slots`, `locale`, `configForms`, and `theme`; without the official theme service the row still renders, but no token layer is applied.
+This package is a standard DSH bundle: `dsh.bundle.patch` points at `cordis.patch.yml`, which inserts the `ui-appearance` row (`@matter/ui-appearance`). Install it into a profile by adding the package directory in DSH's Plugins → Add plugin, or by adding the package to the profile's `dsh.profile.bundles`; the profile no longer needs a hand-written `insert` row. Its plugin page uses `locale/en.json`, `locale/zh.json`, and `icon.svg`; runtime files are listed in `package.json` `files`.
+
+The bundle contributes only the Host settings namespace and the `settings.general.item` row inside Settings → General. It adds no `main` panel and no `sidebar.panellist` navigation entry. The Host assembly must mount the package's Host entry so the index can carry the selected tokens and pin the browser tab title to `Matter v3`. The Client assembly must inject `slots`, `locale`, `configForms`, and `theme`; without the official theme service the row still renders, but no token layer is applied.
 
 `ui-appearance.theme` stores a family id. `dsh` applies no overrides. An unknown id falls back to `dsh` at render and boot time.
 

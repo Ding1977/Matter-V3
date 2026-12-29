@@ -42,6 +42,7 @@ const WEB_BUNDLE_ALLOWLIST = new Set([
   "@local/dsh-mail",
   "@matter/ui-workspace-hub",
   "@matter/ui-matter",
+  "@matter/ui-appearance",
   "@matter/ui-gateway",
 ])
 

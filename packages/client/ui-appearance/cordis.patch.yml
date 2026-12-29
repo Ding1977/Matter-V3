@@ -1,0 +1,3 @@
+- insert:
+    - id: ui-appearance
+      name: '@matter/ui-appearance'

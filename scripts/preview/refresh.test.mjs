@@ -70,13 +70,15 @@ test('prepareProfile writes an isolated preview profile with Matter bundles and 
     }
     const profileDir = prepareProfile({ worktree, dshHome, profile: 'preview', matterUrl: 'http://127.0.0.1:9' })
     const pkg = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8'))
-    assert.deepEqual(pkg.dsh.profile.bundles, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@matter/ui-matter'])
+    assert.deepEqual(pkg.dsh.profile.bundles, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@matter/ui-matter', '@matter/ui-appearance'])
     assert.equal(readFileSync(join(profileDir, 'cordis.yml'), 'utf8'), '[]\n')
     const patch = readFileSync(join(profileDir, 'cordis.patch.yml'), 'utf8')
     assert.match(patch, /name: "@matter\/issue-controller\/host"/)
     assert.match(patch, /name: "@matter\/client-data"/)
     assert.match(patch, /url: http:\/\/127\.0\.0\.1:9/)
     assert.doesNotMatch(patch, /matter-ui-matter/)
+    assert.doesNotMatch(patch, /name: "@matter\/ui-appearance"/)
+    assert.match(patch, /id: ui-appearance\n  config:\n    theme: opencode:ayu/)
     for (const name of ['ui-matter', 'client-data', 'ui-appearance', 'issue-controller', 'storage-sqlite']) {
       const link = join(profileDir, 'node_modules/@matter', name)
       assert.equal(existsSync(link), true, name)

@@ -422,6 +422,7 @@ export const WEB_BUNDLE_ALLOWLIST = new Set([
   '@matter/ui-workspace-hub',
   '@matter/dsh-bots',
   '@matter/ui-matter',
+  '@matter/ui-appearance',
   '@matter/ui-gateway'
 ])
 

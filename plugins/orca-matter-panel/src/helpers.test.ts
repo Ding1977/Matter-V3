@@ -457,7 +457,8 @@ test('syncWebProfile carries the Matter Web bundle and host/client links into th
             '@deepseek-ai/dsh-base',
             '@deepseek-ai/dsh-web-app',
             '@deepseek-ai/dsh-desktop-host',
-            '@matter/dsh-calendar'
+            '@matter/dsh-calendar',
+            '@matter/ui-appearance'
           ]
         }
       }
@@ -495,11 +496,12 @@ test('syncWebProfile carries the Matter Web bundle and host/client links into th
       dsh: { profile: { bundles: string[] } }
       dependencies: Record<string, string>
     }
-    assert.equal(result.bundles, 4)
+    assert.equal(result.bundles, 5)
     assert.deepEqual(pkg.dsh.profile.bundles, [
       '@deepseek-ai/dsh-base',
       '@deepseek-ai/dsh-web-app',
       '@matter/dsh-calendar',
+      '@matter/ui-appearance',
       '@matter/ui-matter'
     ])
     for (const name of linked) {

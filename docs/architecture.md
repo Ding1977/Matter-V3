@@ -28,7 +28,7 @@
 
 - **PM**：`MatterDb.transaction` 同事务写业务表/`activity`/`outbox`/索引；经 Remote 或 `/api/*` 读写；见 [`pm.md`](subsystems/pm.md)。
 - **KB**：文档/工单写刷新 `@matter/references`；`@matter/repo-docs` 对账 `docs/`、`.agents/notes/` 保 `DOC-N`；`references-controller` 读盘投影；见 [`repo-docs.md`](subsystems/repo-docs.md)。
-- **实时**：`@matter/comment` 写评论/通知；`@matter/events` 从 outbox 出事件；`realtime-controller` 提供 Remote 流、SSE、MCP `matter_watch`；见 [`realtime.md`](subsystems/realtime.md)。
+- **实时**：`@matter/comment` 写评论/通知；`@matter/events` 从 outbox 出事件；`@matter/realtime-controller` 提供 Remote 流与 SSE `/api/v1/events`；MCP `matter_watch` 在 `@matter/mcp`（共用事件流，仅同步 `poll`）；见 [`realtime.md`](subsystems/realtime.md)。
 - **身份**：`@matter/auth-host` 鉴 PAT/Cookie/OIDC；`@matter/authorize` 的 `decideRequest` 按角色 × scope × 资源角色判定；见 [`identity.md`](subsystems/identity.md)、[`teams.md`](subsystems/teams.md)。
 - **Agent 通道**：消息/Handoff/outbox 同事务；Worker 经 `/api/v1/agent-worker`（`channel.work` PAT）`inbox`→`accept`→`heartbeat`→`complete`/`fail`；见 [`agent-channel.md`](subsystems/agent-channel.md)。
 - **独立服务与客户端**：`@matter/matter-server` 提供 HTTP/SSE/MCP/Agent/auth；`@matter/ui-matter` 经 DSH Remote 与 `@matter/client-data` 读写，`matterEvents/follow` 驱动失效；见 [`standalone-server.md`](subsystems/standalone-server.md)、[ui-matter](../packages/client/ui-matter/README.md)。

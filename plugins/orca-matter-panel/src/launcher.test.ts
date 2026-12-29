@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
 import activateWorker, {
+  DEFAULT_DSH_APP,
+  DEFAULT_TARGET_WORKTREE,
   createMatterV3Service,
   deactivate,
   normalizeConfiguredSelector,
@@ -17,6 +19,7 @@ import activateWorker, {
   type DshProcessHandle,
   type MatterV3Config,
   type ServiceDeps,
+  syncWebProfile,
   type SyncOutcome,
   type WorktreeTarget
 } from './worker'
@@ -300,17 +303,56 @@ test('first open starts one DSH Web, opens a tab, and later opens reuse both', a
   }
 })
 
-test('focuses an existing Matter tab from another worktree with a global switch fallback', async () => {
+test('does not reuse a Matter v3 tab in another worktree and opens one in the target instead', async () => {
   const h = makeHarness({
     worktree: {
       selector: 'folder:fixed',
       workspaceId: 'folder:fixed',
-      source: 'bot-home',
-      label: 'linmo 工作区（Home Chat 所在文件夹）'
-    },
-    rejectScopedSwitch: true
+      source: 'configured',
+      label: '固定工作区（Matter team）'
+    }
   })
-  h.tabs.push({ pageId: 'old-tab', title: 'Matter v3', url: BASE_URL, worktreeId: 'other-worktree' })
+  h.tabs.push({
+    pageId: 'old-tab',
+    title: 'Matter v3',
+    url: BASE_URL,
+    worktreeId: 'other-worktree'
+  })
+  const service = createMatterV3Service(h.deps)
+  try {
+    const pending = service.open()
+    await h.waitForSpawn()
+    h.spawned[0].emitOutput(TOKEN_URL)
+    const result = await pending
+    assert.equal(result.outcome, 'opened')
+    assert.ok(result.message.includes('Matter v3 已在 Orca 内置浏览器中打开（固定工作区（Matter team））'))
+    assert.ok(result.message.includes('另有 1 个 Matter v3 标签页在其它工作区（未动它）'))
+    assert.equal(h.createArgs.length, 1)
+    assert.equal(h.createArgs[0][h.createArgs[0].indexOf('--worktree') + 1], 'folder:fixed')
+    assert.equal(h.gotoArgs.length, 0)
+    assert.equal(h.switchArgs.length, 0)
+    // The other-worktree tab is still in the list untouched.
+    assert.equal(h.tabs.some((tab) => tab.pageId === 'old-tab'), true)
+    assert.ok(result.status.detail?.includes('另有 1 个 Matter v3 标签页在其它工作区'))
+    assertNoSecrets('other-worktree result', result)
+    assertNoSecrets('other-worktree status bar', h.statusBars)
+  } finally {
+    await service.dispose()
+    h.cleanup()
+  }
+})
+
+test('reuses a Matter v3 tab only when it belongs to the target worktree', async () => {
+  const h = makeHarness({
+    worktree: {
+      selector: 'folder:fixed',
+      workspaceId: 'folder:fixed',
+      source: 'configured',
+      label: '固定工作区（Matter team）'
+    }
+  })
+  h.tabs.push({ pageId: 'target-tab', title: 'Matter v3', url: BASE_URL, worktreeId: 'folder:fixed' })
+  h.tabs.push({ pageId: 'other-tab', title: 'Matter v3', url: BASE_URL, worktreeId: 'other-worktree' })
   const service = createMatterV3Service(h.deps)
   try {
     const pending = service.open()
@@ -318,19 +360,15 @@ test('focuses an existing Matter tab from another worktree with a global switch 
     h.spawned[0].emitOutput(TOKEN_URL)
     const result = await pending
     assert.equal(result.outcome, 'reused')
-    assert.ok(result.message.includes('已复用'))
-    assert.ok(result.message.includes('不在 linmo 工作区'))
+    assert.ok(result.message.includes('已复用 固定工作区（Matter team） 的 Matter v3 标签页'))
+    assert.ok(result.message.includes('另有 1 个 Matter v3 标签页在其它工作区（未动它）'))
     assert.equal(h.createArgs.length, 0)
     assert.equal(h.gotoArgs.length, 1)
+    assert.equal(h.gotoArgs[0][h.gotoArgs[0].indexOf('--page') + 1], 'target-tab')
     assert.equal(h.switchArgs.length, 1)
-    assert.equal(h.switchArgs[0].includes('--worktree'), false)
-    assert.equal(h.switchArgs[0][h.switchArgs[0].indexOf('--page') + 1], 'old-tab')
-    assert.ok(h.switchArgs[0].includes('--focus'))
-    const switches = h.cliCalls.filter((args) => args[0] === 'tab' && args[1] === 'switch')
-    assert.equal(switches.length, 2)
-    assert.equal(switches[0][switches[0].indexOf('--worktree') + 1], 'folder:fixed')
-    assert.equal(switches[1].includes('--worktree'), false)
-    assertNoSecrets('reused other-worktree result', result)
+    assert.equal(h.switchArgs[0][h.switchArgs[0].indexOf('--page') + 1], 'target-tab')
+    assert.equal(h.switchArgs[0][h.switchArgs[0].indexOf('--worktree') + 1], 'folder:fixed')
+    assertNoSecrets('target reuse result', result)
   } finally {
     await service.dispose()
     h.cleanup()
@@ -339,7 +377,7 @@ test('focuses an existing Matter tab from another worktree with a global switch 
 
 test('surfaces the Chinese fallback notice when the fixed target cannot be located', async () => {
   const notice =
-    '无法定位 linmo 的固定工作区（Home Chat）：未找到 linmo 的 Home Chat 工作区；已回退到当前聚焦工作区打开 Matter v3。可在环境变量 MATTER_PANEL_WORKTREE 中配置固定工作区选择器。'
+    '无法定位 linmo 的固定工作区（Home Chat）：未找到 linmo 的 Home Chat 工作区；已回退到当前聚焦工作区打开 Matter v3。可在插件设置「固定目标工作区」或环境变量 MATTER_PANEL_WORKTREE 中配置固定工作区选择器。'
   const h = makeHarness({
     worktree: {
       selector: 'path:/focused',
@@ -687,7 +725,7 @@ test('activate registers both panel requests and the Matter v3 command', async (
     host: { call: async () => ({}) },
     log: () => {}
   } as unknown as OrcaWorkerApi
-  activateWorker(fakeOrca)
+  await activateWorker(fakeOrca)
   assert.equal(handlers.has('matter.status'), true)
   assert.equal(handlers.has('matter.open'), true)
   assert.equal(commands.has('matter.open'), true)
@@ -843,6 +881,7 @@ test('resolveTargetWorktree prefers MATTER_PANEL_WORKTREE, then discovers the bo
   const discoveredCalls: string[][] = []
   const discovered = await resolveTargetWorktree(focusedOrca, {
     env: {},
+    settings: { worktree: '' },
     runCli: async (args) => {
       discoveredCalls.push(args)
       if (args[0] === 'bot' && args[1] === 'chats') {
@@ -884,6 +923,7 @@ test('resolveTargetWorktree prefers MATTER_PANEL_WORKTREE, then discovers the bo
   const botCalls: string[][] = []
   const vela = await resolveTargetWorktree(focusedOrca, {
     env: { MATTER_PANEL_BOT: 'vela' },
+    settings: { worktree: '' },
     runCli: async (args) => {
       botCalls.push(args)
       if (args[0] === 'bot') {
@@ -904,6 +944,7 @@ test('resolveTargetWorktree prefers MATTER_PANEL_WORKTREE, then discovers the bo
   const noHomeCalls: string[][] = []
   const fallback = await resolveTargetWorktree(focusedOrca, {
     env: {},
+    settings: { worktree: '' },
     runCli: async (args) => {
       noHomeCalls.push(args)
       if (args[0] === 'bot') return { ok: true, data: { chats: [] } }
@@ -920,6 +961,7 @@ test('resolveTargetWorktree prefers MATTER_PANEL_WORKTREE, then discovers the bo
 
   const invalid = await resolveTargetWorktree(focusedOrca, {
     env: { MATTER_PANEL_WORKTREE: 'bogus-selector' },
+    settings: { worktree: '' },
     runCli: async () => {
       throw new Error('CLI should not be called for an invalid configured selector')
     }
@@ -930,6 +972,7 @@ test('resolveTargetWorktree prefers MATTER_PANEL_WORKTREE, then discovers the bo
 
   const none = await resolveTargetWorktree(makeOrca(null, { workspaces: [], truncated: false }), {
     env: {},
+    settings: { worktree: '' },
     runCli: async (args) => {
       if (args[0] === 'bot') return { ok: true, data: { chats: [] } }
       return { ok: true, data: { agents: [] } }
@@ -941,9 +984,220 @@ test('resolveTargetWorktree prefers MATTER_PANEL_WORKTREE, then discovers the bo
 
   const redacted = await resolveTargetWorktree(focusedOrca, {
     env: {},
+    settings: { worktree: '' },
     runCli: async () => ({ ok: false, error: `failed ${TOKEN_URL}` })
   })
   assert.ok(redacted.notice?.includes('已回退到当前聚焦工作区'))
   assert.ok(!redacted.notice?.includes(SECRET))
   assert.ok(!redacted.notice?.includes('http'))
+})
+
+
+test('resolveTargetWorktree uses the fixed settings.worktree by default and lets env override it', async () => {
+  const makeOrca = (readContext: unknown, list: unknown): OrcaWorkerApi =>
+    ({
+      host: {
+        call: async (method: string) => {
+          if (method === 'workspace.readContext') return readContext
+          if (method === 'workspace.list') return list
+          throw new Error(`unexpected method ${method}`)
+        }
+      }
+    }) as unknown as OrcaWorkerApi
+  const focusedOrca = makeOrca(
+    { workspaceId: 'folder:focused' },
+    {
+      workspaces: [
+        { id: 'folder:focused', kind: 'folder', name: 'focused', path: '/tmp/focused', branch: null, hostId: 'local' }
+      ],
+      truncated: false
+    }
+  )
+  const noCli = async (): Promise<CliResult> => {
+    throw new Error('CLI should not be called when a configured worktree is set')
+  }
+
+  // Defaults from settings.get when no env override exists.
+  const defaulted = await resolveTargetWorktree(focusedOrca, { env: {}, runCli: noCli })
+  assert.equal(defaulted.selector, DEFAULT_TARGET_WORKTREE)
+  assert.equal(defaulted.source, 'configured')
+  assert.equal(defaulted.label, '固定工作区（Matter team）')
+
+  // An explicit settings.worktree wins over the default.
+  const fromSettings = await resolveTargetWorktree(focusedOrca, {
+    env: {},
+    settings: { worktree: 'folder:from-settings' },
+    runCli: noCli
+  })
+  assert.equal(fromSettings.selector, 'folder:from-settings')
+  assert.equal(fromSettings.label, '固定工作区（插件设置）')
+
+  // An env override still beats settings.
+  const fromEnv = await resolveTargetWorktree(focusedOrca, {
+    env: { MATTER_PANEL_WORKTREE: 'folder:from-env' },
+    settings: { worktree: 'folder:from-settings' },
+    runCli: noCli
+  })
+  assert.equal(fromEnv.selector, 'folder:from-env')
+  assert.equal(fromEnv.label, '固定工作区（MATTER_PANEL_WORKTREE 指定）')
+
+  // settings.worktree empty falls back to the legacy bot Home Chat discovery.
+  const discovered = await resolveTargetWorktree(focusedOrca, {
+    env: {},
+    settings: { worktree: '', bot: 'vela' },
+    runCli: async (args) => {
+      if (args[0] === 'bot') return { ok: true, data: { chats: [{ id: 'vela-home', home: true, closed: false }] } }
+      return {
+        ok: true,
+        data: { agents: [{ orcaSessionId: 'vela-home', worktreeId: 'folder:vela-home' }] }
+      }
+    }
+  })
+  assert.equal(discovered.selector, 'folder:vela-home')
+  assert.equal(discovered.source, 'bot-home')
+  assert.ok(discovered.label?.startsWith('vela 工作区'))
+})
+
+test('parsePanelSettings keeps only known fields with the declared types', async () => {
+  const { parsePanelSettings } = await import('./worker')
+  assert.deepEqual(
+    parsePanelSettings({
+      worktree: '  folder:a  ',
+      bot: 'vela',
+      dshApp: '/x',
+      dshBin: '/y',
+      dshHome: '/z',
+      syncProfile: false,
+      unknown: 'ignored'
+    }),
+    { worktree: 'folder:a', bot: 'vela', dshApp: '/x', dshBin: '/y', dshHome: '/z', syncProfile: false }
+  )
+  assert.deepEqual(parsePanelSettings({ worktree: 3, syncProfile: 'no' }), {})
+  assert.deepEqual(parsePanelSettings(null), {})
+})
+
+test('resolveConfig takes settings for unset fields but env wins over settings', async () => {
+  const { resolveConfig } = await import('./worker')
+  const home = '/tmp/home-test'
+  const defaults = resolveConfig({}, home)
+  assert.equal(defaults.dshApp, DEFAULT_DSH_APP)
+  assert.equal(defaults.syncProfile, true)
+
+  const fromSettings = resolveConfig(
+    {},
+    home,
+    {
+      dshApp: '/Applications/From Settings.app/Contents/MacOS/DeepSeek Harness',
+      dshBin: '/tmp/settings-bin.js',
+      dshHome: '~/settings-dsh',
+      syncProfile: false
+    }
+  )
+  assert.equal(fromSettings.dshApp, '/Applications/From Settings.app/Contents/MacOS/DeepSeek Harness')
+  assert.equal(fromSettings.dshBin, '/tmp/settings-bin.js')
+  assert.equal(fromSettings.dshHome, '/tmp/home-test/settings-dsh')
+  assert.equal(fromSettings.syncProfile, false)
+
+  const envWins = resolveConfig(
+    {
+      MATTER_PANEL_DSH_APP: '/Applications/Env.app/Contents/MacOS/DeepSeek Harness',
+      MATTER_PANEL_DSH_BIN: '/tmp/env-bin.js',
+      MATTER_PANEL_DSH_HOME: '/tmp/env-dsh',
+      MATTER_PANEL_SYNC_PROFILE: 'yes'
+    },
+    home,
+    { dshApp: '/x', dshBin: '/y', dshHome: '/z', syncProfile: false }
+  )
+  assert.equal(envWins.dshApp, '/Applications/Env.app/Contents/MacOS/DeepSeek Harness')
+  assert.equal(envWins.dshBin, '/tmp/env-bin.js')
+  assert.equal(envWins.dshHome, '/tmp/env-dsh')
+  assert.equal(envWins.syncProfile, true)
+})
+
+test('syncWebProfile skips writing when the web profile keeps a .bak-matter-v3 placeholder', async () => {
+  const { mkdirSync, rmSync, existsSync } = await import('node:fs')
+  const root = mkdtempSync(join(tmpdir(), 'matter-v3-placeholder-'))
+  try {
+    const desktop = join(root, 'profiles', 'desktop')
+    const web = join(root, 'profiles', 'web')
+    mkdirSync(desktop, { recursive: true })
+    mkdirSync(web, { recursive: true })
+    writeFileSync(join(desktop, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [] } } }))
+    writeFileSync(join(desktop, 'cordis.patch.yml'), 'patch: desktop\n')
+    const webBefore = 'patch: keep-me\n'
+    writeFileSync(join(web, 'cordis.patch.yml'), webBefore)
+    writeFileSync(join(web, 'package.json'), '{"keep":true}\n')
+    mkdirSync(join(web, 'package.json.bak-matter-v3'))
+    const result = syncWebProfile({ dshHome: root })
+    assert.equal(result.skipped, true)
+    assert.equal(result.webDir, web)
+    assert.equal(readFileSync(join(web, 'cordis.patch.yml'), 'utf8'), webBefore)
+    assert.equal(readFileSync(join(web, 'package.json'), 'utf8'), '{"keep":true}\n')
+    assert.equal(existsSync(join(web, 'node_modules')), false)
+    // Removing the placeholder lets the sync run again.
+    rmSync(join(web, 'package.json.bak-matter-v3'), { recursive: true, force: true })
+    const again = syncWebProfile({ dshHome: root })
+    assert.equal(again.skipped, undefined)
+    assert.equal(readFileSync(join(web, 'cordis.patch.yml'), 'utf8'), 'patch: desktop\n')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+
+test('status reports the resolved target workspace label', async () => {
+  const h = makeHarness({
+    worktree: {
+      selector: 'folder:c7a869ef-7d44-4371-84f0-c95966918fce',
+      workspaceId: 'folder:c7a869ef-7d44-4371-84f0-c95966918fce',
+      source: 'configured',
+      label: '固定工作区（Matter team）'
+    }
+  })
+  const service = createMatterV3Service(h.deps)
+  try {
+    const status = await service.status()
+    assert.deepEqual(status.target, {
+      label: '固定工作区（Matter team）',
+      selector: 'folder:c7a869ef-7d44-4371-84f0-c95966918fce'
+    })
+    assert.equal(status.tab, 'none')
+  } finally {
+    await service.dispose()
+    h.cleanup()
+  }
+})
+
+
+test('loadPanelSettings reads settings.get, falls back to defaults on failure or absence and logs', async () => {
+  const { loadPanelSettings } = await import('./worker')
+  const logs: string[] = []
+  const makeOrca = (call: (method: string) => Promise<unknown>, hasValue = true): OrcaWorkerApi =>
+    ({
+      host: {
+        has: () => hasValue,
+        call: (method: string) => call(method)
+      },
+      log: (message: string) => logs.push(message)
+    }) as unknown as OrcaWorkerApi
+
+  const fromHost = await loadPanelSettings(
+    makeOrca(async () => ({ settings: { worktree: 'folder:from-host', syncProfile: false } }))
+  )
+  assert.equal(fromHost.worktree, 'folder:from-host')
+  assert.equal(fromHost.syncProfile, false)
+  assert.equal(fromHost.bot, 'linmo')
+
+  const failed = await loadPanelSettings(
+    makeOrca(async () => {
+      throw new Error('capability_denied: settings:own')
+    })
+  )
+  assert.equal(failed.worktree, DEFAULT_TARGET_WORKTREE)
+  assert.equal(failed.syncProfile, true)
+  assert.ok(logs.some((line) => line.includes('读取插件设置失败')))
+
+  const absent = await loadPanelSettings(makeOrca(async () => ({}), false))
+  assert.equal(absent.worktree, DEFAULT_TARGET_WORKTREE)
+  assert.ok(logs.some((line) => line.includes('不提供 settings.get')))
 })

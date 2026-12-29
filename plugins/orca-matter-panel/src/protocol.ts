@@ -12,6 +12,8 @@ export interface MatterLauncherStatus {
   tab: TabState
   /** Safe, already-redacted explanation (never a URL or token), or null. */
   detail: string | null
+  /** The fixed target workspace the launcher resolves to, when one is known. */
+  target?: { label: string; selector: string } | null
 }
 
 export interface MatterOpenResult {

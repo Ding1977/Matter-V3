@@ -7,7 +7,7 @@ const idleStatus: MatterLauncherStatus = { dsh: 'stopped', tab: 'none', detail: 
 
 const openedResult: MatterOpenResult = {
   outcome: 'opened',
-  message: 'Matter v3 已在 Orca 内置浏览器中打开（linmo 工作区（Home Chat 所在文件夹））。',
+  message: 'Matter v3 已在 Orca 内置浏览器中打开（固定工作区（Matter team））。',
   status: { dsh: 'running', tab: 'open', detail: null }
 }
 
@@ -31,12 +31,12 @@ test('shows the idle launcher state and opens Matter v3 from the button', async 
   assert.ok(view.find({ text: '未启动' }))
   assert.ok(view.find({ text: '未打开' }))
   assert.ok(view.find({ text: '打开 Matter v3' }))
-  assert.ok(view.find({ text: /标签页固定开在 linmo 的 Home Chat 工作区/ }))
+  assert.ok(view.find({ text: /标签页固定开在插件设置的固定工作区/ }))
 
   await view.press({ text: '打开 Matter v3' })
   assert.equal(openCalls, 1)
   assert.ok(view.find({ text: '运行中' }))
-  assert.ok(view.find({ text: /Matter v3 已在 Orca 内置浏览器中打开（linmo 工作区/ }))
+  assert.ok(view.find({ text: /Matter v3 已在 Orca 内置浏览器中打开（固定工作区/ }))
   assert.equal(view.find({ text: '未启动' }), null)
   assert.ok(!JSON.stringify(view.tree()).includes('http'))
   assert.deepEqual(view.errors, [])
@@ -93,6 +93,25 @@ test('shows a request error from the worker and retries through the status butto
   assert.equal(statusCalls, 2)
   assert.ok(view.find({ text: '未启动' }))
   assert.equal(view.find({ label: '状态读取失败' }), null)
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.refusals, [])
+})
+
+test('shows the resolved target workspace in the status card', async () => {
+  const host = mockHost({
+    requests: {
+      'matter.status': () => ({
+        dsh: 'stopped',
+        tab: 'none',
+        detail: null,
+        target: { label: '固定工作区（Matter team）', selector: 'folder:c7a869ef-7d44-4371-84f0-c95966918fce' }
+      }),
+      'matter.open': () => openedResult
+    }
+  })
+  view = await mount(panel, { host })
+  assert.ok(view.find({ text: '目标工作区' }))
+  assert.ok(view.find({ text: '固定工作区（Matter team）' }))
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.refusals, [])
 })

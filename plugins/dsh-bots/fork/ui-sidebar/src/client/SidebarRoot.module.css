@@ -463,6 +463,34 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   background: transparent;
 }
 
+/* macOS glass sidebar (official rc.1 rules): the elevated fill reads as a
+   foreign slab over the vibrancy column; the glass token sits in the glass
+   like native macOS sidebar controls, with the collapsed rail using the
+   collapsed glass tokens. Non-darwin keeps the elevated/floating fills. */
+:global([data-platform='darwin']) :where(.root:not([role='dialog'])) .newSession {
+  transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+:global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])) .newSession {
+  background: var(--dsw-specific-sidebar-glass-fill);
+}
+
+@media (hover: hover) {
+  :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])) .newSession:hover {
+    background: var(--dsw-specific-sidebar-glass-hover);
+  }
+}
+
+:global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).collapsed .newSession {
+  background: var(--dsw-specific-sidebar-glass-collapsed-fill);
+}
+
+@media (hover: hover) {
+  :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).collapsed .newSession:hover {
+    background: var(--dsw-specific-sidebar-glass-collapsed-hover);
+  }
+}
+
 .newSessionLabel {
   max-width: 200px;
   overflow: hidden;
@@ -692,6 +720,23 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
 
 :global([data-platform='darwin']) .root {
   background: transparent;
+}
+
+/* The outer ui-layout AppFrame sidebar column paints the glass tint + wash,
+   so the rail is transparent under darwin too (web keeps the opaque fill). */
+:global([data-platform='darwin']) .rail {
+  background: transparent;
+}
+
+/* macOS hides the bottom scroll fade over glass (window fullscreen restores
+   the opaque Web column, so the fade returns there). */
+:global([data-platform='darwin']) .scrollFade {
+  opacity: 1;
+  transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+:global([data-platform='darwin']:not([data-fullscreen])) .scrollFade {
+  opacity: 0;
 }
 
 :global([data-windows-titlebar]) .root .logoRow {

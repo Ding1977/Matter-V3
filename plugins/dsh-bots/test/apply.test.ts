@@ -111,9 +111,10 @@ test('apply wires worker tools and real scheduler handlers into the Matter tool 
     }
     assert.ok(toolkit)
     assert.deepEqual(toolkit.presetTools, [])
-    // R5: dispatch_worker is the only Bot Home tool; bot_group_* tools are deleted.
-    assert.equal(toolkit.homeTools.length, 1)
-    assert.deepEqual(toolkit.homeTools.map(tool => tool.name), ['dispatch_worker'])
+    // Bot Home tool surface: dispatch_worker plus the secondary-state/owner-ask
+    // tools. The self-built worker_* and bot_group_* tools stay deleted.
+    assert.equal(toolkit.homeTools.length, 4)
+    assert.deepEqual(toolkit.homeTools.map(tool => tool.name), ['dispatch_worker', 'ask_owner', 'set_state', 'read_answer'])
     assert.equal(toolkit.homeTools.some(tool => tool.name.startsWith('worker_')), false)
     assert.deepEqual(toolkit.homeTools.filter(tool => tool.name.startsWith('bot_group_')), [])
     const workers = harness.ctx.get('matterBotsWorkers')

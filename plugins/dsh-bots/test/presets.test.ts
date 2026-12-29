@@ -121,14 +121,17 @@ test('matter-bot preset mounts the preset-tools row and has no session subagent 
   assert.equal(byId.has('tool-fs'), false)
   assert.equal(byId.has('tool-worker_start'), false, 'Bot tools are not pre-declared as preset plugin rows')
   assert.deepEqual(byId.get('tool-registry-native')?.config?.allow, [
+    'ask_owner',
     'ask_user_question',
     'dispatch_worker',
     'list_agents',
+    'read_answer',
     'schedule_create',
     'schedule_edit',
     'schedule_list',
     'schedule_view',
     'send_message',
+    'set_state',
     'skill',
     'todo_write',
     'wait_agent',

@@ -58,14 +58,17 @@
             name: '@deepseek-ai/dsh-tool-registry-native'
             config:
               allow:
+                - ask_owner
                 - ask_user_question
                 - dispatch_worker
                 - list_agents
+                - read_answer
                 - schedule_create
                 - schedule_edit
                 - schedule_list
                 - schedule_view
                 - send_message
+                - set_state
                 - skill
                 - todo_write
                 - wait_agent

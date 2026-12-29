@@ -18,6 +18,7 @@ export interface AgentLike {
   readonly id: string
   readonly session?: {
     readonly id?: string
+    readonly header?: { readonly origin?: string }
     append?(type: string, data: unknown): unknown
   }
   readonly ctx?: unknown
@@ -69,124 +70,9 @@ interface LlmLike {
   listProviders?(): readonly { readonly id?: string }[]
 }
 
-/** Minimal structural view of one DSH Workspace entity (`ctx.workspaceRegistry.create/resolveByPath`). */
-interface WorkspaceLike {
-  readonly id: string
-  readonly title?: string
-  readonly sessionIds?: readonly string[]
-  attachSession?(sessionId: string): Promise<void> | void
-}
-
-/** Minimal structural view of the installed workspace registry service. */
-export interface WorkspaceRegistryLike {
+interface WorkspaceRegistryLike {
   readonly archivedSessionIds?: readonly string[] | Set<string>
   isSessionArchived?(sessionId: string): boolean
-  resolveByPath?(path: string): Promise<WorkspaceLike | undefined> | WorkspaceLike | undefined
-  resolveBySession?(sessionId: string): WorkspaceLike | undefined
-  create?(path: string, title?: string): Promise<WorkspaceLike> | WorkspaceLike
-}
-
-/** Title used when this plugin creates the shared Bots Workspace. */
-export const BOTS_WORKSPACE_TITLE = 'Bots'
-
-/** Outcome of attaching one Bot Home session to the shared Bots Workspace. */
-export interface HomeWorkspaceAttachment {
-  /** Workspace that accounts the Home session after the operation, when known. */
-  readonly workspaceId?: string
-  /** True when this call attached the session; false when it was already accounted. */
-  readonly attached: boolean
-  /** Set when the session belongs to another Workspace and was left untouched. */
-  readonly ownedByWorkspaceId?: string
-  /** Stable failure reason when no Workspace accounts the session. */
-  readonly error?: 'workspace-unavailable' | 'create-failed' | 'attach-failed' | 'owned-by-other-workspace'
-}
-
-/**
- * Find or create the shared `Bots` Workspace rooted at `botsRoot`, then make
- * `sessionId` a member of it so the official Conversation views a Workspace
- * for the Home session (the composer stays usable only for workspace members).
- * Idempotent: an already-accounted session is left as is, a session another
- * Workspace accounts is never taken over, and a missing registry degrades.
- * @param ctx - plugin context carrying the optional workspaceRegistry service.
- * @param botsRoot - canonical bots root directory (already ensured on disk).
- * @param sessionId - existing Bot Home session id.
- * @returns attachment outcome; `workspaceId` is the Bots Workspace when known.
- */
-export async function attachHomeSessionToBotsWorkspace(
-  ctx: Context,
-  botsRoot: string,
-  sessionId: string,
-): Promise<HomeWorkspaceAttachment> {
-  const registry = getHostService<WorkspaceRegistryLike>(ctx, 'workspaceRegistry')
-  if (registry === undefined) {
-    return { attached: false, error: 'workspace-unavailable' }
-  }
-  if (typeof registry.resolveByPath !== 'function' && typeof registry.create !== 'function') {
-    // A registry stub without Workspace creation/listing cannot manage membership.
-    return { attached: false, error: 'workspace-unavailable' }
-  }
-  try {
-    const existingOwner = typeof registry.resolveBySession === 'function' ? registry.resolveBySession(sessionId) : undefined
-    if (existingOwner !== undefined && typeof existingOwner.id === 'string' && existingOwner.id.length > 0) {
-      const ownerId = existingOwner.id
-      const botsWorkspace = await findBotsWorkspace(registry, botsRoot)
-      if (botsWorkspace === undefined || botsWorkspace.id !== ownerId) {
-        return { workspaceId: ownerId, attached: false, ownedByWorkspaceId: ownerId, error: 'owned-by-other-workspace' }
-      }
-      return { workspaceId: ownerId, attached: false }
-    }
-    const workspace = await resolveOrCreateBotsWorkspace(registry, botsRoot)
-    if (workspace === undefined) return { attached: false, error: 'create-failed' }
-    if (typeof workspace.attachSession !== 'function') {
-      return { workspaceId: workspace.id, attached: false, error: 'attach-failed' }
-    }
-    try {
-      await workspace.attachSession(sessionId)
-      return { workspaceId: workspace.id, attached: true }
-    } catch (error) {
-      if (errorCodeOf(error) === 'WORKSPACE_SESSION_OWNED') {
-        const ownerId = (error as { readonly ownerId?: unknown }).ownerId
-        return {
-          ...(typeof ownerId === 'string' ? { workspaceId: ownerId, ownedByWorkspaceId: ownerId } : { workspaceId: workspace.id }),
-          attached: false,
-          error: 'owned-by-other-workspace',
-        }
-      }
-      return { workspaceId: workspace.id, attached: false, error: 'attach-failed' }
-    }
-  } catch {
-    return { attached: false, error: 'workspace-unavailable' }
-  }
-}
-
-/** Look up an existing Workspace rooted at `botsRoot` without creating one. */
-async function findBotsWorkspace(
-  registry: WorkspaceRegistryLike,
-  botsRoot: string,
-): Promise<WorkspaceLike | undefined> {
-  if (typeof registry.resolveByPath !== 'function') return undefined
-  try {
-    const existing = await registry.resolveByPath(botsRoot)
-    return existing !== undefined && typeof existing.id === 'string' && existing.id.length > 0 ? existing : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/** Return the Workspace rooted at `botsRoot`, creating the titled `Bots` Workspace when none exists. */
-async function resolveOrCreateBotsWorkspace(
-  registry: WorkspaceRegistryLike,
-  botsRoot: string,
-): Promise<WorkspaceLike | undefined> {
-  const existing = await findBotsWorkspace(registry, botsRoot)
-  if (existing !== undefined) return existing
-  if (typeof registry.create !== 'function') return undefined
-  try {
-    const created = await registry.create(botsRoot, BOTS_WORKSPACE_TITLE)
-    return created !== undefined && typeof created.id === 'string' && created.id.length > 0 ? created : undefined
-  } catch {
-    return await findBotsWorkspace(registry, botsRoot)
-  }
 }
 
 interface SessionStoreLike {
@@ -338,6 +224,53 @@ export async function inspectHomeSession(
   return { kind: 'unknown' }
 }
 
+/** Origin classification of one persisted Home session. */
+export interface HomeSessionOrigin {
+  /** True when the durable header could be read. */
+  readonly known: boolean
+  /** Header `origin`; undefined for an ordinary Session created before origin tagging. */
+  readonly origin?: string
+}
+
+/**
+ * Read the durable `origin` of one existing Home session from the live Agent
+ * header or the optional session query service. Returns `known: false` when
+ * neither surface exposes the header, so callers never rebuild on a guess.
+ * @param ctx - plugin context carrying the optional sessionQuery service.
+ * @param controller - optional session controller.
+ * @param sessionId - existing Home session id.
+ * @param agent - live Agent already resolved for the session, when any.
+ * @returns whether the header was readable and its `origin`, if recorded.
+ */
+export async function inspectHomeSessionOrigin(
+  ctx: Context,
+  controller: SessionControllerLike | undefined,
+  sessionId: string,
+  agent?: AgentLike,
+): Promise<HomeSessionOrigin> {
+  void controller
+  const live = agent ?? findLiveAgent(ctx, sessionId, controller)
+  const liveHeader = live?.session?.header
+  if (liveHeader !== undefined) {
+    return { known: true, ...(liveHeader.origin === undefined ? {} : { origin: liveHeader.origin }) }
+  }
+  const query = getHostService<SessionQueryLike>(ctx, 'sessionQuery')
+  if (query !== undefined && typeof query.observeSession === 'function') {
+    try {
+      const observation = await query.observeSession(sessionId)
+      const disposable = observation as { readonly [Symbol.dispose]?: () => void } | undefined
+      const header = (observation as { readonly header?: { readonly origin?: string } } | undefined)?.header
+      disposable?.[Symbol.dispose]?.()
+      if (header !== undefined) {
+        return { known: true, ...(header.origin === undefined ? {} : { origin: header.origin }) }
+      }
+    } catch {
+      // Unreadable header degrades to unknown; callers keep the existing session.
+    }
+  }
+  return { known: false }
+}
+
 /** Result of creating a Home session. */
 export interface CreatedHomeSession {
   readonly sessionId: string
@@ -355,29 +288,10 @@ export async function createHomeSession(
   sessionCwd?: string,
 ): Promise<CreatedHomeSession> {
   const cwd = sessionCwd ?? bot.homeDir
-  if (controller !== undefined) {
-    if (typeof controller.create === 'function') {
-      const result = await controller.create({
-        cwd,
-        agentPreset: bot.agentPreset,
-        sessionId: desiredSessionId,
-      })
-      const sessionId = sessionIdFromResult(result, desiredSessionId)
-      const agent = agentFromResult(result) ?? findLiveAgent(ctx, sessionId, controller)
-      return { sessionId, ...(agent === undefined ? {} : { agent }) }
-    }
-    if (typeof controller.createSession === 'function') {
-      const result = await controller.createSession({
-        cwd,
-        agentPreset: bot.agentPreset,
-        sessionId: desiredSessionId,
-        reusable: () => false,
-      })
-      const sessionId = sessionIdFromResult(result, desiredSessionId)
-      const agent = agentFromResult(result) ?? findLiveAgent(ctx, sessionId, controller)
-      return { sessionId, ...(agent === undefined ? {} : { agent }) }
-    }
-  }
+  // Bot Home sessions are tagged `origin: 'side'` at creation so the official
+  // Session list/search hides them (the Bots panel embeds their Conversation).
+  // `sessionController.create` never forwards `origin`, so the agent registry
+  // path below owns creation; the controller stays the resolve/model surface.
   const agents = getHostService<{
     create?(request: Record<string, unknown>): Promise<unknown> | unknown
   }>(ctx, 'agents')
@@ -388,7 +302,10 @@ export async function createHomeSession(
     const defaults = getHostService<AgentDefaultModelLike>(ctx, 'agentDefaultModel')?.currentSelection?.()
     const created = await agents.create({
       sessionId: desiredSessionId,
-      meta: { cwd, agentPreset: bot.agentPreset },
+      // `origin: 'side'` keeps the Bot Home session out of the user Session
+      // list/search (ui-workspace hides subagent/side origins); the Bots panel
+      // embeds its Conversation instead. The header is immutable after create.
+      meta: { cwd, agentPreset: bot.agentPreset, origin: 'side' },
       ...(defaults === undefined ? {} : {
         agentOptions: {
           provider: defaults.provider,

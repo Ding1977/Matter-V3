@@ -89,8 +89,6 @@ export interface BotSummaryDto {
   readonly status?: string
   /** Home session binding state; pending/missing degrade without hiding the Bot. */
   readonly homeSessionState?: 'ready' | 'pending' | 'missing'
-  /** DSH Workspace that currently accounts the Home session (the shared `Bots` Workspace), when any. */
-  readonly workspaceId?: string
 }
 
 /** Complete Bot read model for the detail and settings surfaces. */

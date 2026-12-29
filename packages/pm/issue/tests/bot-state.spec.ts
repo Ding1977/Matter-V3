@@ -118,6 +118,8 @@ describe("bots timeline events", () => {
     expectInvalid(askInput(issue.id, { payload: { ...askPayload, recommendedKey: "sat" } }), "unknown-option")
     expectInvalid(askInput(issue.id, { payload: { ...askPayload, multi: "yes" } }))
     expectInvalid(askInput(issue.id, { payload: { ...askPayload, askId: "" } }))
+    expectInvalid(askInput(issue.id, { payload: { askId: "ask-no-options", question: "缺 options？", askedAt: 1 } }), "must-be-array")
+    expectInvalid(askInput(issue.id, { payload: { ...askPayload, askedAt: "soon" } }), "invalid")
     expectInvalid(askInput(issue.id, { payload: { ...askPayload, options: [{ key: "a", label: "一" }, { key: "a", label: "二" }] } }))
     expectInvalid(askInput(issue.id, {
       payload: { ...askPayload, options: Array.from({ length: 5 }, (_, index) => ({ key: `k${String(index)}`, label: `项${String(index)}` })) },
@@ -229,8 +231,14 @@ describe("answerAsk", () => {
       at: 6_000,
     })
     expect(duplicate.duplicate).toBe(true)
+    expect(duplicate.replayed).toBe(false)
     expect(duplicate.row.seq).toBe(first.row.seq)
     expect(duplicate.row.payload).toMatchObject({ choices: ["thu"] })
+    // Retrying the losing requestId still reports the other request's answer, not a replay.
+    const duplicateRetry = answerAsk(handle, owner, { requestId: "ans-2", issueId: issue.id, askId: "ask-1", choices: ["fri"], at: 6_100 })
+    expect(duplicateRetry.duplicate).toBe(true)
+    expect(duplicateRetry.replayed).toBe(false)
+    expect(duplicateRetry.row.seq).toBe(first.row.seq)
 
     const replay = answerAsk(handle, owner, { requestId: "ans-1", issueId: issue.id, askId: "ask-1", text: "ignored" })
     expect(replay.duplicate).toBe(true)
@@ -239,6 +247,26 @@ describe("answerAsk", () => {
     const all = handle.read(tx => tx.activity.list("issue", issue.id, 100))
     expect(all.filter(row => row.event === "bots/answer")).toHaveLength(1)
     expect(all.filter(row => row.event === "bots/state")).toHaveLength(1)
+    handle.close()
+  })
+
+  it("marks a same-requestId retry as replayed while a different requestId reports duplicate", () => {
+    const handle = db()
+    const issue = createIssue(handle, owner, { requestId: "r1", title: "重放", issueType: "task" })
+    appendBotTimeline(handle, service, askInput(issue.id))
+    const now = Date.now()
+    const first = answerAsk(handle, owner, { requestId: "ans-replay", issueId: issue.id, askId: "ask-1", choices: ["thu"], at: now })
+    expect(first).toMatchObject({ duplicate: false, replayed: false })
+    const replay = answerAsk(handle, owner, { requestId: "ans-replay", issueId: issue.id, askId: "ask-1", choices: ["fri"], at: now + 1 })
+    expect(replay).toMatchObject({ duplicate: true, replayed: true })
+    expect(replay.row.seq).toBe(first.row.seq)
+    expect(replay.row.payload).toMatchObject({ choices: ["thu"] })
+    const other = answerAsk(handle, owner, { requestId: "ans-other", issueId: issue.id, askId: "ask-1", choices: ["fri"], at: now + 2 })
+    expect(other).toMatchObject({ duplicate: true, replayed: false })
+    expect(other.row.seq).toBe(first.row.seq)
+    // Retrying the losing requestId also stays a non-replay duplicate.
+    const otherRetry = answerAsk(handle, owner, { requestId: "ans-other", issueId: issue.id, askId: "ask-1", choices: ["fri"], at: now + 3 })
+    expect(otherRetry).toMatchObject({ duplicate: true, replayed: false })
     handle.close()
   })
 
@@ -519,6 +547,86 @@ describe("ask scoping and occurrence semantics", () => {
     expect(listBotStates(handle, owner.workspaceId)).toEqual([])
     appendBotTimeline(handle, service, stateInput(issue.id, { payload: { state: "waiting", by: "vela", since: 1_000 } }))
     expect(listBotStates(handle, owner.workspaceId)[0]).toMatchObject({ issueId: issue.id, state: "waiting", since: 1_000 })
+    handle.close()
+  })
+})
+
+describe("activity window beyond 10,000 rows", () => {
+  it("still dedupes asks and answers them when the issue has more than 10,000 earlier activity rows", () => {
+    const handle = db()
+    const issue = createIssue(handle, owner, { requestId: "r1", title: "长工单", issueType: "task" })
+    // Fill past both the old ascending window and the newest window.
+    handle.transaction((tx) => {
+      for (let index = 0; index < 10_050; index += 1) {
+        tx.activity.append({
+          entityKind: "issue",
+          entityId: issue.id,
+          event: "comment/created",
+          actorId: "mem-1",
+          at: 1_000 + index,
+          uid: `comment:${String(index)}`,
+          payload: { commentId: `c-${String(index)}` },
+        })
+      }
+    })
+    const written = appendBotTimeline(handle, service, askInput(issue.id, { at: 20_000 }))
+    expect(written.duplicate).toBe(false)
+    expect(written.row.uid).toBe(`bots:ask:${issue.id}:ask-1`)
+
+    // Ask is inside the newest window, so listBotStates sees it and a replay is a duplicate.
+    const states = listBotStates(handle, owner.workspaceId)
+    expect(states[0]?.ask).toMatchObject({ askId: "ask-1", question: "周四还是周五发版？" })
+    const replay = appendBotTimeline(handle, service, askInput(issue.id, { requestId: "ask-replay", at: 20_100 }))
+    expect(replay.duplicate).toBe(true)
+    expect(replay.row.seq).toBe(written.row.seq)
+
+    // Answering succeeds, and a later ask with the same askId becomes a new occurrence.
+    const answered = answerAsk(handle, owner, { requestId: "ans-1", issueId: issue.id, askId: "ask-1", choices: ["thu"], at: 21_000 })
+    expect(answered.duplicate).toBe(false)
+    expect(answered.replayed).toBe(false)
+    expect(answered.row.uid).toBe(`bots:answer:${issue.id}:ask-1`)
+    expect(answered.row.seq).toBeGreaterThan(written.row.seq)
+    const secondAsk = appendBotTimeline(handle, service, askInput(issue.id, {
+      requestId: "ask-2", at: 22_000, payload: { ...askPayload, question: "再问一次？" },
+    }))
+    expect(secondAsk.duplicate).toBe(false)
+    expect(secondAsk.row.uid).toBe(`bots:ask:${issue.id}:ask-1:2`)
+    const secondAnswer = answerAsk(handle, owner, { requestId: "ans-2", issueId: issue.id, askId: "ask-1", choices: ["fri"], at: 23_000 })
+    expect(secondAnswer.duplicate).toBe(false)
+    expect(secondAnswer.row.uid).toBe(`bots:answer:${issue.id}:ask-1:2`)
+    handle.close()
+  })
+
+  it("does not collide on occurrence uids when an ask occurrence is older than the newest window", () => {
+    const handle = db()
+    const issue = createIssue(handle, owner, { requestId: "r1", title: "窗口外 occurrence", issueType: "task" })
+    const firstAsk = appendBotTimeline(handle, service, askInput(issue.id, { at: 1_000 }))
+    answerAsk(handle, owner, { requestId: "a-1", issueId: issue.id, askId: "ask-1", choices: ["thu"], at: 1_500 })
+    // Push the first occurrence out of the newest 10,000-row window.
+    handle.transaction((tx) => {
+      for (let index = 0; index < 10_050; index += 1) {
+        tx.activity.append({
+          entityKind: "issue",
+          entityId: issue.id,
+          event: "comment/created",
+          actorId: "mem-1",
+          at: 2_000 + index,
+          uid: `comment:${String(index)}`,
+          payload: { commentId: `c-${String(index)}` },
+        })
+      }
+    })
+    const secondAsk = appendBotTimeline(handle, service, askInput(issue.id, {
+      requestId: "ask-2", at: 20_000, payload: { ...askPayload, question: "窗口外再问？" },
+    }))
+    expect(secondAsk.duplicate).toBe(false)
+    expect(secondAsk.row.uid).toBe(`bots:ask:${issue.id}:ask-1:2`)
+    expect(secondAsk.row.seq).toBeGreaterThan(firstAsk.row.seq)
+    const states = listBotStates(handle, owner.workspaceId)
+    expect(states[0]?.ask?.question).toBe("窗口外再问？")
+    const answer = answerAsk(handle, owner, { requestId: "a-2", issueId: issue.id, askId: "ask-1", choices: ["fri"], at: 21_000 })
+    expect(answer.duplicate).toBe(false)
+    expect(answer.row.uid).toBe(`bots:answer:${issue.id}:ask-1:2`)
     handle.close()
   })
 })

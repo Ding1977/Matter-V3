@@ -141,7 +141,7 @@ async function mountEntry(strict = false) {
   const ctx = {
     ...synthetic.ctx,
     slots: {
-      inject(_key: string, callback: () => (() => void) | void) { return callback() ?? (() => undefined); },
+      inject(key: string, callback: () => (() => void) | void) { if (key === 'sidebar.rail.list') return () => undefined; return callback() ?? (() => undefined); },
       register(options: Record<string, unknown>, component: (props: unknown) => unknown) {
         if (options.name === 'main') main = component as Main;
         if (options.name === 'plugins.bundle.config') settings = component as Settings;
@@ -316,7 +316,7 @@ describe('real client entry with a synthetic optional connection', () => {
       expect(remote.calls[2]!.signal.aborted).toBe(true);
       await wire(remote, envelope(events('Synthetic after unmount')));
       expect(host.textContent).toBe('');
-      expect(synthetic.rootEffectCount()).toBe(4);
+      expect(synthetic.rootEffectCount()).toBe(6);
       await act(async () => { synthetic.dispose(); });
       expect(synthetic.childEffectCount()).toBe(0);
       expect(errorLog.mock.calls.filter(call => String(call[0]).includes('not wrapped in act'))).toHaveLength(0);
@@ -325,30 +325,16 @@ describe('real client entry with a synthetic optional connection', () => {
     }
   });
 
-  it('navigates to the official schedules panel with ctx.layout.selectPanel and shows a non-blocking notice when navigation fails', async () => {
+  it('keeps the calendar in its self-contained layout without the removed automation page capsule', async () => {
     const remote = syntheticRpc();
     const synthetic = await mountEntry();
     await provide(synthetic, remote.handle);
     await synthetic.render();
     await until(() => host.querySelector('.cal-layout-frame') !== null);
-    const selectPanel = vi.fn();
-    synthetic.provideLayout({ selectPanel });
-    await click('#cal-page-tab-automation');
-    expect(selectPanel).toHaveBeenCalledWith('schedules');
-    expect(host.querySelector('[data-notice="automation"]')).toBeNull();
+    expect(host.querySelector('.cal-page-switch')).toBeNull();
+    expect(host.querySelector('#cal-page-tab-automation')).toBeNull();
+    expect(host.querySelector('[data-cta="new"]')).not.toBeNull();
     expect(host.querySelector('.cal-layout-frame')).not.toBeNull();
-
-    const failing = vi.fn(() => { throw new Error('main panel "schedules" is not registered'); });
-    synthetic.provideLayout({ selectPanel: failing });
-    await click('#cal-page-tab-automation');
-    expect(failing).toHaveBeenCalledWith('schedules');
-    expect(host.querySelector('[data-notice="automation"]')?.textContent).toContain('Automation tasks are unavailable');
-    expect(host.querySelector('.cal-layout-frame')).not.toBeNull();
-    expect(host.querySelector('.cal-main')).not.toBeNull();
-
-    synthetic.provideLayout(null);
-    await click('#cal-page-tab-automation');
-    expect(host.querySelector('[data-notice="automation"]')).not.toBeNull();
     await act(async () => { synthetic.dispose(); });
   });
 });

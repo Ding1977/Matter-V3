@@ -39,7 +39,7 @@ export const CONVERSATION_ENTRY_ID = '__conversation__'
 
 /** Rail lead entries in fixed order; every other panel stays reachable through More. */
 export const RAIL_ENTRY_IDS: readonly string[] = [
-  'dsh-bots', 'matter-issues', 'matter-projects', 'agent-channels', 'dsh-mail',
+  'dsh-bots', 'matter-issues', 'matter-projects', 'agent-channels', 'dsh-mail', 'dsh-calendar',
 ]
 
 /** Format complete-build metadata for the local brand badge. */

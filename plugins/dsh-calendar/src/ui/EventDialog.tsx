@@ -1,8 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
-import { Check, Clock3, Trash2, TriangleAlert, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { Check, ChevronDown, ChevronRight, Trash2, TriangleAlert, X } from 'lucide-react';
 import type { CalendarController, CalendarState, DeleteModal, FormModal } from './calendarController';
 import { COLORS, uiError, type LocaleLang, type Translate } from './copy';
-import { compactDraft } from './calendarModel';
+import { addWallMinutes, formatDuration, formatMediumDate, wallDurationMinutes } from './calendarModel';
 import { LOCATION_MAX, NOTES_MAX, TITLE_MAX, type EventColor } from '../domain/types';
 
 type DialogProps = {
@@ -18,6 +18,8 @@ type Confirm = null | 'discard' | 'delete';
 type DraftField = 'title' | 'start' | 'end' | 'color' | 'location' | 'notes';
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+const QUICK_DURATIONS = [30, 60, 120] as const;
+const COUNTER_THRESHOLD = 0.8;
 
 function trapTab(event: ReactKeyboardEvent<HTMLElement>, dialog: HTMLElement | null): void {
   if (event.key !== 'Tab' || !dialog) return;
@@ -33,6 +35,11 @@ function trapTab(event: ReactKeyboardEvent<HTMLElement>, dialog: HTMLElement | n
     event.preventDefault();
     first.focus();
   }
+}
+
+/** Show the character counter only once the value reaches 80% of its limit. */
+function counterVisible(length: number, max: number): boolean {
+  return length >= max * COUNTER_THRESHOLD;
 }
 
 function CloseButton({ close, t }: { close: () => void; t: Translate }) {
@@ -95,11 +102,12 @@ function ColorChoices({ value, onChange, t, invalid, describedBy }: { value: Eve
   return (
     <div className="cal-color-options" role="radiogroup" aria-label={t('form.color')} aria-invalid={invalid || undefined} aria-describedby={describedBy}>
       {COLORS.map(color => (
-        <label key={color} className="cal-color-choice">
+        <label key={color} className="cal-color-choice" data-color={color}>
           <input className="cal-color-input" type="radio" name="cal-event-color" value={color} checked={value === color} onChange={() => onChange(color)} aria-invalid={invalid || undefined} />
           <span className="cal-color-option" data-color={color}>
             <span className="cal-swatch" aria-hidden="true" />
-            <span>{t(`form.colors.${color}`)}</span>
+            <span className="cal-color-name">{t(`form.colors.${color}`)}</span>
+            {value === color && <Check size={12} className="cal-color-check" aria-hidden="true" />}
           </span>
         </label>
       ))}
@@ -126,8 +134,9 @@ function FormDialog({ ctrl, modal, t, lang, close, confirm, setConfirm, requestC
   const titleRef = useRef<HTMLInputElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
-  const { draft, errors = {}, attempted = false, editingId, dirty = false } = modal;
-  const errorEntries = Object.entries(errors);
+  const { draft, errors = {}, editingId, dirty = false } = modal;
+  const initialMoreOpen = Boolean(editingId && ((draft.location ?? '').trim() !== '' || (draft.notes ?? '').trim() !== '' || draft.color !== 'cobalt'));
+  const [moreOpen, setMoreOpen] = useState(initialMoreOpen);
 
   const requestClose = () => {
     if (dirty) setConfirm('discard');
@@ -174,8 +183,7 @@ function FormDialog({ ctrl, modal, t, lang, close, confirm, setConfirm, requestC
     }
   }, [saveAttempt, confirm]);
 
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitDraft = () => {
     if (confirm) return;
     // Validation is synchronous; persistence may settle asynchronously while the modal closes.
     const before = ctrl.getSnapshot().modal;
@@ -187,6 +195,16 @@ function FormDialog({ ctrl, modal, t, lang, close, confirm, setConfirm, requestC
       else if (before) titleRef.current?.focus();
     }
   };
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    submitDraft();
+  };
+  const onTitleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    // Enter submits from the large title input; IME composition confirms text instead.
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    submitDraft();
+  };
 
   const setDate = (field: 'start' | 'end', value: string) => {
     const old = draft[field];
@@ -197,13 +215,29 @@ function FormDialog({ ctrl, modal, t, lang, close, confirm, setConfirm, requestC
     const date = draft[field].slice(0, 10);
     ctrl.updateDraft({ [field]: value && date ? `${date}T${value}:00` : '' }, field);
   };
+  const applyQuickDuration = (minutes: number) => {
+    const next = addWallMinutes(draft.start, minutes);
+    if (next) ctrl.updateDraft({ end: next }, 'end');
+  };
+
+  const effectiveDuration = useMemo(() => wallDurationMinutes(draft.start, draft.end), [draft.start, draft.end]);
+  const durationLabel = !draft.allDay && effectiveDuration !== null && effectiveDuration > 0 ? formatDuration(effectiveDuration, t) : '';
+  const crossDay = !draft.allDay && draft.end.slice(0, 10) !== draft.start.slice(0, 10);
+  const endClock = draft.end.slice(11, 16);
 
   const errorId = (field: DraftField) => `${id}-${field}-error`;
-  const description = (field: DraftField, counterId?: string, helpId?: string) => {
-    const ids = [errors[field] ? errorId(field) : '', counterId ?? '', helpId ?? ''].filter(Boolean);
+  const counterId = (field: 'title' | 'location' | 'notes') => `${id}-${field}-counter`;
+  const showCounter = (field: 'title' | 'location' | 'notes', length: number, max: number) => counterVisible(length, max);
+  const description = (field: DraftField, extra?: string) => {
+    const ids = [errors[field] ? errorId(field) : '', extra ?? ''].filter(Boolean);
     return ids.length ? ids.join(' ') : undefined;
   };
   const errorText = (field: DraftField) => errors[field] ? <p className="cal-field-error" id={errorId(field)}>{uiError(t, errors[field])}</p> : null;
+  const counterNode = (field: 'title' | 'location' | 'notes', length: number, max: number) => (
+    showCounter(field, length, max)
+      ? <span id={counterId(field)} className="cal-counter" data-over={length > max || undefined}>{t('form.counter', { count: length, max })}</span>
+      : null
+  );
 
   return (
     <div ref={dialogRef} className="cal-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} onKeyDown={(event) => {
@@ -221,94 +255,91 @@ function FormDialog({ ctrl, modal, t, lang, close, confirm, setConfirm, requestC
     }}>
       <div className="cal-dialog-main" inert={confirm !== null}>
         <div className="cal-dialog-header">
-          <div className="cal-dialog-heading">
-            <div className="cal-dialog-glyph"><Clock3 size={19} aria-hidden="true" focusable="false" /></div>
-            <div>
-              <h2 id={`${id}-title`}>{editingId ? t('edit') : t('new')}</h2>
-              {compactDraft(draft, t, lang) && <p className="cal-dialog-sub">{compactDraft(draft, t, lang)}</p>}
-            </div>
-          </div>
+          <h2 id={`${id}-title`}>{editingId ? t('edit') : t('new')}</h2>
           <CloseButton close={requestClose} t={t} />
         </div>
         <form className="cal-form" noValidate onSubmit={onSubmit}>
           <div className="cal-form-scroll">
-            {attempted && errorEntries.length > 0 && (
-              <div className="cal-form-error-summary" role="alert">
-                <TriangleAlert size={16} aria-hidden="true" focusable="false" />
-                <span>{t('fixErrors')}</span>
+            <div className="cal-field cal-field-title">
+              <input ref={titleRef} id={`${id}-title-input`} className="cal-input cal-title-input" type="text" autoComplete="off"
+                aria-label={t('form.title')} placeholder={t('form.titlePlaceholder')} value={draft.title}
+                aria-invalid={errors.title ? true : undefined} aria-describedby={description('title', showCounter('title', draft.title.length, TITLE_MAX) ? counterId('title') : undefined)}
+                onKeyDown={onTitleKeyDown}
+                onChange={event => ctrl.updateDraft({ title: event.target.value }, 'title')} />
+              {errorText('title')}
+              {counterNode('title', draft.title.length, TITLE_MAX)}
+            </div>
+            <div className="cal-form-row cal-form-when">
+              <div className="cal-field cal-field-date">
+                <input id={`${id}-start-date`} className="cal-input cal-date-input" type="date" aria-label={t('form.date')} value={draft.start.slice(0, 10)}
+                  aria-invalid={errors.start ? true : undefined} aria-describedby={description('start')}
+                  onChange={event => setDate('start', event.target.value)} />
+              </div>
+              <label className="cal-switch">
+                <input type="checkbox" role="switch" aria-checked={draft.allDay} checked={draft.allDay} aria-describedby={draft.allDay ? `${id}-allday-help` : undefined} onChange={event => ctrl.updateDraft({ allDay: event.target.checked }, 'allDay')} />
+                <span className="cal-switch-track" aria-hidden="true"><span className="cal-switch-thumb" /></span>
+                <span className="cal-switch-label">{t('form.allDay')}</span>
+              </label>
+            </div>
+            {!draft.allDay && (
+              <div className="cal-form-row cal-form-time">
+                <div className="cal-field cal-field-time">
+                  <input id={`${id}-start-time`} className="cal-input cal-time-input" type="time" aria-label={t('form.startTime')} value={draft.start.slice(11, 16)}
+                    aria-invalid={errors.start ? true : undefined} aria-describedby={description('start')}
+                    onChange={event => setTime('start', event.target.value)} />
+                </div>
+                <span className="cal-time-sep" aria-hidden="true">–</span>
+                <div className="cal-field cal-field-time">
+                  <input id={`${id}-end-time`} className="cal-input cal-time-input" type="time" aria-label={t('form.endTime')} value={draft.end.slice(11, 16)}
+                    aria-invalid={errors.end ? true : undefined} aria-describedby={description('end')}
+                    onChange={event => setTime('end', event.target.value)} />
+                </div>
+                {durationLabel && <span className="cal-duration" data-duration>{durationLabel}</span>}
               </div>
             )}
-            <div className="cal-field">
-              <div className="cal-label-row">
-                <label className="cal-label" htmlFor={`${id}-title-input`}>{t('form.title')}</label>
-                <span className="cal-required">{t('form.required')}</span>
-              </div>
-              <input ref={titleRef} id={`${id}-title-input`} className="cal-input" type="text" autoComplete="off" placeholder={t('form.titlePlaceholder')} value={draft.title}
-                aria-invalid={errors.title ? true : undefined} aria-describedby={description('title', `${id}-title-counter`)} onChange={event => ctrl.updateDraft({ title: event.target.value }, 'title')} />
-              <div className="cal-field-foot">
-                {errorText('title') ?? <span />}
-                <span id={`${id}-title-counter`} className="cal-counter" data-over={draft.title.length > TITLE_MAX || undefined}>{t('form.counter', { count: draft.title.length, max: TITLE_MAX })}</span>
-              </div>
-            </div>
-            <label className="cal-switch">
-              <input type="checkbox" role="switch" aria-checked={draft.allDay} checked={draft.allDay} aria-describedby={draft.allDay ? `${id}-allday-help` : undefined} onChange={event => ctrl.updateDraft({ allDay: event.target.checked }, 'allDay')} />
-              <span className="cal-switch-track" aria-hidden="true"><span className="cal-switch-thumb" /></span>
-              <span className="cal-switch-label">{t('form.allDay')}</span>
-            </label>
-            <div className={`cal-form-dates${draft.allDay ? ' is-allday' : ''}`}>
-              <div className="cal-field">
-                <label className="cal-label" htmlFor={`${id}-start-date`}>{t('form.startDate')}</label>
-                <input id={`${id}-start-date`} className="cal-input cal-date-input" type="date" value={draft.start.slice(0, 10)} aria-invalid={errors.start ? true : undefined} aria-describedby={description('start')} onChange={event => setDate('start', event.target.value)} />
-              </div>
-              {!draft.allDay && (
-                <div className="cal-field">
-                  <label className="cal-label" htmlFor={`${id}-start-time`}>{t('form.startTime')}</label>
-                  <input id={`${id}-start-time`} className="cal-input cal-time-input" type="time" value={draft.start.slice(11, 16)} aria-invalid={errors.start ? true : undefined} aria-describedby={description('start')} onChange={event => setTime('start', event.target.value)} />
-                </div>
-              )}
-              <div className="cal-field">
-                <label className="cal-label" htmlFor={`${id}-end-date`}>{t('form.endDate')}</label>
-                <input id={`${id}-end-date`} className="cal-input cal-date-input" type="date" value={draft.end.slice(0, 10)} aria-invalid={errors.end ? true : undefined} aria-describedby={description('end', undefined, draft.allDay ? `${id}-allday-help` : undefined)} onChange={event => setDate('end', event.target.value)} />
-              </div>
-              {!draft.allDay && (
-                <div className="cal-field">
-                  <label className="cal-label" htmlFor={`${id}-end-time`}>{t('form.endTime')}</label>
-                  <input id={`${id}-end-time`} className="cal-input cal-time-input" type="time" value={draft.end.slice(11, 16)} aria-invalid={errors.end ? true : undefined} aria-describedby={description('end')} onChange={event => setTime('end', event.target.value)} />
-                </div>
-              )}
-            </div>
             {errorText('start')}
             {errorText('end')}
+            {!draft.allDay && (
+              <div className="cal-quick-durations" role="group" aria-label={t('form.quickDurations')}>
+                {QUICK_DURATIONS.map(minutes => (
+                  <button key={minutes} type="button" className="cal-quick-btn" aria-pressed={effectiveDuration === minutes}
+                    onClick={() => applyQuickDuration(minutes)}>{formatDuration(minutes, t)}</button>
+                ))}
+              </div>
+            )}
+            {crossDay && <p className="cal-help" data-cross-day>{t('form.endsAt', { time: `${formatMediumDate(draft.end.slice(0, 10), t, lang)} ${endClock}` })}</p>}
             {draft.allDay && <p id={`${id}-allday-help`} className="cal-help">{t('allDayFormat')}</p>}
-            <div className="cal-field">
-              <div className="cal-label-row">
-                <span className="cal-label" id={`${id}-color-label`}>{t('form.color')}</span>
+            <button type="button" className="cal-more-toggle" aria-expanded={moreOpen} aria-controls={`${id}-more`} onClick={() => setMoreOpen(open => !open)}>
+              {moreOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+              <span>{t('form.moreOptions')}</span>
+            </button>
+            {moreOpen && (
+              <div className="cal-more-options" id={`${id}-more`}>
+                {!draft.allDay && (
+                  <div className="cal-field">
+                    <label className="cal-label" htmlFor={`${id}-end-date`}>{t('form.endDate')}</label>
+                    <input id={`${id}-end-date`} className="cal-input cal-date-input" type="date" value={draft.end.slice(0, 10)} aria-invalid={errors.end ? true : undefined} aria-describedby={description('end')} onChange={event => setDate('end', event.target.value)} />
+                  </div>
+                )}
+                <div className="cal-field">
+                  <label className="cal-label" htmlFor={`${id}-location`}>{t('form.location')}</label>
+                  <input id={`${id}-location`} className="cal-input" type="text" autoComplete="off" placeholder={t('form.locationPlaceholder')} value={draft.location ?? ''} aria-invalid={errors.location ? true : undefined} aria-describedby={description('location', showCounter('location', draft.location?.length ?? 0, LOCATION_MAX) ? counterId('location') : undefined)} onChange={event => ctrl.updateDraft({ location: event.target.value }, 'location')} />
+                  {errorText('location')}
+                  {counterNode('location', draft.location?.length ?? 0, LOCATION_MAX)}
+                </div>
+                <div className="cal-field">
+                  <label className="cal-label" htmlFor={`${id}-notes`}>{t('form.notes')}</label>
+                  <textarea id={`${id}-notes`} className="cal-input cal-textarea" rows={3} placeholder={t('form.notesPlaceholder')} value={draft.notes ?? ''} aria-invalid={errors.notes ? true : undefined} aria-describedby={description('notes', showCounter('notes', draft.notes?.length ?? 0, NOTES_MAX) ? counterId('notes') : undefined)} onChange={event => ctrl.updateDraft({ notes: event.target.value }, 'notes')} />
+                  {errorText('notes')}
+                  {counterNode('notes', draft.notes?.length ?? 0, NOTES_MAX)}
+                </div>
+                <div className="cal-field">
+                  <span className="cal-label" id={`${id}-color-label`}>{t('form.color')}</span>
+                  <ColorChoices value={draft.color} onChange={color => ctrl.updateDraft({ color }, 'color')} t={t} invalid={!!errors.color} describedBy={errors.color ? errorId('color') : undefined} />
+                  {errorText('color')}
+                </div>
               </div>
-              <ColorChoices value={draft.color} onChange={color => ctrl.updateDraft({ color }, 'color')} t={t} invalid={!!errors.color} describedBy={errors.color ? errorId('color') : undefined} />
-              {errorText('color')}
-            </div>
-            <div className="cal-field">
-              <div className="cal-label-row">
-                <label className="cal-label" htmlFor={`${id}-location`}>{t('form.location')}</label>
-                <span className="cal-optional">{t('form.optional')}</span>
-              </div>
-              <input id={`${id}-location`} className="cal-input" type="text" autoComplete="off" placeholder={t('form.locationPlaceholder')} value={draft.location ?? ''} aria-invalid={errors.location ? true : undefined} aria-describedby={description('location', `${id}-location-counter`)} onChange={event => ctrl.updateDraft({ location: event.target.value }, 'location')} />
-              <div className="cal-field-foot">
-                {errorText('location') ?? <span />}
-                <span id={`${id}-location-counter`} className="cal-counter" data-over={(draft.location?.length ?? 0) > LOCATION_MAX || undefined}>{t('form.counter', { count: draft.location?.length ?? 0, max: LOCATION_MAX })}</span>
-              </div>
-            </div>
-            <div className="cal-field">
-              <div className="cal-label-row">
-                <label className="cal-label" htmlFor={`${id}-notes`}>{t('form.notes')}</label>
-                <span className="cal-optional">{t('form.optional')}</span>
-              </div>
-              <textarea id={`${id}-notes`} className="cal-input cal-textarea" rows={4} placeholder={t('form.notesPlaceholder')} value={draft.notes ?? ''} aria-invalid={errors.notes ? true : undefined} aria-describedby={description('notes', `${id}-notes-counter`)} onChange={event => ctrl.updateDraft({ notes: event.target.value }, 'notes')} />
-              <div className="cal-field-foot">
-                {errorText('notes') ?? <span />}
-                <span id={`${id}-notes-counter`} className="cal-counter" data-over={(draft.notes?.length ?? 0) > NOTES_MAX || undefined}>{t('form.counter', { count: draft.notes?.length ?? 0, max: NOTES_MAX })}</span>
-              </div>
-            </div>
+            )}
           </div>
           <div className="cal-dialog-footer">
             {editingId && (
@@ -318,7 +349,7 @@ function FormDialog({ ctrl, modal, t, lang, close, confirm, setConfirm, requestC
             )}
             <span className="cal-footer-spacer" />
             <button type="button" className="cal-btn cal-btn-secondary" onClick={requestClose}>{t('form.cancel')}</button>
-            <button type="submit" className="cal-btn cal-btn-primary"><Check size={16} aria-hidden="true" focusable="false" />{t('form.save')}</button>
+            <button type="submit" className="cal-btn cal-btn-primary"><Check size={16} aria-hidden="true" focusable="false" />{editingId ? t('form.save') : t('form.create')}</button>
           </div>
         </form>
       </div>

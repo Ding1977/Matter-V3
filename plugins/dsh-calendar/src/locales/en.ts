@@ -1,9 +1,9 @@
 export const en = {
   "panel": "Calendar",
-  "tagline": "Make room for what matters",
   "subtitle": "Plan work, focus and rest. Your events stay on this device.",
   "today": "Today",
   "new": "New event",
+  "create": "New",
   "edit": "Edit event",
   "views": { "label": "Calendar view", "month": "Month", "week": "Week", "day": "Day", "year": "Year", "agenda": "Agenda" },
   "prev": "Previous",
@@ -47,7 +47,7 @@ export const en = {
   "retry": "Try again",
   "protected": "Original data protected, no automatic reset",
   "form": {
-    "title": "Title", "titlePlaceholder": "e.g. Plan weekly priorities", "allDay": "All day", "startDate": "Start date", "endDate": "End date", "startTime": "Start time", "endTime": "End time", "color": "Event color", "location": "Location", "optional": "Optional", "locationPlaceholder": "e.g. Meeting room A or a video call", "notes": "Notes", "notesPlaceholder": "Agenda, preparation, or a link…", "save": "Save event", "saving": "Saving…", "savedTitle": "Event saved", "deletedTitle": "Event deleted", "seededTitle": "Three samples are ready", "notSavedTitle": "Samples are not saved yet", "cancel": "Cancel", "delete": "Delete event", "confirmDelete": "Delete this event", "deleteHint": "This cannot be undone.", "close": "Close", "required": "Required", "counter": "{count} / {max}", "colors": { "cobalt": "Cobalt", "sage": "Sage", "amber": "Amber", "rose": "Rose", "violet": "Violet", "slate": "Slate" }, "seeded": "Three sample events are ready to edit or delete.", "notSaved": "Sample events are only on this page: local storage is unavailable, so nothing has been saved.", "saved": "Saved “{title}”.", "deleted": "Deleted “{title}”.", "noSpace": "There was no room in local storage. Changes remain on this page only.", "unsaved": "You have unsaved changes. Close without saving?" },
+    "title": "Title", "date": "Date", "titlePlaceholder": "Add title", "allDay": "All day", "startTime": "Start time", "endTime": "End time", "endDate": "End date", "duration": "Duration", "durationHours": "{hours} hr", "durationHoursMinutes": "{hours} hr {minutes} min", "durationMinutes": "{minutes} min", "quickDurations": "Quick duration", "endsAt": "Ends {time}", "moreOptions": "More options", "color": "Color", "location": "Location", "locationPlaceholder": "Add location", "notes": "Notes", "notesPlaceholder": "Add notes", "save": "Save", "create": "Create", "saving": "Saving…", "createdTitle": "Event created", "savedTitle": "Event saved", "deletedTitle": "Event deleted", "seededTitle": "Three samples are ready", "notSavedTitle": "Samples are not saved yet", "cancel": "Cancel", "delete": "Delete event", "confirmDelete": "Delete this event", "deleteHint": "This cannot be undone.", "close": "Close", "counter": "{count} / {max}", "colors": { "cobalt": "Blue", "sage": "Green", "amber": "Amber", "rose": "Red", "violet": "Purple", "slate": "Gray" }, "seeded": "Three sample events are ready to edit or delete.", "notSaved": "Sample events are only on this page: local storage is unavailable, so nothing has been saved.", "saved": "Saved “{title}”.", "created": "Created “{title}”.", "deleted": "Deleted “{title}”.", "noSpace": "There was no room in local storage. Changes remain on this page only.", "unsaved": "You have unsaved changes. Close without saving?" },
   "keepEditing": "Keep editing",
   "discard": "Discard changes",
   "discardHint": "Your changes have not been saved. Discard them?",
@@ -82,7 +82,6 @@ export const en = {
 "loading": "Opening your calendar…",
   "agendaEnd": "Through {date}",
   "swipeOrKeys": "Change dates",
-  "fixErrors": "Check the highlighted fields and try again.",
   "rail": {
     "label": "Date navigation and colors",
     "calendarNav": "Mini calendar",
@@ -107,7 +106,12 @@ export const en = {
     "dayTab": "Selected day",
     "upcomingTab": "Coming up",
     "emptyTitle": "No open details",
-    "emptyBody": "Select a date or open a tab to see its details here."
+    "emptyBody": "Select a date or open a tab to see its details here.",
+    "listLabel": "Calendar sidebar",
+    "dayLabel": "{weekday}, {month} {day}",
+    "emptyDay": "No events on this day",
+    "nextDays": "Coming up",
+    "createAria": "New event"
   },
   "search": {
     "label": "Search events",
@@ -125,11 +129,6 @@ export const en = {
     "summary": "Local events and Mac calendar settings; optionally read this Mac's calendars and reminders.",
     "localTitle": "Saved in this device's DSH storage",
     "localBody": "Events stay in this device's DSH profile storage and are not synced to other devices."
-  },
-  "pages": {
-    "label": "Switch page",
-    "calendar": "Calendar",
-    "automation": "Automation tasks"
   },
   "automation": {
     "unavailableTitle": "Automation tasks are unavailable",

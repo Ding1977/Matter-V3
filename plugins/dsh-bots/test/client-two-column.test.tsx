@@ -18,6 +18,7 @@ const PANELS: readonly PanelMeta[] = [
   { id: 'plugins', order: 0, label: '插件' },
   { id: 'workspace-hub', order: 5, label: '主页' },
   { id: 'agent-channels', order: 6, label: 'Agent Channels' },
+  { id: 'dsh-calendar', order: 40, label: '日历' },
   { id: 'dsh-bots', order: 12, label: 'Bots' },
   { id: 'matter-issues', order: 15, label: '工单' },
   { id: 'matter-projects', order: 16, label: '项目' },
@@ -166,10 +167,10 @@ test('two-column shell renders 56px rail, list column with workspaces pane, bran
   assert.ok(h.q('[data-two-column-rail]') !== null)
   assert.ok(h.q('[data-two-column-list]') !== null)
 
-  // Rail: Conversation + the five fixed lead entries in order, More when actions exist.
+  // Rail: Conversation + the six fixed lead entries in order, More when actions exist.
   const railIds = h.qa('[data-two-column-rail] [data-rail-entry]').map(el => el.getAttribute('data-rail-entry'))
   assert.deepEqual(railIds, [CONVERSATION_ENTRY_ID, ...RAIL_ENTRY_IDS])
-  assert.deepEqual(railIds, [CONVERSATION_ENTRY_ID, 'dsh-bots', 'matter-issues', 'matter-projects', 'agent-channels', 'dsh-mail'])
+  assert.deepEqual(railIds, [CONVERSATION_ENTRY_ID, 'dsh-bots', 'matter-issues', 'matter-projects', 'agent-channels', 'dsh-mail', 'dsh-calendar'])
   assert.equal(h.q('[data-rail-entry="plugins"]'), null)
   assert.equal(h.qa('[data-two-column-rail] [data-rail-panel-button]').length, 1 + RAIL_ENTRY_IDS.length)
   assert.equal(h.q('[data-rail-panel-unpin]'), null)

@@ -92,7 +92,7 @@ describe('time-grid event layout', () => {
 
 describe('locale banks', () => {
   it('flatten nested canonical banks and preserve params in both languages', () => {
-    expect(localeBanks.en['form.colors.cobalt']).toBe('Cobalt');
+    expect(localeBanks.en['form.colors.cobalt']).toBe('Blue');
     expect(localeBanks.zh['weekdayLong.0']).toBeTypeOf('string');
     expect(localeBanks.en['panel']).not.toBe(localeBanks.zh['panel']);
     expect(Object.keys(localeBanks.en).sort()).toEqual(Object.keys(localeBanks.zh).sort());

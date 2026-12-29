@@ -85,7 +85,7 @@ describe('DSH token contract for the scoped calendar stylesheet', () => {
       }
       expect(value, value).not.toMatch(/(?:^|\s)(?:transparent|white|black|#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|lab|lch)\(|red|green|blue|orange|yellow|gray|grey)(?=$|\s)/i);
     }
-    for (const border of colors.matchAll(/(?:^|[;{])\s*border\s*:\s*([^;{}]+)/g)) expect(border[1], border[1]).toMatch(/^(?:1px solid (?:transparent|var\(--cal-(?:border|border-strong|danger-border)\))|0)$/);
+    for (const border of colors.matchAll(/(?:^|[;{])\s*border\s*:\s*([^;{}]+)/g)) expect(border[1], border[1]).toMatch(/^(?:(?:0\.5px|1px) solid (?:transparent|var\(--cal-(?:border|border-strong|danger-border)\))|0)$/);
     const hosts = withoutBlockAt(colors, '@keyframes cal-spin');
     expect(hosts).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|lab|lch)\(|:\s*(?:white|black|red|green|blue|orange|yellow|gray|grey)\s*;/i);
     // Only local system colors remain in forced-colors mode, which the browser owner overrides.
@@ -109,7 +109,7 @@ describe('DSH token contract for the scoped calendar stylesheet', () => {
     expect(bodyOf('.cal-input[aria-invalid="true"]')).toContain('border-color: var(--cal-danger);');
     expect(bodyOf('.cal-field-error')).toContain('color: var(--cal-danger-ink);');
     expect(bodyOf('.cal-overlay')).toContain('background: var(--dsw-alias-bg-mask-3); color: var(--cal-text);');
-    expect(bodyOf('.cal-dialog')).toContain('background: var(--cal-raised); border: 1px solid var(--cal-border);');
+    expect(bodyOf('.cal-dialog')).toContain('background: var(--cal-raised); border: 0; box-shadow: var(--dsw-elevation-panel);');
     expect(bodyOf('.cal-switch input:checked + .cal-switch-track')).toContain('background: var(--cal-primary-fill);');
     expect(bodyOf('.cal-switch-thumb')).toContain('background: var(--cal-switch-thumb);');
     // Every focus ring reads the theme, with the official width fallback rather than a hard-coded thickness.

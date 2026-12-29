@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import {
-  CalendarDays, CalendarPlus, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock3,
+  CalendarPlus, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock3,
   HardDrive, Info, ListChecks, MapPin, Plus, RotateCw, ShieldCheck, TriangleAlert, X,
 } from 'lucide-react';
 import type { CalendarController, CalendarState } from './calendarController';
@@ -28,8 +28,10 @@ export type CalendarProps = {
   layoutPersistence?: LayoutPersistence;
   /** Non-blocking issue reported by the Host layout record reader. */
   layoutIssue?: 'corrupt' | 'unsupported' | 'unavailable' | null;
-  /** Navigate to DSH's official Automation tasks panel; returns false when unavailable. */
+  /** Navigate to DSH's official Automation tasks panel; kept for API compatibility (no longer rendered). */
   onOpenAutomation?: () => boolean;
+  /** True when the host two-column shell registered a `sidebar.rail.list` outlet for this panel. */
+  railListAvailable?: boolean;
 };
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -69,7 +71,7 @@ function EventButton({ event, t, lang, onOpen, variant, showPlace = false }: { e
   );
 }
 
-function MonthView({ state, ctrl, t, lang }: Omit<CalendarProps, 'scheme'>) {
+function MonthView({ state, ctrl, t, lang, onNew }: Omit<CalendarProps, 'scheme'> & { onNew?: () => void }) {
   const meta = monthMeta(state.anchor);
   const weekdays = weekdayLabels(t, true);
   const today = toDateKey(new Date());
@@ -89,11 +91,19 @@ function MonthView({ state, ctrl, t, lang }: Omit<CalendarProps, 'scheme'>) {
               const expanded = state.expandedDays.includes(date);
               const first = events[0];
               const more = events.length - 1;
+              const longDate = formatLongDate(date, t, lang);
               return (
                 <div key={date} role="gridcell" aria-selected={isSelected} data-date={date} data-outside={outside || undefined}
-                  className={`cal-cell${isSelected ? ' is-selected' : ''}${isToday ? ' is-today' : ''}${col >= 5 ? ' is-weekend' : ''}`}>
-                  <button type="button" className="cal-cell-date" aria-label={`${formatLongDate(date, t, lang)}${events.length ? ` · ${t('monthCount', { count: events.length })}` : ''}`} aria-pressed={isSelected}
-                    onClick={() => ctrl.setDate(date)} onDoubleClick={() => ctrl.openCreate({ date })}>
+                  data-new-from="cell" data-new-cell={outside ? undefined : date}
+                  className={`cal-cell${isSelected ? ' is-selected' : ''}${isToday ? ' is-today' : ''}${col >= 5 ? ' is-weekend' : ''}${outside ? ' is-outside' : ''}`}
+                  onClick={outside ? undefined : (event) => {
+                    const target = event.target as HTMLElement;
+                    if (target.closest('button, a, input, textarea, .cal-cell-pop')) return;
+                    ctrl.setDate(date);
+                    ctrl.openCreate({ date });
+                  }}>
+                  <button type="button" className="cal-cell-date" aria-label={`${longDate}${events.length ? ` · ${t('monthCount', { count: events.length })}` : ''}`} aria-pressed={isSelected}
+                    onClick={(event) => { event.stopPropagation(); ctrl.setDate(date); }}>
                     <span className="cal-cell-num">{d}</span>
                   </button>
                   <div className="cal-cell-events">
@@ -105,10 +115,16 @@ function MonthView({ state, ctrl, t, lang }: Omit<CalendarProps, 'scheme'>) {
                     ))}
                     {!first && <span className="cal-cell-dot" aria-hidden="true" />}
                   </div>
+                  {!outside && (
+                    <button type="button" className="cal-cell-add" data-new-from="cell-button" aria-label={`${t('rail.createAria')} · ${longDate}`} title={`${t('rail.createAria')} · ${longDate}`}
+                      onClick={(event) => { event.stopPropagation(); ctrl.setDate(date); ctrl.openCreate({ date }); }}>
+                      <Plus size={14} aria-hidden="true" />
+                    </button>
+                  )}
                   {expanded && events.length > 0 && (
                     <div className="cal-cell-pop" role="group" aria-label={t('eventsOnDay', { date: formatMediumDate(date, t, lang) })}>
                       {events.map(event => <EventButton key={event.id} event={event} t={t} lang={lang} onOpen={(id) => ctrl.openEdit(id)} variant="chip" />)}
-                      <button type="button" className="cal-linkbtn cal-pop-close" aria-label={t('list.collapse')} title={t('list.collapse')} onClick={() => ctrl.toggleDay(date)}><X size={13} aria-hidden="true" />{t('list.collapse')}</button>
+                      <button type="button" className="cal-linkbtn cal-pop-close" aria-label={t('list.collapse')} title={t('list.collapse')} onClick={(e) => { e.stopPropagation(); ctrl.toggleDay(date); }}><X size={13} aria-hidden="true" />{t('list.collapse')}</button>
                     </div>
                   )}
                 </div>
@@ -117,7 +133,7 @@ function MonthView({ state, ctrl, t, lang }: Omit<CalendarProps, 'scheme'>) {
           </div>
         ))}
       </div>
-      <button type="button" className="cal-month-mobile-empty" onClick={() => ctrl.openCreate({ date: selected })}><Plus size={15} aria-hidden="true" />{t('new')}</button>
+      {onNew && <button type="button" className="cal-month-mobile-empty" onClick={onNew}><Plus size={15} aria-hidden="true" />{t('new')}</button>}
     </section>
   );
 }
@@ -132,7 +148,6 @@ function AllDayStrip({ events, ctrl, t, lang, compact }: { events: CalendarEvent
           <EventButton key={event.id} event={event} t={t} lang={lang} onOpen={(id) => ctrl.openEdit(id)} variant={compact ? 'row' : 'chip'} showPlace={compact} />
         ))}
       </div>
-      <IconButton label={t('new')} className="cal-allday-add" onClick={() => ctrl.openCreate({ date: events[0]?.start.slice(0, 10), allDay: true })}><Plus size={15} aria-hidden="true" /></IconButton>
     </div>
   );
 }
@@ -159,7 +174,7 @@ function TimeGrid({ columns, ctrl, t, lang, mode }: { columns: { date: string; p
         <div className="cal-gutter-head" />
         {columns.map(col => (
           <div key={col.date} className={`cal-tg-dayhead${col.isToday ? ' is-today' : ''}`}>
-            <button type="button" className="cal-tg-dayheadbtn" onClick={() => ctrl.setDate(col.date)} onDoubleClick={() => ctrl.openCreate({ date: col.date })} aria-label={col.label} aria-pressed={ctrl.getSnapshot().selectedDate === col.date}>
+            <button type="button" className="cal-tg-dayheadbtn" onClick={() => ctrl.setDate(col.date)} aria-label={col.label} aria-pressed={ctrl.getSnapshot().selectedDate === col.date}>
               {mode === 'week' ? <><span className="cal-tg-weekday">{col.sub}</span><span className="cal-tg-datenum">{col.dateNum}</span></> : <><span className="cal-tg-weekday">{col.sub}</span><span className="cal-tg-datebig">{col.dateNum}</span></>}
             </button>
             {col.isToday && <span className="cal-today-pill">{t('today')}</span>}
@@ -171,7 +186,7 @@ function TimeGrid({ columns, ctrl, t, lang, mode }: { columns: { date: string; p
         {columns.map(col => (
           <div key={col.date} className="cal-allday-col">
             <AllDayStrip events={col.allDay} ctrl={ctrl} t={t} lang={lang} compact={mode === 'day'} />
-            {col.allDay.filter(e => e.allDay).length === 0 && mode === 'week' && <button type="button" className="cal-allday-hit" aria-label={t('new')} title={t('new')} onClick={() => ctrl.openCreate({ date: col.date, allDay: true })}><Plus size={13} aria-hidden="true" /></button>}
+            <button type="button" className="cal-allday-hit" data-new-from="allday" aria-label={`${t('rail.createAria')} · ${formatMediumDate(col.date, t, lang)} · ${t('allDay')}`} title={`${t('rail.createAria')} · ${t('allDay')}`} onClick={() => { ctrl.setDate(col.date); ctrl.openCreate({ date: col.date, allDay: true }); }}><Plus size={13} aria-hidden="true" /></button>
           </div>
         ))}
       </div>
@@ -305,7 +320,7 @@ function AgendaView({ state, ctrl, t, lang }: Omit<CalendarProps, 'scheme'>) {
   );
 }
 
-function MiniMonth({ year, month, state, ctrl, t, lang, sidebar = false }: { year: number; month: number; state: CalendarState; ctrl: CalendarController; t: Translate; lang: LocaleLang; sidebar?: boolean }) {
+export function MiniMonth({ year, month, state, ctrl, t, lang, sidebar = false }: { year: number; month: number; state: CalendarState; ctrl: CalendarController; t: Translate; lang: LocaleLang; sidebar?: boolean }) {
   const anchor = monthKey(year, month);
   const meta = monthMeta(anchor);
   const today = toDateKey(new Date());
@@ -353,49 +368,7 @@ function YearView({ state, ctrl, t, lang }: Omit<CalendarProps, 'scheme'>) {
   );
 }
 
-type PageTab = 'calendar' | 'automation';
-
-/** Top-level page switch shared by Calendar and Automation tasks; uses the DSH capsule tabs. */
-function PageSwitch({ onOpenAutomation, t }: { onOpenAutomation: () => boolean; t: Translate }) {
-  const tabs: readonly { id: PageTab; label: string }[] = [
-    { id: 'calendar', label: t('pages.calendar') },
-    { id: 'automation', label: t('pages.automation') },
-  ];
-  // The calendar tab is the current page; the automation tab is a navigable sibling
-  // panel owned by DSH. It calls the public layout navigation instead of embedding it.
-  const activate = (next: PageTab): void => {
-    if (next === 'automation') onOpenAutomation();
-  };
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number): void => {
-    let next: number | undefined;
-    if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
-    else if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = tabs.length - 1;
-    if (next === undefined) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const target = tabs[next];
-    if (target === undefined) return;
-    if (target.id === 'automation') activate(target.id);
-    else event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]').item(next)?.focus();
-  };
-  return (
-    <div className="cal-viewtabs cal-page-switch" role="tablist" aria-label={t('pages.label')} data-size="md" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
-      <span className="cal-viewtabs-indicator" aria-hidden="true" style={{ width: `calc((100% - 8px) / ${tabs.length})`, transform: 'translateX(0%)' }} />
-      {tabs.map((tab, index) => {
-        const selected = tab.id === 'calendar';
-        return (
-          <button key={tab.id} id={`cal-page-tab-${tab.id}`} type="button" role="tab" className="cal-viewpill" aria-selected={selected} aria-controls="cal-page-panel" tabIndex={selected ? 0 : -1} onClick={() => activate(tab.id)} onKeyDown={event => onKeyDown(event, index)}>
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function Toolbar({ state, ctrl, t, lang, layout, onOpenAutomation }: Omit<CalendarProps, 'scheme' | 'layoutPersistence' | 'layoutIssue' | 'onOpenAutomation'> & { layout: ThreeColumnLayoutController; onOpenAutomation: () => boolean }) {
+function Toolbar({ state, ctrl, t, lang, layout, showRightToggle }: Omit<CalendarProps, 'scheme' | 'layoutPersistence' | 'layoutIssue'> & { layout: ThreeColumnLayoutController | null; showRightToggle: boolean }) {
   const period = state.view === 'week' ? 'week' : state.view === 'day' ? 'day' : state.view === 'year' ? 'year' : 'month';
   const range = viewRange(state.view, state.anchor, state.events, t, lang);
   const selectedView = state.view;
@@ -415,26 +388,21 @@ function Toolbar({ state, ctrl, t, lang, layout, onOpenAutomation }: Omit<Calend
     list.querySelectorAll<HTMLButtonElement>('[role="tab"]').item(next)?.focus();
     ctrl.setView(nextView);
   };
+  const createFromToolbar = (): void => {
+    const date = state.selectedDate ?? state.anchor;
+    ctrl.setDate(date);
+    ctrl.openCreate({ date });
+  };
   return (
     <section className="cal-head" data-window-drag="">
-      <div className="cal-head-top">
-        <div className="cal-title-block">
-          <span className="cal-title-mark" aria-hidden="true"><CalendarDays size={22} /></span>
-          <div><p className="cal-eyebrow">{t('tagline')}</p><h1>{t('panel')}</h1></div>
-        </div>
-        <div className="cal-head-actions">
-          <PageSwitch t={t} onOpenAutomation={onOpenAutomation} />
-          <LayoutToggle panel={layout.right} side="right" labels={{ expandAria: t('rail.expand') }} />
-        </div>
-      </div>
       <div className="cal-toolbar" data-lang={lang}>
         <div className="cal-period">
-          <h2 className="cal-period-title" aria-live="polite">{range.title}</h2>
+          <h1 className="cal-period-title" aria-live="polite">{range.title}</h1>
           {state.view === 'week' && <p className="cal-period-sub">{formatMediumDate(range.first, t, lang)} – {formatMediumDate(range.last, t, lang)}</p>}
           {state.view !== 'year' && <p className="cal-period-sub">{t('summary', { count: range.viewEvents.length, month: monthTitleFor(Number(state.anchor.slice(0, 4)), Number(state.anchor.slice(5, 7)), t, lang) })}</p>}
         </div>
-        <div className="cal-viewtabs" role="tablist" aria-label={t('views.label')} data-size="md" style={{ gridTemplateColumns: `repeat(${VIEWS.length}, minmax(0, 1fr))` }}>
-          <span className="cal-viewtabs-indicator" aria-hidden="true" style={{ width: `calc((100% - 8px) / ${VIEWS.length})`, transform: `translateX(${selectedIndex * 100}%)` }} />
+        <div className="cal-viewtabs" role="tablist" aria-label={t('views.label')} data-size="sm" style={{ gridTemplateColumns: `repeat(${VIEWS.length}, minmax(0, 1fr))` }}>
+          <span className="cal-viewtabs-indicator" aria-hidden="true" style={{ width: `calc((100% - 4px) / ${VIEWS.length})`, transform: `translateX(${selectedIndex * 100}%)` }} />
           {VIEWS.map((view, index) => {
             const selected = selectedView === view;
             return (
@@ -448,6 +416,8 @@ function Toolbar({ state, ctrl, t, lang, layout, onOpenAutomation }: Omit<Calend
           <IconButton label={t('nav.previous', { period: t(`nav.periods.${period}`) })} onClick={() => ctrl.nav(-1)}><ChevronLeft size={19} aria-hidden="true" /></IconButton>
           <button type="button" className="cal-btn cal-btn-secondary cal-today" onClick={() => ctrl.goToday()}>{t('today')}</button>
           <IconButton label={t('nav.next', { period: t(`nav.periods.${period}`) })} onClick={() => ctrl.nav(1)}><ChevronRight size={19} aria-hidden="true" /></IconButton>
+          {showRightToggle && layout && <LayoutToggle panel={layout.right} side="right" labels={{ expandAria: t('rail.expand') }} />}
+          <button type="button" className="cal-btn cal-btn-primary cal-new-btn" data-cta="new" onClick={createFromToolbar}><Plus size={16} aria-hidden="true" /><span>{t('create')}</span></button>
         </div>
       </div>
     </section>
@@ -572,9 +542,9 @@ function CalendarUpcomingRail({ state, ctrl, t, lang }: { state: CalendarState; 
   );
 }
 
-function Notice({ state, ctrl, t, seedCleared, setSeedCleared, automationUnavailable, onDismissAutomation, layoutIssue }: {
+function Notice({ state, ctrl, t, seedCleared, setSeedCleared, layoutIssue }: {
   state: CalendarState; ctrl: CalendarController; t: Translate; seedCleared: boolean; setSeedCleared: (value: boolean) => void;
-  automationUnavailable: boolean; onDismissAutomation: () => void; layoutIssue?: 'corrupt' | 'unsupported' | 'unavailable' | null;
+  layoutIssue?: 'corrupt' | 'unsupported' | 'unavailable' | null;
 }) {
   const showSamples = (state.seeded || state.samples) && !seedCleared;
   const sampleTitle = state.seedNotSaved ? t('form.notSavedTitle') : state.seeded ? t('form.seededTitle') : t('samples.remainingTitle');
@@ -591,7 +561,7 @@ function Notice({ state, ctrl, t, seedCleared, setSeedCleared, automationUnavail
       {state.toast && (
         <div className="cal-notice is-success" role="status" aria-live="polite" data-notice="toast">
           <CheckCircle2 size={18} aria-hidden="true" />
-          <div className="cal-notice-body"><strong>{t(state.toast.kind === 'saved' ? 'form.savedTitle' : 'form.deletedTitle')}</strong><p>{t(state.toast.kind === 'saved' ? 'form.saved' : 'form.deleted', { title: state.toast.title })}</p></div>
+          <div className="cal-notice-body"><strong>{t(state.toast.kind === 'created' ? 'form.createdTitle' : state.toast.kind === 'saved' ? 'form.savedTitle' : 'form.deletedTitle')}</strong><p>{t(state.toast.kind === 'created' ? 'form.created' : state.toast.kind === 'saved' ? 'form.saved' : 'form.deleted', { title: state.toast.title })}</p></div>
           <div className="cal-notice-action"><IconButton label={t('dismiss')} onClick={() => ctrl.dismissToast()}><X size={16} aria-hidden="true" /></IconButton></div>
         </div>
       )}
@@ -610,20 +580,12 @@ function Notice({ state, ctrl, t, seedCleared, setSeedCleared, automationUnavail
           <div className="cal-notice-body"><strong>{t('layoutIssueTitle')}</strong><p>{t(`layoutIssue.${layoutIssue}`)}</p></div>
         </div>
       )}
-      {automationUnavailable && (
-        <div className="cal-notice is-error" role="alert" data-notice="automation">
-          <TriangleAlert size={18} aria-hidden="true" />
-          <div className="cal-notice-body"><strong>{t('automation.unavailableTitle')}</strong><p>{t('automation.unavailableBody')}</p></div>
-          <div className="cal-notice-action"><IconButton label={t('dismiss')} onClick={onDismissAutomation}><X size={16} aria-hidden="true" /></IconButton></div>
-        </div>
-      )}
     </div>
   );
 }
 
-export function CalendarView({ ctrl, state, t, lang, scheme, layoutPersistence, layoutIssue, onOpenAutomation }: CalendarProps) {
+export function CalendarView({ ctrl, state, t, lang, scheme, layoutPersistence, layoutIssue, railListAvailable = false }: CalendarProps) {
   const [seedCleared, setSeedCleared] = useState(false);
-  const [automationUnavailable, setAutomationUnavailable] = useState(false);
   const mainRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const hadModal = useRef(false);
@@ -633,16 +595,11 @@ export function CalendarView({ ctrl, state, t, lang, scheme, layoutPersistence, 
     sidebarAutoCollapseWidth: 720,
     persisted: layoutPersistence,
   });
-  const tryOpenAutomation = (): boolean => {
-    const opened = typeof onOpenAutomation === 'function' ? onOpenAutomation() : false;
-    if (!opened) setAutomationUnavailable(true);
-    return opened;
-  };
   // Only focus inside the calendar layout is an opener candidate for the modal.
   useEffect(() => {
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target;
-      const scope = mainRef.current?.closest<HTMLElement>('.cal-layout-frame') ?? mainRef.current;
+      const scope = mainRef.current?.closest<HTMLElement>('.cal-layout-frame') ?? mainRef.current?.closest<HTMLElement>('.cal-page') ?? mainRef.current;
       if (target instanceof HTMLElement && target !== mainRef.current && scope?.contains(target)) opener.current = target;
     };
     document.addEventListener('focusin', onFocusIn);
@@ -712,33 +669,42 @@ export function CalendarView({ ctrl, state, t, lang, scheme, layoutPersistence, 
     { id: 'day', title: t('rail.dayTab'), content: <CalendarDayRail state={viewState} ctrl={ctrl} t={t} lang={lang} /> },
     { id: 'upcoming', title: t('rail.upcomingTab'), content: <CalendarUpcomingRail state={viewState} ctrl={ctrl} t={t} lang={lang} /> },
     { id: 'agenda', title: t('views.agenda'), content: <div className="cal-rail-panel cal-rail-agenda"><AgendaView state={viewState} ctrl={ctrl} t={t} lang={lang} /></div> },
-    { id: 'calendar', title: t('panel'), content: <CalendarRailCalendar state={viewState} allEvents={state.events} ctrl={ctrl} t={t} lang={lang} /> },
   ];
   const mainView = viewState.view === 'month' || viewState.view === 'week' || viewState.view === 'day' || viewState.view === 'year' ? viewState.view : 'month';
   const mainState: CalendarState = mainView === viewState.view ? viewState : { ...viewState, view: mainView };
+  const openCreateFromSelected = (): void => {
+    const date = state.selectedDate ?? state.anchor;
+    ctrl.setDate(date);
+    ctrl.openCreate({ date });
+  };
+  const page = (
+    <main className="cal-page" id="cal-page-panel" ref={mainRef} tabIndex={-1} onKeyDown={onKeyDown} aria-label={t('panel')}>
+      <div className="cal-shell">
+        <Toolbar state={mainState} ctrl={ctrl} t={t} lang={lang} layout={railListAvailable ? null : layout} showRightToggle={!railListAvailable} />
+        <Notice state={state} ctrl={ctrl} t={t} seedCleared={seedCleared} setSeedCleared={setSeedCleared} layoutIssue={layoutIssue} />
+        <div className="cal-main" id="cal-view-panel" data-view={mainState.view}>
+          {mainState.view === 'month' && <MonthView state={mainState} ctrl={ctrl} t={t} lang={lang} onNew={railListAvailable ? openCreateFromSelected : undefined} />}
+          {mainState.view === 'week' && <WeekView state={mainState} ctrl={ctrl} t={t} lang={lang} />}
+          {mainState.view === 'day' && <DayView state={mainState} ctrl={ctrl} t={t} lang={lang} />}
+          {mainState.view === 'year' && <YearView state={mainState} ctrl={ctrl} t={t} lang={lang} />}
+        </div>
+        <footer className="cal-foot"><span><HardDrive size={13} aria-hidden="true" />{t('footer')}</span></footer>
+      </div>
+    </main>
+  );
   return (
     <>
-      <LayoutFrame
-        layout={layout}
-        right={<RightRail rail={layout.right} tabs={railTabs} labels={railLabels} />}
-        labels={{ leftResizeAria: t('rail.resizeLeft'), rightResizeAria: t('rail.resizeRight') }}
-        className="cal-layout-frame"
-        mainClassName="cal-layout-main"
-      >
-        <main className="cal-page" id="cal-page-panel" ref={mainRef} tabIndex={-1} onKeyDown={onKeyDown} aria-label={t('panel')}>
-          <div className="cal-shell">
-            <Toolbar state={mainState} ctrl={ctrl} t={t} lang={lang} layout={layout} onOpenAutomation={tryOpenAutomation} />
-            <Notice state={state} ctrl={ctrl} t={t} seedCleared={seedCleared} setSeedCleared={setSeedCleared} automationUnavailable={automationUnavailable} onDismissAutomation={() => setAutomationUnavailable(false)} layoutIssue={layoutIssue} />
-            <div className="cal-main" id="cal-view-panel" data-view={mainState.view}>
-              {mainState.view === 'month' && <MonthView state={mainState} ctrl={ctrl} t={t} lang={lang} />}
-              {mainState.view === 'week' && <WeekView state={mainState} ctrl={ctrl} t={t} lang={lang} />}
-              {mainState.view === 'day' && <DayView state={mainState} ctrl={ctrl} t={t} lang={lang} />}
-              {mainState.view === 'year' && <YearView state={mainState} ctrl={ctrl} t={t} lang={lang} />}
-            </div>
-            <footer className="cal-foot"><span><HardDrive size={13} aria-hidden="true" />{t('footer')}</span></footer>
-          </div>
-        </main>
-      </LayoutFrame>
+      {railListAvailable ? page : (
+        <LayoutFrame
+          layout={layout}
+          right={<RightRail rail={layout.right} tabs={railTabs} labels={railLabels} />}
+          labels={{ leftResizeAria: t('rail.resizeLeft'), rightResizeAria: t('rail.resizeRight') }}
+          className="cal-layout-frame"
+          mainClassName="cal-layout-main"
+        >
+          {page}
+        </LayoutFrame>
+      )}
       {state.modal && <EventDialog ctrl={ctrl} state={state} modal={state.modal} t={t} lang={lang} scheme={scheme} />}
     </>
   );

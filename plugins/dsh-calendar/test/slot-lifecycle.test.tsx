@@ -115,7 +115,7 @@ describe('client slot lifecycle against a SlotCore-equivalent registry', () => {
 
     const first = makeContext(core);
     apply(first.ctx as never);
-    expect([...core.entriesBySlot.keys()].sort()).toEqual(['main', 'plugins.bundle.config', 'sidebar', 'sidebar.panellist']);
+    expect([...core.entriesBySlot.keys()].sort()).toEqual(['main', 'plugins.bundle.config', 'sidebar', 'sidebar.panellist', 'sidebar.rail.list']);
     expect(core.list('sidebar')).toEqual(coreEntriesBefore);
     expect(official.children).toBe(officialChildren);
     expect(core.entriesSpy).not.toHaveBeenCalled();
@@ -142,6 +142,17 @@ describe('client slot lifecycle against a SlotCore-equivalent registry', () => {
     expect(core.setPinned).not.toHaveBeenCalled();
   });
 
+  it('registers the keyed sidebar.rail.list entry only while the outlet is declared', () => {
+    const core = new SlotCoreEquivalent();
+    const official: Entry = { name: 'sidebar', options: { name: 'sidebar' }, component: () => null };
+    core.declareOwner(official);
+    const host = makeContext(core);
+    apply(host.ctx as never);
+    expect(core.list('sidebar.rail.list').map(entry => entry.options)).toEqual([{ name: 'sidebar.rail.list', key: 'dsh-calendar', locale: 'dsh-calendar' }]);
+    host.dispose();
+    expect(core.list('sidebar.rail.list')).toEqual([]);
+  });
+
   it('registers only the calendar plugin\'s own sidebar entry, main panel and settings slot', () => {
     const core = new SlotCoreEquivalent();
     const official: Entry = { name: 'sidebar', options: { name: 'sidebar' }, component: () => null };
@@ -152,10 +163,13 @@ describe('client slot lifecycle against a SlotCore-equivalent registry', () => {
       { name: 'sidebar.panellist', id: 'dsh-calendar', order: 40, label: expect.any(Function), locale: 'dsh-calendar' },
     ]);
     expect(core.list('main').map(entry => entry.options)).toEqual([{ name: 'main', key: 'dsh-calendar', locale: 'dsh-calendar' }]);
+    expect(core.list('sidebar.rail.list').map(entry => entry.options)).toEqual([{ name: 'sidebar.rail.list', key: 'dsh-calendar', locale: 'dsh-calendar' }]);
     expect(core.list('plugins.bundle.config').map(entry => entry.options)).toEqual([
       { name: 'plugins.bundle.config', key: '@matter/dsh-calendar', locale: 'dsh-calendar' },
     ]);
     host.dispose();
     expect(core.list('sidebar.panellist')).toEqual([]);
+    expect(core.list('sidebar.rail.list')).toEqual([]);
+    expect(core.list('main')).toEqual([]);
   });
 });

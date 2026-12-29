@@ -77,7 +77,7 @@ function assembly(options: { connection?: unknown; lang?: Active; scheme?: 'ligh
   const ctx = {
     effect(fn: () => void | (() => void)) { const cleanup = fn(); if (typeof cleanup === 'function') disposers.push(cleanup); },
     slots: {
-      inject(_name: string, callback: () => () => void) { return callback(); },
+      inject(name: string, callback: () => () => void) { if (name === 'sidebar.rail.list') return () => {}; return callback(); },
       register(opts: Record<string, unknown>, component: never) { slots.set(String(opts.name), { options: opts, component }); return () => { slots.delete(String(opts.name)); }; },
     },
     locale: {

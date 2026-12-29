@@ -186,6 +186,35 @@ export function layoutTimed(events: readonly CalendarEvent[], date: string): Tim
   }));
 }
 
+/** Minutes between two local wall times; null when either value is invalid. */
+export function wallDurationMinutes(start: string, end: string): number | null {
+  const a = parseWallTime(start);
+  const b = parseWallTime(end);
+  if (!a || !b) return null;
+  const ms = (s: { dateKey: string; time: string }) => dateKeyToUtcMs(s.dateKey) + (Number(s.time.slice(0, 2)) * 60 + Number(s.time.slice(3, 5))) * 60_000;
+  return Math.round((ms(b) - ms(a)) / 60_000);
+}
+
+/** Add minutes to a local wall time, rolling over into the next day when needed. */
+export function addWallMinutes(start: string, minutes: number): string | null {
+  const parsed = parseWallTime(start);
+  if (!parsed) return null;
+  const total = dateKeyToUtcMs(parsed.dateKey) / 60_000 + Number(parsed.time.slice(0, 2)) * 60 + Number(parsed.time.slice(3, 5)) + minutes;
+  const date = new Date(total * 60_000);
+  const pad2 = (value: number) => String(value).padStart(2, '0');
+  return `${String(date.getUTCFullYear()).padStart(4, '0')}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}T${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:00`;
+}
+
+/** Duration label such as `1 小时 30 分钟` / `1 hr 30 min`; empty when not a positive duration. */
+export function formatDuration(minutes: number, t: Translate): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return '';
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return t('form.durationMinutes', { minutes: rest });
+  if (rest === 0) return t('form.durationHours', { hours });
+  return t('form.durationHoursMinutes', { hours, minutes: rest });
+}
+
 export function compactDraft(draft: EventDraft, t: Translate, lang: LocaleLang): string {
   const start = parseWallTime(draft.start);
   const end = parseWallTime(draft.end);

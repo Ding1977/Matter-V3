@@ -61,12 +61,23 @@ export function interpolate(template: string, params?: Record<string, string | n
   return template.replace(/\{(\w+)\}/g, (all, name) => params && name in params ? String(params[name]) : all);
 }
 
-export interface MakeFormOptions { date?: string; allDay?: boolean; hour?: number; event?: CalendarEvent }
+/**
+ * Default start hour for create entries that do not name an hour:
+ * 09:00 for any other day, and for today after 09:00 the next full hour (clamped to 22:00).
+ */
+export function defaultHourFor(dateKey: string, now: Date): number {
+  if (dateKey !== toLocalKey(now)) return 9;
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  if (minutes > 9 * 60) return Math.min(22, now.getHours() + 1);
+  return 9;
+}
+
+export interface MakeFormOptions { date?: string; allDay?: boolean; hour?: number; now?: Date; event?: CalendarEvent }
 export function draftFor(opts: MakeFormOptions = {}): EventDraft {
   if (opts.event) return draftFrom(opts.event);
-  const date = opts.date ?? toLocalKey(new Date());
+  const date = opts.date ?? toLocalKey(opts.now ?? new Date());
   if (opts.allDay) return { title: '', start: `${date}T00:00:00`, end: `${addDays(date, 1)}T00:00:00`, allDay: true, color: 'cobalt' };
-  const hour = Math.max(0, Math.min(22, opts.hour ?? 9));
+  const hour = Math.max(0, Math.min(22, opts.hour ?? defaultHourFor(date, opts.now ?? new Date())));
   const at = (h: number) => `${date}T${String(h).padStart(2, '0')}:00:00`;
   return { title: '', start: at(hour), end: at(hour + 1), allDay: false, color: 'cobalt' };
 }

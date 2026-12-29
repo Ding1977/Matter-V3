@@ -25,7 +25,7 @@ import { COLORS, draftFor, type View } from './copy';
 
 export type ErrorCode = 'corrupt' | 'unsupported' | 'unavailable' | 'storage';
 export type LoadFailure = Exclude<ErrorCode, 'storage'>;
-export type Toast = { kind: 'saved' | 'deleted'; title: string };
+export type Toast = { kind: 'created' | 'saved' | 'deleted'; title: string };
 
 export type FormModal = {
   kind: 'form';
@@ -227,7 +227,7 @@ export class CalendarController {
   openCreate(opts: { date?: string; allDay?: boolean; hour?: number } = {}): void {
     if (this.snapshot.status !== 'ready') return;
     const valid = opts.date && isValidDateKey(opts.date) ? opts.date : this.snapshot.selectedDate ?? this.snapshot.anchor;
-    const draft = draftFor({ date: valid, allDay: opts.allDay === true, hour: opts.hour });
+    const draft = draftFor({ date: valid, allDay: opts.allDay === true, hour: opts.hour, now: this.clock() });
     this.set({ modal: { kind: 'form', draft, initial: draft, dirty: false }, toast: null });
   }
   openEdit(id: string): void {
@@ -337,8 +337,9 @@ export class CalendarController {
       events, hiddenColors: this.snapshot.hiddenColors.filter(color => color !== checked.value.color), storageError: false, protectedData: false,
       seeded: false, seedNotSaved: false, samples: hasWelcomeEvents(events), modal: null, anchor: selected, selectedDate: selected, toast: null,
     });
+    const kind = modal.editingId ? 'saved' as const : 'created' as const;
     this.persistOutcome(store, (saved) => {
-      this.set(saved ? { storageError: false, toast: { kind: 'saved', title } } : { storageError: true, toast: null });
+      this.set(saved ? { storageError: false, toast: { kind, title } } : { storageError: true, toast: null });
     });
     return true;
   }

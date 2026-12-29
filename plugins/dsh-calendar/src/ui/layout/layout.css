@@ -264,7 +264,7 @@
   right: 0;
   bottom: -1px;
   height: 2px;
-  border-radius: 2px;
+  border-radius: var(--dsw-radius-xs);
   background: currentColor;
 }
 
@@ -345,6 +345,7 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--cal-surface-2);
   color: var(--cal-text-2);
 }

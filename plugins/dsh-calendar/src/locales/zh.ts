@@ -1,9 +1,9 @@
 export const zh = {
   "panel": "日历",
-  "tagline": "给今天，留出空间",
   "subtitle": "在这里安排工作、专注与休息。所有日程只保存在这台设备上。",
   "today": "今天",
   "new": "新建日程",
+  "create": "新建",
   "edit": "编辑日程",
   "views": { "label": "切换日历视图", "month": "月", "week": "周", "day": "日", "year": "年", "agenda": "议程" },
   "prev": "上一页",
@@ -47,7 +47,7 @@ export const zh = {
   "retry": "重新读取",
   "protected": "已保护原始数据，不自动重置",
   "form": {
-    "title": "标题", "titlePlaceholder": "例如：整理本周重点", "allDay": "全天", "startDate": "开始日期", "endDate": "结束日期", "startTime": "开始时间", "endTime": "结束时间", "color": "日历颜色", "location": "地点", "optional": "选填", "locationPlaceholder": "例如：会议室 A 或线上会议", "notes": "备注", "notesPlaceholder": "记录议程、准备事项或链接…", "save": "保存日程", "saving": "正在保存…", "savedTitle": "日程已保存", "deletedTitle": "日程已删除", "seededTitle": "三条示例已备好", "notSavedTitle": "示例尚未保存", "cancel": "取消", "delete": "删除日程", "confirmDelete": "确认删除", "deleteHint": "删除后无法恢复。", "close": "关闭", "required": "必填", "counter": "{count} / {max}", "colors": { "cobalt": "钴蓝", "sage": "鼠尾草绿", "amber": "琥珀", "rose": "玫瑰", "violet": "紫罗兰", "slate": "石板灰" }, "seeded": "已添加 3 条示例日程，可直接编辑或删除。", "notSaved": "示例日程只在当前页面中：本机存储不可用，尚未保存。", "saved": "已保存「{title}」。", "deleted": "已删除「{title}」。", "noSpace": "没有为本机保存留出空间，修改仅保留在当前页面。", "unsaved": "有尚未保存的修改，确定要关闭吗？" },
+    "title": "标题", "date": "日期", "titlePlaceholder": "添加标题", "allDay": "全天", "startTime": "开始时间", "endTime": "结束时间", "endDate": "结束日期", "duration": "时长", "durationHours": "{hours} 小时", "durationHoursMinutes": "{hours} 小时 {minutes} 分钟", "durationMinutes": "{minutes} 分钟", "quickDurations": "快捷时长", "endsAt": "{time} 结束", "moreOptions": "更多选项", "color": "颜色", "location": "地点", "locationPlaceholder": "添加地点", "notes": "备注", "notesPlaceholder": "添加备注", "save": "保存", "create": "创建", "saving": "正在保存…", "createdTitle": "日程已创建", "savedTitle": "日程已保存", "deletedTitle": "日程已删除", "seededTitle": "三条示例已备好", "notSavedTitle": "示例尚未保存", "cancel": "取消", "delete": "删除日程", "confirmDelete": "确认删除", "deleteHint": "删除后无法恢复。", "close": "关闭", "counter": "{count} / {max}", "colors": { "cobalt": "蓝", "sage": "绿", "amber": "琥珀", "rose": "红", "violet": "紫", "slate": "灰" }, "seeded": "已添加 3 条示例日程，可直接编辑或删除。", "notSaved": "示例日程只在当前页面中：本机存储不可用，尚未保存。", "saved": "已保存「{title}」。", "created": "已创建「{title}」。", "deleted": "已删除「{title}」。", "noSpace": "没有为本机保存留出空间，修改仅保留在当前页面。", "unsaved": "有尚未保存的修改，确定要关闭吗？" },
   "keepEditing": "继续编辑",
   "discard": "放弃更改",
   "discardHint": "当前更改尚未保存，确定放弃吗？",
@@ -82,7 +82,6 @@ export const zh = {
 "loading": "正在打开日历…",
   "agendaEnd": "截至 {date}",
   "swipeOrKeys": "切换日期",
-  "fixErrors": "请检查标出的字段，然后重试。",
   "rail": {
     "label": "日期导航与颜色",
     "calendarNav": "迷你日历",
@@ -107,7 +106,12 @@ export const zh = {
     "dayTab": "所选日期",
     "upcomingTab": "接下来",
     "emptyTitle": "没有打开的详情",
-    "emptyBody": "选择一个日期或标签，在这里查看详情。"
+    "emptyBody": "选择一个日期或标签，在这里查看详情。",
+    "listLabel": "日历侧栏",
+    "dayLabel": "{month}月{day}日 {weekday}",
+    "emptyDay": "这一天还没有日程",
+    "nextDays": "接下来",
+    "createAria": "新建日程"
   },
   "search": {
     "label": "搜索日程",
@@ -125,11 +129,6 @@ export const zh = {
     "summary": "本地日程与本机日历设置；可选只读查看本机日历与提醒事项。",
     "localTitle": "保存在这台设备的 DSH 存储中",
     "localBody": "日程保存在这台设备的 DSH profile 存储中，不会同步到其他设备。"
-  },
-  "pages": {
-    "label": "切换页面",
-    "calendar": "日历",
-    "automation": "自动化任务"
   },
   "automation": {
     "unavailableTitle": "自动化任务暂不可用",

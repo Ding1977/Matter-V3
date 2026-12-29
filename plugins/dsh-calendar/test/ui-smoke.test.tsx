@@ -152,11 +152,18 @@ function gridEventButtons(title: string): HTMLButtonElement[] {
   return Array.from(document.querySelectorAll<HTMLButtonElement>('.cal-main .cal-month-grid .cal-event')).filter(button => button.querySelector('.cal-event-title')?.textContent?.trim() === title);
 }
 
-/** The right rail's primary create action; the header only carries layout toggles. */
+/** The toolbar primary create action (present in every view and width). */
 function toolbarNewButton(): HTMLButtonElement {
-  const button = container.querySelector<HTMLButtonElement>('.cal-rail-new');
-  expect(button, 'right rail new-event button').not.toBeNull();
+  const button = container.querySelector<HTMLButtonElement>('[data-cta="new"]');
+  expect(button, 'toolbar new-event button').not.toBeNull();
   return button!;
+}
+
+/** Title field is the unlabelled large input with aria-label 标题. */
+function titleFieldIn(scope: ParentNode): HTMLInputElement {
+  const field = scope.querySelector<HTMLInputElement>('.cal-title-input');
+  expect(field).not.toBeNull();
+  return field!;
 }
 
 /** Minimal host services matching the surface client.tsx consumes. */
@@ -179,6 +186,7 @@ function createHost(options: { storage?: boolean } = {}) {
     slots: {
       inject(name: string, callback: () => unknown) {
         calls.push(`inject:${name}`);
+        if (name === 'sidebar.rail.list') return () => { calls.push(`dispose:inject:${name}`); };
         const registeredCleanup = callback();
         return () => {
           calls.push(`dispose:inject:${name}`);
@@ -253,7 +261,7 @@ describe('CalendarView smoke', () => {
 
     expect(dialog()).toBeNull();
     const newButton = toolbarNewButton();
-    expect(newButton.textContent?.trim()).toBe('新建日程');
+    expect(newButton.textContent?.trim()).toBe('新建');
     await click(newButton);
 
     const form = dialog();
@@ -262,10 +270,10 @@ describe('CalendarView smoke', () => {
     const headingId = form?.getAttribute('aria-labelledby');
     expect(headingId).toBeTruthy();
     expect(document.getElementById(headingId!)?.textContent).toBe('新建日程');
-    const titleField = fieldByLabel(form!, '标题');
+    const titleField = titleFieldIn(form!);
     expect((titleField as HTMLInputElement).value).toBe('');
-    expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', dirty: false, draft: { title: '', start: '2026-06-15T09:00:00', end: '2026-06-15T10:00:00' } });
-    expect(buttonByText(form!, '保存日程').type).toBe('submit');
+    expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', dirty: false, draft: { title: '', start: '2026-06-15T11:00:00', end: '2026-06-15T12:00:00' } });
+    expect(buttonByText(form!, '创建').type).toBe('submit');
     expect(container.querySelector('.cal-layout-frame')?.hasAttribute('inert')).toBe(true);
     expect(container.querySelector('main.cal-page')?.hasAttribute('inert')).toBe(false);
   });
@@ -278,12 +286,12 @@ describe('CalendarView smoke', () => {
 
     await click(toolbarNewButton());
     const form = dialog()!;
-    const titleField = fieldByLabel(form, '标题');
+    const titleField = titleFieldIn(form);
     expect(titleField.getAttribute('aria-invalid')).toBeNull();
-    expect(form.querySelector('[role="alert"]')).toBeNull();
+    expect(form.querySelector('.cal-form-error-summary')).toBeNull();
     expect(document.activeElement).toBe(titleField);
 
-    await click(buttonByText(form, '保存日程'));
+    await click(buttonByText(form, '创建'));
 
     expect(dialog()).toBe(form);
     expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', attempted: true, errors: { title: 'title-required' } });
@@ -292,8 +300,7 @@ describe('CalendarView smoke', () => {
     expect(describedBy.length).toBeGreaterThan(0);
     const titleError = describedBy.map(id => document.getElementById(id)).find(node => node?.classList.contains('cal-field-error'));
     expect(titleError?.textContent).toBe('请为日程填写标题。');
-    const summary = form.querySelector<HTMLElement>('[role="alert"]');
-    expect(summary?.textContent).toBe('请检查标出的字段，然后重试。');
+    expect(form.querySelector<HTMLElement>('.cal-form-error-summary')).toBeNull();
     expect(document.activeElement).toBe(titleField);
     expect(document.activeElement?.getAttribute('aria-invalid')).toBe('true');
 
@@ -321,24 +328,25 @@ describe('CalendarView smoke', () => {
 
     toolbarNewButton().focus();
     await click(toolbarNewButton());
-    expect(document.activeElement).toBe(fieldByLabel(dialog()!, '标题'));
+    expect(document.activeElement).toBe(titleFieldIn(dialog()!));
     const form = dialog()!;
-    const titleField = fieldByLabel(form, '标题');
+    const titleField = titleFieldIn(form);
     await editValue(titleField, title);
+    await click(buttonByText(form, '更多选项'));
     await editValue(fieldByLabel(form, '地点'), '会议室 A');
     await editValue(fieldByLabel(form, '备注'), '检查保存路径');
-    await click(buttonByText(form, '保存日程'));
+    await click(buttonByText(form, '创建'));
 
     expect(dialog()).toBeNull();
     expect(alertDialog()).toBeNull();
     const snap = ctrl.getSnapshot();
     expect(snap.modal).toBeNull();
-    expect(snap.toast).toEqual({ kind: 'saved', title });
+    expect(snap.toast).toEqual({ kind: 'created', title });
     expect(snap.events).toHaveLength(1);
     const saved = snap.events[0]!;
     expect(saved).toMatchObject({
       title, location: '会议室 A', notes: '检查保存路径', allDay: false, color: 'cobalt',
-      start: '2026-06-15T09:00:00', end: '2026-06-15T10:00:00',
+      start: '2026-06-15T11:00:00', end: '2026-06-15T12:00:00',
     });
     expect(saved.id).toBeTruthy();
     expect(saved.createdAt).toBe(NOW.toISOString());
@@ -364,7 +372,7 @@ describe('CalendarView smoke', () => {
     expect(document.activeElement).toBe(toolbarNewButton());
     const toast = container.querySelector<HTMLElement>('[data-notice="toast"]');
     expect(toast?.getAttribute('role')).toBe('status');
-    expect(toast?.textContent).toContain('已保存');
+    expect(toast?.textContent).toContain('已创建');
     expect(toast?.textContent).toContain(title);
   });
 
@@ -380,7 +388,7 @@ describe('CalendarView smoke', () => {
     await click(gridEventButtons(original.title)[0]!);
     let open = dialog()!;
     expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', editingId: original.id });
-    expect((fieldByLabel(open, '标题') as HTMLInputElement).value).toBe(original.title);
+    expect((titleFieldIn(open) as HTMLInputElement).value).toBe(original.title);
     await click(buttonByText(open, '删除日程'));
 
     // A clean delete goes straight to the delete confirmation dialog.
@@ -403,8 +411,8 @@ describe('CalendarView smoke', () => {
     expect(ctrl.getSnapshot().events).toEqual([original]);
     expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(rawBefore);
     expect(gridEventButtons(original.title)).toHaveLength(1);
-    expect((fieldByLabel(open, '标题') as HTMLInputElement).value).toBe(original.title);
-    expect(document.activeElement).toBe(fieldByLabel(open, '标题'));
+    expect((titleFieldIn(open) as HTMLInputElement).value).toBe(original.title);
+    expect(document.activeElement).toBe(titleFieldIn(open));
 
     // The same editor can back out or enter confirmation again, then really delete.
     await click(buttonByText(open, '取消'));
@@ -442,7 +450,7 @@ describe('CalendarView smoke', () => {
     // Clean edit: Escape closes without a confirmation.
     await click(gridEventButtons(original.title)[0]!);
     let form = dialog()!;
-    let titleField = fieldByLabel(form, '标题') as HTMLInputElement;
+    let titleField = titleFieldIn(form) as HTMLInputElement;
     expect(titleField.value).toBe(original.title);
     await pressKey(titleField, 'Escape');
     expect(alertDialog()).toBeNull();
@@ -453,7 +461,7 @@ describe('CalendarView smoke', () => {
     // Dirty edit: Escape must not save or discard; it opens the in-dialog confirmation.
     await click(gridEventButtons(original.title)[0]!);
     form = dialog()!;
-    titleField = fieldByLabel(form, '标题') as HTMLInputElement;
+    titleField = titleFieldIn(form) as HTMLInputElement;
     const unsaved = '尚未保存的改动';
     await editValue(titleField, unsaved);
     expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', dirty: true, draft: { title: unsaved } });
@@ -528,7 +536,7 @@ describe('CalendarView smoke', () => {
     gridEventButtons(original.title)[0]!.focus();
     await click(gridEventButtons(original.title)[0]!);
     const form = dialog()!;
-    const titleField = fieldByLabel(form, '标题');
+    const titleField = titleFieldIn(form);
     await editValue(titleField, '临时改名');
 
     await click(buttonByText(form, '删除日程'));
@@ -554,8 +562,8 @@ describe('CalendarView smoke', () => {
     await click(buttonByText(confirm, '继续编辑'));
     expect(alertDialog()).toBeNull();
     expect(dialog()).toBe(form);
-    expect((fieldByLabel(form, '标题') as HTMLInputElement).value).toBe('临时改名');
-    expect(document.activeElement).toBe(fieldByLabel(form, '标题'));
+    expect((titleFieldIn(form) as HTMLInputElement).value).toBe('临时改名');
+    expect(document.activeElement).toBe(titleFieldIn(form));
     expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(rawBefore);
 
     // Discarding edits flows into the delete confirmation, where cancel still keeps the saved event.
@@ -573,12 +581,12 @@ describe('CalendarView smoke', () => {
     await click(buttonByText(deleting, '取消'));
     expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', editingId: original.id, dirty: false });
     expect(alertDialog()).toBeNull();
-    expect((fieldByLabel(dialog()!, '标题') as HTMLInputElement).value).toBe(original.title);
-    expect(document.activeElement).toBe(fieldByLabel(dialog()!, '标题'));
+    expect((titleFieldIn(dialog()!) as HTMLInputElement).value).toBe(original.title);
+    expect(document.activeElement).toBe(titleFieldIn(dialog()!));
     expect(ctrl.getSnapshot().events).toEqual([original]);
     expect(window.localStorage.getItem(EVENT_STORE_KEY)).toBe(rawBefore);
     // Escape returns to the grid while the original chip remains the opener of this edit.
-    await pressKey(fieldByLabel(dialog()!, '标题'), 'Escape');
+    await pressKey(titleFieldIn(dialog()!), 'Escape');
     expect(alertDialog()).toBeNull();
     expect(dialog()).toBeNull();
     expect(ctrl.getSnapshot().modal).toBeNull();
@@ -587,7 +595,7 @@ describe('CalendarView smoke', () => {
     expect(document.activeElement).toBe(gridEventButtons(original.title)[0]);
     // Editing again and explicitly confirming removal uses a trigger that no longer exists afterwards.
     await click(gridEventButtons(original.title)[0]!);
-    await editValue(fieldByLabel(dialog()!, '标题'), '再次临时改名');
+    await editValue(titleFieldIn(dialog()!), '再次临时改名');
     await click(buttonByText(dialog()!, '删除日程'));
     confirm = alertDialog()!;
     await click(buttonByText(confirm, '放弃修改并删除'));
@@ -612,7 +620,7 @@ describe('CalendarView smoke', () => {
     openerBeforeEdit.focus();
     await click(openerBeforeEdit);
     const form = dialog()!;
-    const titleField = fieldByLabel(form, '标题') as HTMLInputElement;
+    const titleField = titleFieldIn(form) as HTMLInputElement;
     const headingId = form.getAttribute('aria-labelledby')!;
     const headingBefore = document.getElementById(headingId);
     titleField.focus();
@@ -633,7 +641,7 @@ describe('CalendarView smoke', () => {
     expect(ctrl.getSnapshot().events).toEqual([original]);
 
     // The edited value saves normally through the same dialog.
-    await click(buttonByText(form, '保存日程'));
+    await click(buttonByText(form, '保存'));
     expect(dialog()).toBeNull();
     const edited = gridEventButtons('改写后的标题').filter(button => button.closest('[data-date="2026-06-15"]'));
     expect(edited).toHaveLength(1);
@@ -672,8 +680,8 @@ describe('CalendarView smoke', () => {
     await renderLoaded(ctrl);
     await click(toolbarNewButton());
     const form = dialog()!;
-    await editValue(fieldByLabel(form, zh('form.title')), '全日程测试');
-    await editValue(fieldByLabel(form, zh('form.endTime')), '12:30');
+    await editValue(titleFieldIn(form), '全日程测试');
+    await editValue(form.querySelector<HTMLInputElement>('input[type="time"][aria-label="' + zh('form.endTime') + '"]')!, '12:30');
     const toggle = form.querySelector<HTMLInputElement>('.cal-switch input')!;
     expect(toggle.getAttribute('role')).toBe('switch');
     expect(toggle.getAttribute('aria-checked')).toBe('false');
@@ -683,7 +691,7 @@ describe('CalendarView smoke', () => {
     expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', draft: { allDay: true } });
     await click(toggle);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', draft: { allDay: false, start: '2026-06-15T09:00:00', end: '2026-06-15T12:30:00' } });
+    expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form', draft: { allDay: false, start: '2026-06-15T11:00:00', end: '2026-06-15T12:30:00' } });
   });
 
   it('shows a non-blocking notice for a corrupt layout record while keeping calendar content usable', async () => {
@@ -730,9 +738,11 @@ describe('client entry (source)', () => {
 
     expect(host.calls[0]).toBe('bind:dsh-calendar');
     expect(host.effects.map(effect => effect.label)).toEqual([
+      'dsh-calendar: shared controller',
       'dsh-calendar: dictionaries',
       'dsh-calendar: sidebar',
       'dsh-calendar: main',
+      'dsh-calendar: rail list',
       'dsh-calendar: plugin settings',
     ]);
     expect(host.effects.every(effect => typeof effect.cleanup === 'function')).toBe(true);
@@ -740,8 +750,8 @@ describe('client entry (source)', () => {
     const banks = registeredBanks(host);
     expect(banks.zh.panel).toBe('日历');
     expect(banks.en.panel).toBe('Calendar');
-    expect(banks.zh['form.save']).toBe('保存日程');
-    expect(banks.en['form.save']).toBe('Save event');
+    expect(banks.zh['form.save']).toBe('保存');
+    expect(banks.en['form.save']).toBe('Save');
     expect(banks.zh['weekdayShort.0']).toBeTruthy();
     expect(banks.en['months.5']).toBe('June');
     expect(banks.zh.titleRequired).not.toContain('{');
@@ -798,11 +808,13 @@ describe('client entry (source)', () => {
   it('moves local storage notes and Mac readings off the calendar header onto the plugin settings page', async () => {
     const ctrl = makeController();
     await renderLoaded(ctrl);
-    const actions = container.querySelector<HTMLElement>('.cal-head-actions')!;
-    expect(actions.querySelector('.cal-local')).toBeNull();
-    expect(actions.querySelector('.cal-native-entry')).toBeNull();
-    expect(actions.querySelector('.cal-new-btn')).toBeNull();
-    expect(actions.querySelector('[data-layout-toggle][data-side="right"]')).not.toBeNull();
+    const toolbar = container.querySelector<HTMLElement>('.cal-toolbar')!;
+    expect(toolbar.querySelector('.cal-local')).toBeNull();
+    expect(toolbar.querySelector('.cal-native-entry')).toBeNull();
+    expect(toolbar.querySelector('[data-layout-toggle][data-side="right"]')).not.toBeNull();
+    expect(container.querySelector('.cal-page-switch')).toBeNull();
+    expect(container.querySelector('.cal-head .cal-eyebrow')).toBeNull();
+    expect(container.querySelector('.cal-title-mark')).toBeNull();
 
     const host = applyWith(applySource as (ctx: unknown) => void);
     const settings = host.slots.get('plugins.bundle.config')!.component as React.ComponentType<Record<string, unknown>>;
@@ -841,36 +853,22 @@ describe('client entry (source)', () => {
     expect(rail.hidden).toBe(false);
     const railTab = (title: string) => [...rail.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent?.trim() === title)!;
     expect([...rail.querySelectorAll<HTMLButtonElement>('[role="tab"]')].map(tab => tab.textContent?.trim())).toEqual([
-      zh('rail.dayTab'), zh('rail.upcomingTab'), zh('views.agenda'), zh('panel'),
+      zh('rail.dayTab'), zh('rail.upcomingTab'), zh('views.agenda'),
     ]);
     expect(container.querySelectorAll('[role="separator"]')).toHaveLength(1);
     expect(container.querySelector('.cal-rail-panel')?.textContent).toContain('专注时段 · 整理本周重点');
-
-    await click(railTab(zh('panel')));
-    expect(container.querySelector('.cal-rail-calendar')).not.toBeNull();
-    const railDay = container.querySelector<HTMLButtonElement>('.cal-rail-calendar .cal-mini-day[data-date="2026-06-16"]')!;
-    expect(railDay).not.toBeNull();
-    await click(railDay);
-    expect(ctrl.getSnapshot().selectedDate).toBe('2026-06-16');
-    expect(ctrl.getSnapshot().modal).toBeNull();
-    await click(railTab(zh('rail.dayTab')));
-    expect(container.querySelector('.cal-rail-panel h2')?.textContent).toContain('6月16日');
 
     await click(railTab(zh('views.agenda')));
     expect(container.querySelector('.cal-rail-agenda .cal-agenda-layout')).not.toBeNull();
     expect(container.querySelector('.cal-rail-agenda')?.textContent).toContain('复盘 · 本周进展');
 
-    await click(railTab(zh('panel')));
-    const cobalt = container.querySelector<HTMLButtonElement>('.cal-rail-calendar .cal-color-filter[data-color="cobalt"]')!;
-    expect(cobalt.getAttribute('aria-pressed')).toBe('true');
-    await click(cobalt);
-    expect(ctrl.getSnapshot().hiddenColors).toEqual(['cobalt']);
-    expect(gridEventButtons('专注时段 · 整理本周重点')).toHaveLength(0);
     await click(railTab(zh('rail.dayTab')));
-    expect(container.querySelector('.cal-rail-panel')?.textContent).not.toContain('专注时段 · 整理本周重点');
-    await click(railTab(zh('panel')));
-    await click(container.querySelector('.cal-rail-calendar .cal-color-filter[data-color="cobalt"]')!);
-    expect(gridEventButtons('专注时段 · 整理本周重点')).toHaveLength(1);
+    expect(container.querySelector('.cal-rail-panel')?.textContent).not.toContain('周末'); // sanity
+    const dayNew = container.querySelector<HTMLButtonElement>('.cal-rail-new')!;
+    await click(dayNew);
+    expect(ctrl.getSnapshot().modal).toMatchObject({ kind: 'form' });
+    await click(buttonByText(dialog()!, zh('form.cancel')));
+    expect(ctrl.getSnapshot().modal).toBeNull();
 
     const fullscreen = container.querySelector<HTMLButtonElement>('[data-dsh-calendar-rail-fullscreen]')!;
     expect(fullscreen.getAttribute('aria-label')).toBe(zh('rail.fullscreen'));
@@ -881,7 +879,7 @@ describe('client entry (source)', () => {
     expect(frame.getAttribute('data-right-mode')).toBe('push');
     await click(container.querySelector('[data-dsh-calendar-rail-split]')!);
     expect(rail.getAttribute('data-split')).toBe('true');
-    expect(container.querySelectorAll('.dsh-calendar-rail [role="tab"]')).toHaveLength(8);
+    expect(container.querySelectorAll('.dsh-calendar-rail [role="tab"]')).toHaveLength(6);
     const splitter = container.querySelector<HTMLElement>('[role="separator"][aria-label="' + zh('rail.paneResize') + '"]')!;
     expect(splitter).not.toBeNull();
     await pressKey(splitter, 'ArrowRight');
@@ -894,27 +892,16 @@ describe('client entry (source)', () => {
     expect(container.querySelector('.dsh-calendar-rail')?.getAttribute('data-split')).toBe('true');
   });
 
-  it('switches toward Automation tasks via the top-level capsule and keeps the calendar with an unavailable notice when navigation fails', async () => {
+  it('removes the page-switch capsule and slogan header while keeping the create CTA and view tabs', async () => {
     const ctrl = makeController();
     await renderLoaded(ctrl);
-    const pageTabs = [...container.querySelectorAll<HTMLButtonElement>('.cal-page-switch [role="tab"]')];
-    expect(pageTabs.map(tab => tab.textContent)).toEqual([zh('pages.calendar'), zh('pages.automation')]);
-    expect(pageTabs[0]!.getAttribute('aria-selected')).toBe('true');
-    expect(pageTabs[1]!.getAttribute('aria-selected')).toBe('false');
-    await click(pageTabs[1]!);
-    expect(container.querySelector('.cal-page-automation')).toBeNull();
-    expect(container.querySelector('.cal-layout-frame')).not.toBeNull();
+    expect(container.querySelector('.cal-page-switch')).toBeNull();
+    expect(container.querySelector('.cal-head .cal-eyebrow')).toBeNull();
+    expect(container.querySelector('.cal-title-mark')).toBeNull();
+    expect(container.querySelectorAll('.cal-host h1')).toHaveLength(0);
+    expect(container.querySelector('.cal-period-title')?.tagName).toBe('H1');
     expect(container.querySelector('.cal-toolbar .cal-viewtabs')).not.toBeNull();
-    const notice = container.querySelector<HTMLElement>('[data-notice="automation"]');
-    expect(notice?.getAttribute('role')).toBe('alert');
-    expect(notice?.textContent).toContain(zh('automation.unavailableTitle'));
-    expect(notice?.textContent).toContain(zh('automation.unavailableBody'));
-    expect(container.querySelector('.cal-page-switch [role="tab"][aria-selected="true"]')?.textContent).toBe(zh('pages.calendar'));
-    await click(notice!.querySelector('button')!);
-    expect(container.querySelector('[data-notice="automation"]')).toBeNull();
-    const calendarTab = container.querySelector<HTMLButtonElement>('.cal-page-switch [role="tab"][aria-selected="true"]')!;
-    await pressKey(calendarTab, 'ArrowRight');
-    expect(container.querySelector('[data-notice="automation"]')).not.toBeNull();
+    expect(toolbarNewButton().getAttribute('data-cta')).toBe('new');
     expect(container.querySelector('.cal-layout-frame')).not.toBeNull();
   });
 
@@ -935,10 +922,10 @@ describe('client entry (source)', () => {
     await click(toolbarNewButton());
     const form = dialog()!;
     const title = '写入失败待重试';
-    await editValue(fieldByLabel(form, zh('form.title')), title);
+    await editValue(titleFieldIn(form), title);
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
     try {
-      await click(buttonByText(form, zh('form.save')));
+      await click(buttonByText(form, zh('form.create')));
     } finally {
       spy.mockRestore();
     }
@@ -946,7 +933,7 @@ describe('client entry (source)', () => {
     expect(snap).toMatchObject({ storageError: true, toast: null, modal: null });
     expect(container.querySelector('[data-notice="toast"]')).toBeNull();
     expect(container.querySelector('[data-notice="storage"]')?.textContent).toContain(zh('storageErrorTitle'));
-    expect(container.textContent).not.toContain(zh('form.savedTitle'));
+    expect(container.textContent).not.toContain(zh('form.createdTitle'));
     expect(gridEventButtons(title)).toHaveLength(1);
     const retry = container.querySelector<HTMLElement>('[data-notice="storage"]');
     await click(buttonByText(retry!, zh('storageRetry')));
@@ -970,7 +957,7 @@ describe('client entry (source)', () => {
     expect(rootElement?.getAttribute('lang')).toBe('zh-CN');
     expect(rootElement?.getAttribute('data-mounted')).toBe('true');
     expect(rootElement?.getAttribute('data-scheme')).toBe('light');
-    expect(container.querySelector('.cal-host h1')?.textContent).toBe('日历');
+    expect(container.querySelector('.cal-period-title')?.textContent).toBe(zhPeriod);
     expect(container.querySelector('.cal-period-title')?.textContent).toBe(zhPeriod);
     expect(container.querySelector('[data-view]')?.getAttribute('data-view')).toBe('month');
     expect(container.querySelector('.cal-host footer')?.textContent).toBe(zh('footer'));
@@ -978,8 +965,8 @@ describe('client entry (source)', () => {
     // Open the dialog under Chinese so the locale change is exercised with live modal state.
     await click(toolbarNewButton());
     expect(dialog()?.querySelector('h2')?.textContent).toBe('新建日程');
-    expect(fieldByLabel(dialog()!, '标题')).toBeTruthy();
-    await editValue(fieldByLabel(dialog()!, '标题'), '保持打开的草稿');
+    expect(titleFieldIn(dialog()!)).toBeTruthy();
+    await editValue(titleFieldIn(dialog()!), '保持打开的草稿');
 
     // The same mounted instance receives an English translator from the host.
     await renderMain(main, host, 'en');
@@ -987,14 +974,14 @@ describe('client entry (source)', () => {
     expect(switchedRoot).toBe(rootElement);
     expect(switchedRoot?.getAttribute('lang')).toBe('en');
     expect(switchedRoot?.getAttribute('data-mounted')).toBe('true');
-    expect(container.querySelector('.cal-host h1')?.textContent).toBe('Calendar');
+    expect(container.querySelector('.cal-period-title')?.textContent).toBe(enPeriod);
     expect(container.querySelector('.cal-period-title')?.textContent).toBe(enPeriod);
     expect(container.querySelector('.cal-host footer')?.textContent).toBe(en('footer'));
-    expect(toolbarNewButton().textContent?.trim()).toBe(en('new'));
+    expect(toolbarNewButton().textContent?.trim()).toBe(en('create'));
     // The controller-owned draft survives the prop change; the dialog re-renders with the new translator.
     expect(dialog()?.querySelector('h2')?.textContent).toBe('New event');
-    expect((fieldByLabel(dialog()!, 'Title') as HTMLInputElement).value).toBe('保持打开的草稿');
-    expect(buttonByText(dialog()!, 'Save event')).toBeTruthy();
+    expect((titleFieldIn(dialog()!) as HTMLInputElement).value).toBe('保持打开的草稿');
+    expect(buttonByText(dialog()!, 'Create')).toBeTruthy();
 
     // Switching back works as well and does not accumulate duplicate roots or dialogs.
     await renderMain(main, host, 'zh');
@@ -1059,9 +1046,11 @@ describe('built client bundle (lib/client.js)', () => {
 
     const host = applyWith(exports.apply as (ctx: unknown) => void, { storage: true });
     expect(host.effects.map(effect => effect.label)).toEqual([
+      'dsh-calendar: shared controller',
       'dsh-calendar: dictionaries',
       'dsh-calendar: sidebar',
       'dsh-calendar: main',
+      'dsh-calendar: rail list',
       'dsh-calendar: plugin settings',
     ]);
     expect(host.effects.every(effect => typeof effect.cleanup === 'function')).toBe(true);
@@ -1085,7 +1074,7 @@ describe('built client bundle (lib/client.js)', () => {
     const hostRoot = container.querySelector<HTMLElement>('.dsh-cal-root.cal-host');
     expect(hostRoot?.getAttribute('lang')).toBe('zh-CN');
     expect(hostRoot?.getAttribute('data-mounted')).toBe('true');
-    expect(container.querySelector('.cal-host h1')?.textContent).toBe('日历');
+    expect(container.querySelector('.cal-period-title')?.textContent).toBe(zhPeriod);
     expect(container.querySelector('.cal-period-title')?.textContent).toBe(zhPeriod);
     expect(container.querySelectorAll('.cal-main [role="gridcell"]')).toHaveLength(42);
     expect(container.querySelectorAll('.cal-main .cal-month-grid .cal-event').length).toBeGreaterThan(0);
@@ -1093,12 +1082,12 @@ describe('built client bundle (lib/client.js)', () => {
     await renderMain(main, host, 'en');
     expect(container.querySelector('.dsh-cal-root.cal-host')).toBe(hostRoot);
     expect(hostRoot?.getAttribute('lang')).toBe('en');
-    expect(container.querySelector('.cal-host h1')?.textContent).toBe('Calendar');
     expect(container.querySelector('.cal-period-title')?.textContent).toBe(enPeriod);
-    expect(toolbarNewButton().textContent?.trim()).toBe(en('new'));
+    expect(container.querySelector('.cal-period-title')?.textContent).toBe(enPeriod);
+    expect(toolbarNewButton().textContent?.trim()).toBe(en('create'));
     await click(toolbarNewButton());
     expect(dialog()?.querySelector('h2')?.textContent).toBe('New event');
-    expect(buttonByText(dialog()!, en('form.save'))).toBeTruthy();
+    expect(buttonByText(dialog()!, en('form.create'))).toBeTruthy();
 
     await act(async () => { root.unmount(); });
     expect(dialog()).toBeNull();

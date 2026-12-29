@@ -78,7 +78,7 @@ describe('CalendarController', () => {
     ctrl.updateDraft({ title: 'Dentist' }, 'title');
     expect(ctrl.getSnapshot().modal).toMatchObject({ dirty: true, errors: {} });
     expect(ctrl.saveDraft()).toBe(true);
-    expect(ctrl.getSnapshot()).toMatchObject({ status: 'ready', modal: null, anchor: '2026-03-12', selectedDate: '2026-03-12', toast: { kind: 'saved', title: 'Dentist' }, storageError: false });
+    expect(ctrl.getSnapshot()).toMatchObject({ status: 'ready', modal: null, anchor: '2026-03-12', selectedDate: '2026-03-12', toast: { kind: 'created', title: 'Dentist' }, storageError: false });
     const saved = ctrl.getSnapshot().events[0]!;
     expect(saved.id).toBeTruthy();
     expect(parseStore(storage.data.get('matter.dsh-calendar:events:v1')!)).toMatchObject({ ok: true });
@@ -154,7 +154,7 @@ describe('CalendarController', () => {
     ctrl.openCreate({ date: '2026-03-08', hour: 12 });
     ctrl.updateDraft({ title: 'My own event' }, 'title');
     expect(ctrl.saveDraft()).toBe(true);
-    expect(ctrl.getSnapshot()).toMatchObject({ samples: false, seeded: false, toast: { kind: 'saved', title: 'My own event' } });
+    expect(ctrl.getSnapshot()).toMatchObject({ samples: false, seeded: false, toast: { kind: 'created', title: 'My own event' } });
     expect(ctrl.getSnapshot().events.map(event => event.title)).toEqual(['My own event']);
     const stored = parseStore(storage.data.get('matter.dsh-calendar:events:v1')!);
     expect(stored.ok && stored.value?.events.map(event => event.title)).toEqual(['My own event']);

@@ -1,0 +1,3 @@
+- insert:
+    - id: matter-browser
+      name: '@matter/dsh-browser'

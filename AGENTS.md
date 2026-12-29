@@ -9,3 +9,4 @@
 - 代码事实、生成的目录、包契约各有唯一出处，禁止手写第二份。
 - 改包依赖、新增/移动包、选 bundle 前，先看[依赖图入口](default-workspace/README.md)，用 `node default-workspace/dsh-deps.mjs impact <group/dir>` 查 1-hop；不要整图阅读。
 - 改 `packages/` 先读[架构地图](docs/architecture.md)与目标包 README；LLM 域提交前跑 `pnpm run typecheck:llm` 与 `pnpm run test:llm`。
+- 新开发的功能先上 dev：先在 Harness Dev.app / DSH 开发构建启用与验收，生产版保持官方能力（[决策](.agents/notes/implemented/process/2026-12-29-dev-first-feature-channel.md)）。

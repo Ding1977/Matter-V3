@@ -69,9 +69,124 @@ interface LlmLike {
   listProviders?(): readonly { readonly id?: string }[]
 }
 
-interface WorkspaceRegistryLike {
+/** Minimal structural view of one DSH Workspace entity (`ctx.workspaceRegistry.create/resolveByPath`). */
+interface WorkspaceLike {
+  readonly id: string
+  readonly title?: string
+  readonly sessionIds?: readonly string[]
+  attachSession?(sessionId: string): Promise<void> | void
+}
+
+/** Minimal structural view of the installed workspace registry service. */
+export interface WorkspaceRegistryLike {
   readonly archivedSessionIds?: readonly string[] | Set<string>
   isSessionArchived?(sessionId: string): boolean
+  resolveByPath?(path: string): Promise<WorkspaceLike | undefined> | WorkspaceLike | undefined
+  resolveBySession?(sessionId: string): WorkspaceLike | undefined
+  create?(path: string, title?: string): Promise<WorkspaceLike> | WorkspaceLike
+}
+
+/** Title used when this plugin creates the shared Bots Workspace. */
+export const BOTS_WORKSPACE_TITLE = 'Bots'
+
+/** Outcome of attaching one Bot Home session to the shared Bots Workspace. */
+export interface HomeWorkspaceAttachment {
+  /** Workspace that accounts the Home session after the operation, when known. */
+  readonly workspaceId?: string
+  /** True when this call attached the session; false when it was already accounted. */
+  readonly attached: boolean
+  /** Set when the session belongs to another Workspace and was left untouched. */
+  readonly ownedByWorkspaceId?: string
+  /** Stable failure reason when no Workspace accounts the session. */
+  readonly error?: 'workspace-unavailable' | 'create-failed' | 'attach-failed' | 'owned-by-other-workspace'
+}
+
+/**
+ * Find or create the shared `Bots` Workspace rooted at `botsRoot`, then make
+ * `sessionId` a member of it so the official Conversation views a Workspace
+ * for the Home session (the composer stays usable only for workspace members).
+ * Idempotent: an already-accounted session is left as is, a session another
+ * Workspace accounts is never taken over, and a missing registry degrades.
+ * @param ctx - plugin context carrying the optional workspaceRegistry service.
+ * @param botsRoot - canonical bots root directory (already ensured on disk).
+ * @param sessionId - existing Bot Home session id.
+ * @returns attachment outcome; `workspaceId` is the Bots Workspace when known.
+ */
+export async function attachHomeSessionToBotsWorkspace(
+  ctx: Context,
+  botsRoot: string,
+  sessionId: string,
+): Promise<HomeWorkspaceAttachment> {
+  const registry = getHostService<WorkspaceRegistryLike>(ctx, 'workspaceRegistry')
+  if (registry === undefined) {
+    return { attached: false, error: 'workspace-unavailable' }
+  }
+  if (typeof registry.resolveByPath !== 'function' && typeof registry.create !== 'function') {
+    // A registry stub without Workspace creation/listing cannot manage membership.
+    return { attached: false, error: 'workspace-unavailable' }
+  }
+  try {
+    const existingOwner = typeof registry.resolveBySession === 'function' ? registry.resolveBySession(sessionId) : undefined
+    if (existingOwner !== undefined && typeof existingOwner.id === 'string' && existingOwner.id.length > 0) {
+      const ownerId = existingOwner.id
+      const botsWorkspace = await findBotsWorkspace(registry, botsRoot)
+      if (botsWorkspace === undefined || botsWorkspace.id !== ownerId) {
+        return { workspaceId: ownerId, attached: false, ownedByWorkspaceId: ownerId, error: 'owned-by-other-workspace' }
+      }
+      return { workspaceId: ownerId, attached: false }
+    }
+    const workspace = await resolveOrCreateBotsWorkspace(registry, botsRoot)
+    if (workspace === undefined) return { attached: false, error: 'create-failed' }
+    if (typeof workspace.attachSession !== 'function') {
+      return { workspaceId: workspace.id, attached: false, error: 'attach-failed' }
+    }
+    try {
+      await workspace.attachSession(sessionId)
+      return { workspaceId: workspace.id, attached: true }
+    } catch (error) {
+      if (errorCodeOf(error) === 'WORKSPACE_SESSION_OWNED') {
+        const ownerId = (error as { readonly ownerId?: unknown }).ownerId
+        return {
+          ...(typeof ownerId === 'string' ? { workspaceId: ownerId, ownedByWorkspaceId: ownerId } : { workspaceId: workspace.id }),
+          attached: false,
+          error: 'owned-by-other-workspace',
+        }
+      }
+      return { workspaceId: workspace.id, attached: false, error: 'attach-failed' }
+    }
+  } catch {
+    return { attached: false, error: 'workspace-unavailable' }
+  }
+}
+
+/** Look up an existing Workspace rooted at `botsRoot` without creating one. */
+async function findBotsWorkspace(
+  registry: WorkspaceRegistryLike,
+  botsRoot: string,
+): Promise<WorkspaceLike | undefined> {
+  if (typeof registry.resolveByPath !== 'function') return undefined
+  try {
+    const existing = await registry.resolveByPath(botsRoot)
+    return existing !== undefined && typeof existing.id === 'string' && existing.id.length > 0 ? existing : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Return the Workspace rooted at `botsRoot`, creating the titled `Bots` Workspace when none exists. */
+async function resolveOrCreateBotsWorkspace(
+  registry: WorkspaceRegistryLike,
+  botsRoot: string,
+): Promise<WorkspaceLike | undefined> {
+  const existing = await findBotsWorkspace(registry, botsRoot)
+  if (existing !== undefined) return existing
+  if (typeof registry.create !== 'function') return undefined
+  try {
+    const created = await registry.create(botsRoot, BOTS_WORKSPACE_TITLE)
+    return created !== undefined && typeof created.id === 'string' && created.id.length > 0 ? created : undefined
+  } catch {
+    return await findBotsWorkspace(registry, botsRoot)
+  }
 }
 
 interface SessionStoreLike {

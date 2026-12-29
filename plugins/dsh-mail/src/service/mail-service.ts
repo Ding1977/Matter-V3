@@ -378,6 +378,7 @@ export class MailService {
         }
       }
       this.store.setFolderTotal(folder.id, stored)
+      this.store.recountFolderUnseen(folder.id)
       this.store.record({ kind: 'sync', id: accountId }, 'sync.messages', 'folder', folder.id, `Synced ${stored} message summaries`, accountId, now, 'messages', reset ? 'folder.reset' : 'messages.synced', folder.id)
       return { folderId: folder.id, reset, stored }
     })
@@ -636,6 +637,7 @@ export class MailService {
       const seen = applied.includes('seen') && input.seen !== undefined ? input.seen : current.seen === 1
       const flagged = applied.includes('flagged') && input.flagged !== undefined ? input.flagged : current.flagged === 1
       this.store.setMessageFlags(row.id, seen, flagged, this.now())
+      this.store.recountFolderUnseen(current.folder_id)
       this.store.record(caller, 'message.update', 'message', row.id, 'Updated flags confirmed by server', accountId, this.now(), 'message', 'message.updated', row.id)
     })
   }
@@ -708,6 +710,9 @@ export class MailService {
             this.store.moveMessage(row.id, destId, uid, uidValidity, now)
             this.store.record(caller, 'message.move', 'message', row.id, 'Moved message to another folder', accountId, now, 'message', 'message.updated', row.id)
             this.store.recountFolderTotal(destId)
+            this.store.recountFolderUnseen(destId)
+            this.store.recountFolderTotal(row.folder_id)
+            this.store.recountFolderUnseen(row.folder_id)
           })
         }
         results.push(toMessageSummary(this.messageRow(row.id)))

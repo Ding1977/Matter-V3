@@ -344,3 +344,61 @@ test('opening a reply creates the draft at once so the read-only quote sits unde
   assert.equal((rows[1]?.querySelector('textarea') as HTMLTextAreaElement).readOnly, true)
   assert.ok(rows[0]?.querySelector('textarea') !== null)
 })
+
+test('auto mark-read on open sends a fresh requestId each time so a re-read after marking unread is not replayed', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { CachedMail } = await import('../src/client/views/CachedMail.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const updates: Array<{ messageIds: string[]; seen?: boolean; flagged?: boolean; requestId?: string }> = []
+  let seen = false
+  const api = async (method: string, input: any) => {
+    switch (method) {
+      case 'settings/get': return { retentionDays: 30, maxBodyChars: 2000000, maxAttachmentBytes: 32 * 1024 * 1024, remoteImagePolicy: 'block', aiEnabled: true }
+      case 'folders/list': return [{ id: 'f1', accountId: 'a1', path: 'INBOX', name: 'INBOX', role: 'inbox', selectable: true, total: 1, unseen: seen ? 0 : 1 }]
+      case 'accounts/sync': return { folders: 1, stored: 1, folderPath: 'INBOX' }
+      case 'messages/list': return { items: [{ id: 'm1', subject: 'Unread message', from: [{ name: 'Bob', address: 'bob@example.net' }], to: [], preview: 'Hello', date: '2026-12-20T08:00:00.000Z', seen }] }
+      case 'messages/get': return { message: { id: 'm1', subject: 'Unread message', from: [{ name: 'Bob', address: 'bob@example.net' }], to: [], date: '2026-12-20T08:00:00.000Z', seen, bodyText: 'Hello there' }, thread: { id: 't1', messages: [], truncated: false } }
+      case 'messages/update':
+        updates.push(input)
+        if (input.seen !== undefined) seen = input.seen
+        return { messages: [{ id: 'm1', seen }] }
+      case 'annotations/list': return []
+      case 'drafts/list': return { items: [] }
+      default: return null
+    }
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }); container.remove() })
+  const click = async (el: Element | null) => { assert.ok(el, 'element exists'); await act(async () => { (el as HTMLElement).click(); await flush(20) }) }
+  const row = () => container.querySelector('[data-pane="list"] li button')
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('en') }, React.createElement(CachedMail, {
+      api: api as never, accounts: [{ id: 'a1', email: 'owner@example.com' }], locale: staticMailLocale('en'),
+    })))
+    await flush(20)
+  })
+  // 1) first open of the unread row marks it read with a fresh id.
+  await click(row())
+  assert.equal(updates.length, 1)
+  assert.equal(updates[0]?.seen, true)
+  assert.deepEqual(updates[0]?.messageIds, ['m1'])
+  assert.equal(updates[0]?.requestId, updates[0]?.requestId, 'requestId is present')
+  assert.ok(updates[0]?.requestId && updates[0]?.requestId !== 'read-m1', 'requestId is not the deterministic read-<id>')
+  // 2) mark unread from the reading pane clears the row back to unread.
+  const markUnread = container.querySelector('[data-pane="reading"] button[aria-label="Mark unread"]')
+  await click(markUnread)
+  assert.equal(updates.length, 2)
+  assert.equal(updates[1]?.seen, false)
+  assert.notEqual(updates[1]?.requestId, updates[0]?.requestId)
+  // 3) opening the same row again sends a third request with yet another id, so the server can perform the real seen transition.
+  await click(row())
+  assert.equal(updates.length, 3)
+  assert.equal(updates[2]?.seen, true)
+  assert.deepEqual(updates[2]?.messageIds, ['m1'])
+  assert.ok(updates[2]?.requestId && updates[2]?.requestId !== 'read-m1')
+  assert.notEqual(updates[2]?.requestId, updates[0]?.requestId, 'a later open uses a new requestId')
+  assert.equal(seen, true)
+})

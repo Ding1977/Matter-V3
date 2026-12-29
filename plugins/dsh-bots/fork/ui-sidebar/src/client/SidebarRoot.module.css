@@ -108,6 +108,13 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   padding-top: 40px;
 }
 
+/* Rail-only on macOS: the 52px top strip is a two-column affordance (it spans
+   rail + list); rail-only has no list column, so the toggle lives in the rail
+   and clears the traffic lights like the collapsed rail. */
+html[data-platform='darwin']:not([data-fullscreen]) .root.railOnlyRoot .railOnly {
+  padding-top: 40px;
+}
+
 .rail::-webkit-scrollbar {
   display: none;
 }
@@ -129,6 +136,18 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
 
 .railOnly::-webkit-scrollbar {
   display: none;
+}
+
+/* Rail-only (an expanded entry with no secondary list): the 56px column keeps
+   the two-column rail's 10px top padding so switching between two-column and
+   rail-only entries leaves the rail icons at the same y. The toggle keeps the
+   rail look (28px icon button, no `.collapsed` whale swap). */
+.railOnlyRoot {
+  --dsh-rail-width: 56px;
+}
+
+.railOnlyRoot .railOnly {
+  padding-top: 10px;
 }
 
 .railSpacer {
@@ -485,8 +504,19 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   background: var(--dsw-specific-sidebar-glass-collapsed-fill);
 }
 
+/* Rail-only renders the collapsed 36x36 New Session rail button, so it takes the collapsed glass tokens too. */
+:global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).railOnlyRoot .newSession {
+  background: var(--dsw-specific-sidebar-glass-collapsed-fill);
+}
+
 @media (hover: hover) {
   :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).collapsed .newSession:hover {
+    background: var(--dsw-specific-sidebar-glass-collapsed-hover);
+  }
+}
+
+@media (hover: hover) {
+  :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).railOnlyRoot .newSession:hover {
     background: var(--dsw-specific-sidebar-glass-collapsed-hover);
   }
 }
@@ -576,29 +606,6 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   flex-direction: column;
   gap: 2px;
   padding: 0 0 8px;
-}
-
-/* List-column fallback: a neutral empty state for entries without a keyed rail list. */
-.railEmpty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 8px var(--dsh-sidebar-row-padding);
-  color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.railEmptyTitle {
-  color: var(--dsw-alias-label-primary);
-  font-weight: 500;
-}
-
-.railEmptyHint {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
 }
 
 .panelEntry {
@@ -753,7 +760,8 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   -webkit-app-region: no-drag;
 }
 
-:global([data-windows-titlebar]) .root.collapsed .railOnly {
+:global([data-windows-titlebar]) .root.collapsed .railOnly,
+:global([data-windows-titlebar]) .root.railOnlyRoot .railOnly {
   padding-top: 44px;
   padding-left: 10px;
   padding-right: 10px;

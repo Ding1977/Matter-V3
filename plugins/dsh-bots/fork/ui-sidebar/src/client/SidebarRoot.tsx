@@ -6,14 +6,16 @@
  * column; drag range 264–420 → list column 208–364). The Conversation rail entry
  * shows the official `sidebar.workspaces` browser in the same mounted instance;
  * a feature entry may fill the list column through the fork-only keyed slot
- * `sidebar.rail.list` (Bots and Mail register their lists keyed `dsh-bots` / `dsh-mail`); an entry
- * without a keyed registration shows a neutral empty state. The rail lists the
- * fixed lead entries followed by user-pinned panels (persisted by `panel-pins.ts`
- * in the fork storage key); user-pinned rail rows carry an unpin action and More
- * lists only unpinned panels. Collapsed, only the 56px rail remains; in the
- * narrow drawer the same two columns fit inside the drawer. `main` keyed panels,
- * `usePanelInfo`/`selectPanel`, official collapse/toggle commands, and the
- * `official` fallback are unchanged.
+ * `sidebar.rail.list` (Bots and Mail register their lists keyed `dsh-bots` / `dsh-mail`).
+ * When the selected entry has no secondary list (no keyed `sidebar.rail.list`
+ * entry), the frame keeps only the 56px rail (`railOnly` owner prop): no list
+ * column, no empty-state placeholder, no resize handle and no list-resize
+ * transition. The rail lists the fixed lead entries followed by user-pinned
+ * panels (persisted by `panel-pins.ts` in the fork storage key); user-pinned
+ * rail rows carry an unpin action and More lists only unpinned panels. Collapsed,
+ * only the 56px rail remains; in the narrow drawer the same two columns fit
+ * inside the drawer. `main` keyed panels, `usePanelInfo`/`selectPanel`, official
+ * collapse/toggle commands, and the `official` fallback are unchanged.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -173,6 +175,7 @@ export function SidebarRoot({
   width,
   drawer,
   animating,
+  railOnly,
   startSession,
   toggleSidebar,
   selectPanel,
@@ -206,7 +209,10 @@ export function SidebarRoot({
     return () => { window.clearTimeout(timer) }
   }, [collapsed, drawer])
   const windowsTitlebar = typeof document !== 'undefined' && document.documentElement.hasAttribute('data-windows-titlebar')
-  const wide = drawer || (windowsTitlebar ? !collapsed : !collapsed || !settled)
+  // railOnly keeps only the rail: the frame already sized the column to 56px, so no list column renders.
+  // The rail tree is shared with the collapsed rail; in railOnly the row is expanded (toggle collapses).
+  const wide = !railOnly && (drawer || (windowsTitlebar ? !collapsed : !collapsed || !settled))
+  const rail = !wide
   const [scrollHandoff] = useState(createScrollHandoff)
   const sectionHookContext = useMemo(
     () => ({ useSectionScroller: scrollHandoff.useSectionScroller }), [scrollHandoff],
@@ -217,9 +223,9 @@ export function SidebarRoot({
   }
   const captionTooltipSide = windowsTitlebar ? 'bottom' : 'right'
   const lastWideWidth = useRef(width)
-  if (drawer || !collapsed) lastWideWidth.current = width
+  if (wide || railOnly) lastWideWidth.current = width
   const animateRail = useRef(!collapsed)
-  if (drawer || !collapsed) animateRail.current = !collapsed
+  if (wide || railOnly) animateRail.current = !collapsed
 
   const column = useRef<HTMLDivElement>(null)
   const sidebarFocus = useRef<Element | null>(null)
@@ -297,9 +303,9 @@ export function SidebarRoot({
       label={toggleLabel}
       shortcutKeys={shortcut?.keys}
       delayMs={500}
-      side={wide ? 'right' : captionTooltipSide}
+      side={wide || railOnly ? 'right' : captionTooltipSide}
       portal={drawer}
-      disabled={wide}
+      disabled={wide && !railOnly}
     >
       <button
         data-sidebar-toggle
@@ -315,7 +321,7 @@ export function SidebarRoot({
             {renderSlot('sidebar.brand.mark', { size: 24 }, { fallback: <FishLogo size={24} /> })}
           </span>
         )}
-        <IconPanelLeftOutlineRegular className={css.panelIcon} size={wide || windowsTitlebar ? 16 : 18} />
+        <IconPanelLeftOutlineRegular className={css.panelIcon} size={wide || railOnly || windowsTitlebar ? 16 : 18} />
         {!wide && renderSlot('sidebar.toggle.badge', {})}
       </button>
     </Tooltip>
@@ -345,13 +351,14 @@ export function SidebarRoot({
     </span>
   )
 
+  const railWide = wide && !railOnly
   const conversationIcon = <IconLayersOutlineRegular size={wide ? 18 : 18} />
   const conversationButton = (
     <RailButton
       id={CONVERSATION_ENTRY_ID}
       label={t('rail.conversation')}
       active={activeIsConversation}
-      wide={wide}
+      wide={railWide}
       icon={conversationIcon}
       trailing={renderFactorySlot('sidebar.panel.trailing', { id: 'workspace-hub', wide: false, active: activeIsConversation })}
       onSelect={() => { selectPanel(null) }}
@@ -369,7 +376,7 @@ export function SidebarRoot({
             id={id}
             label={label}
             active={activePanelId === id}
-            wide={wide}
+            wide={railWide}
             icon={renderFactorySlot('sidebar.panel.icon', { id, size: 18, active: activePanelId === id })}
             trailing={renderFactorySlot('sidebar.panel.trailing', { id, wide: false, active: activePanelId === id })}
             onSelect={(panelId) => { selectPanel(panelId) }}
@@ -385,7 +392,7 @@ export function SidebarRoot({
   const moreMenu = hasEntryActions ? (
     <PanelMoreMenu
       label={t('panels.more')}
-      wide={wide}
+      wide={railWide}
       open={moreOpen}
       entries={moreEntries}
       onOpenChange={setMoreOpen}
@@ -423,7 +430,7 @@ export function SidebarRoot({
 
   const rootClass = [
     css.root,
-    wide ? css.wideRoot : css.collapsed,
+    railOnly ? css.railOnlyRoot : wide ? css.wideRoot : css.collapsed,
     !wide && animateRail.current ? css.railIn : '',
     !drawer && collapsed && wide ? css.fading : '',
   ].filter(Boolean).join(' ')
@@ -438,19 +445,36 @@ export function SidebarRoot({
       aria-label={drawer ? t('navigation.label') : undefined}
       tabIndex={drawer ? -1 : undefined}
       className={rootClass}
-      style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
+      style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : railOnly ? { width } : undefined}
       data-sidebar-animating={animating || undefined}
       data-two-column-root=""
-      data-two-column-wide={wide ? 'true' : 'false'}
+      data-two-column-wide={wide && !railOnly ? 'true' : 'false'}
+      data-two-column-rail-only={railOnly ? 'true' : undefined}
       onPointerEnter={trackPointer}
       onPointerMove={trackPointer}
       onPointerLeave={() => { scrollHandoff.setPointerInside(false) }}
     >
-      {darwinDesktop && wide && (
+      {darwinDesktop && wide && !railOnly && (
         <div className={css.topStrip} data-sidebar-top-strip="" data-window-drag={!collapsed || drawer || undefined}>{toggle}</div>
       )}
 
-      {wide ? (
+      {rail ? (
+        <div className={css.railOnly} data-two-column-rail="" data-two-column-rail-only="">
+          {!(darwinDesktop && wide && !railOnly) && toggle}
+          {railButtons}
+          {(activeIsConversation || railOnly) && canStartSession && <div className={css.railNewSession}>{newSessionButton(false)}</div>}
+          <div className={css.railSpacer} />
+          {moreMenu}
+          <div className={css.railFoot}>
+            <div className={css.footerActions}>
+              {renderSlot('sidebar.footer.action', { wide: false })}
+            </div>
+            <div className={css.settingsArea}>
+              {renderSlot('sidebar.settings', { wide: false })}
+            </div>
+          </div>
+        </div>
+      ) : wide ? (
         <div className={css.body} data-two-column-body="">
           <nav className={css.rail} aria-label={t('rail.label')} data-two-column-rail="">
             {!darwinDesktop && toggle}
@@ -500,15 +524,7 @@ export function SidebarRoot({
                     <div className={css.listHeading} data-list-heading="">
                       <span className={`${css.listHeadingTitle} ${css.wide}`}>{activePanel?.label ?? ''}</span>
                     </div>
-                    {renderSlot('sidebar.rail.list', { wide, collapsed }, {
-                      entryKey: activePanelId ?? undefined,
-                      fallback: (
-                        <div className={css.railEmpty} data-panel-list-empty="" role="status">
-                          <span className={css.railEmptyTitle}>{t('rail.emptyTitle')}</span>
-                          <span className={css.railEmptyHint}>{t('rail.emptyHint')}</span>
-                        </div>
-                      ),
-                    })}
+                    {renderSlot('sidebar.rail.list', { wide, collapsed }, { entryKey: activePanelId ?? undefined })}
                   </div>
                 )}
               </div>
@@ -524,23 +540,7 @@ export function SidebarRoot({
             </div>
           </div>
         </div>
-      ) : (
-        <div className={css.railOnly} data-two-column-rail="" data-two-column-rail-only="">
-          {toggle}
-          {railButtons}
-          {activeIsConversation && canStartSession && <div className={css.railNewSession}>{newSessionButton(false)}</div>}
-          <div className={css.railSpacer} />
-          {moreMenu}
-          <div className={css.railFoot}>
-            <div className={css.footerActions}>
-              {renderSlot('sidebar.footer.action', { wide: false })}
-            </div>
-            <div className={css.settingsArea}>
-              {renderSlot('sidebar.settings', { wide: false })}
-            </div>
-          </div>
-        </div>
-      )}
+      ) : null}
 
       {copiedToast !== null && (
         <Toast key={copiedToast} tone="success" text={t('version.copied')} onDone={clearCopiedToast} />

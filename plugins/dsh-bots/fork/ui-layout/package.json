@@ -1,0 +1,30 @@
+{
+  "name": "@deepseek-ai/dsh-client-ui-layout",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rail-only 56px local fork of @deepseek-ai/dsh-client-ui-layout 0.4.0-rc.1 for @matter/dsh-bots two-column sidebar (loaded under the official package id; the official row is point-disabled).",
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-client-shortcuts"
+      ]
+    }
+  },
+  "files": [
+    "lib",
+    "package.json"
+  ]
+}

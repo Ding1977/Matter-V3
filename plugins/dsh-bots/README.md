@@ -71,6 +71,7 @@ plugins/dsh-bots/
 
 - `matter-bot`（协调者）：persona、`preset-tools` 行、进度/指令/时间、`tool-subagent-control`（`interrupt: false`，无 `tool-subagent`/`tool-subagent-fork`）、ask-user、schedule、todo（`allowParallelInProgress: true`）、skills、压缩组；不含 bash/pwsh/fs。
 - `matter-worker`（执行角色）：bash/pwsh（按平台）、fs/fs-search、jobs、todo、skills、压缩组；不注册 Bot 层工具。
+- **工具白名单**：两个 preset 都挂载自己的 `tool-registry-native` 行并配置 `allow`，只向模型暴露该 preset 的工具；profile 根部的 mail、terminal、timeline、CUA、browser 等全局工具不会进入 Bot Home / Worker 的工具面。名单以 `cordis.patch.yml` 的两个 `tool-registry-native` 行为唯一出处。
 - **Bot 域工具只有 Bot Home 作用域的单一入口 `dispatch_worker`**（`src/host/worker-tools.ts`；输入 `issueId?, goal, instructions?, acceptance?, adapter?, repo?, worktree?, model?, permissionMode?, budgets?, requestId?`；输出 `{workerRunId, sessionId?, issueId?, status}`）。`ctx.tools.guard()` 只校验真实所有权（Bot Home 会话与 botId/issueId/workerRunId 归属），不读 preset id；插件根不注册任何工具。
 - **四上下文快照结论**（`test/preset-tools.test.ts`，经真实 `ToolsService`/preset scope）：Bot Home 只看到 `dispatch_worker`（1 个 Bot 工具）；普通 `matter-bot` 会话、`matter-worker`、`standard` 均 0 个 Bot 工具；不相关工具（如 `read_file`）不受 guard 影响。R1 的首轮 prompt token 前后测量记录见 [R1 报告](audit-2026-12-26-r1-report.md)（Bot Home −3 工具 / −1157 总 token；普通会话 −20 工具 / −4633）。
 

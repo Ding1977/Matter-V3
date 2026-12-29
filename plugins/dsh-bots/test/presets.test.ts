@@ -110,6 +110,19 @@ test('matter-bot preset mounts the preset-tools row and has no session subagent 
   assert.equal(byId.has('tool-bash'), false, 'the coordinator preset keeps execution tools out')
   assert.equal(byId.has('tool-fs'), false)
   assert.equal(byId.has('tool-worker_start'), false, 'Bot tools are not pre-declared as preset plugin rows')
+  assert.deepEqual(byId.get('tool-registry-native')?.config?.allow, [
+    'ask_user_question',
+    'dispatch_worker',
+    'list_agents',
+    'schedule_create',
+    'schedule_edit',
+    'schedule_list',
+    'schedule_view',
+    'send_message',
+    'skill',
+    'todo_write',
+    'wait_agent',
+  ])
 })
 
 test('matter-worker preset declares execution tools without delegation', () => {
@@ -130,4 +143,20 @@ test('matter-worker preset declares execution tools without delegation', () => {
   assert.deepEqual(byId.get('tool-pwsh')?.disabled, { js: "process.platform !== 'win32'" })
   assert.ok(byId.has('tool-jobs'))
   assert.equal(byId.has('tool-subagent'), false, 'workers do not delegate')
+  assert.deepEqual(byId.get('tool-registry-native')?.config?.allow, [
+    'apply_patch',
+    'bash',
+    'edit',
+    'glob',
+    'grep',
+    'job_kill',
+    'job_list',
+    'job_output',
+    'pwsh',
+    'read',
+    'read_image',
+    'skill',
+    'todo_write',
+    'write',
+  ])
 })

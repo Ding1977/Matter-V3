@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  avatarImageSrc, avatarInitial, avatarTone, botChatTime, botRowTime, buildBotsView, buildWorkersByBot,
-  filterBots, formatRelativeTime, safeCssColor, truncateText, visibleWorkers,
+  agentModelLabel, avatarImageSrc, avatarInitial, avatarTone, botChatTime, botRowTime, buildBotsView, buildWorkersByBot,
+  computerLabel, filterBots, formatRelativeTime, permissionModeLabel, safeCssColor, truncateText, visibleWorkers,
 } from '../src/client/model.ts'
 import { en, zh, createTranslator } from '../src/client/locales.ts'
 import type { BotSummaryDto, BotsSnapshotDto, WorkerRunDto } from '../src/shared/remote-types.ts'
@@ -151,4 +151,24 @@ test('locale banks cover the same keys and interpolate parameters', () => {
   assert.equal(t('bots.needsYou.waited', { label: '2小时' }), '已等 2小时')
   assert.equal(ten('bots.needsYou.waited', { label: '2h' }), 'Waiting 2h')
   assert.equal(t('missing.key'), 'missing.key')
+})
+
+test('settings row helpers map permission modes, computers, and agent·model values', () => {
+  assert.equal(permissionModeLabel('full-access', t), '完全访问')
+  assert.equal(permissionModeLabel('read-only', t), '只读')
+  assert.equal(permissionModeLabel('workspace-write', ten), 'Workspace write')
+  // Unknown values pass through verbatim; absent/blank modes are undefined.
+  assert.equal(permissionModeLabel('custom-mode', t), 'custom-mode')
+  assert.equal(permissionModeLabel(undefined, t), undefined)
+  assert.equal(permissionModeLabel('  ', t), undefined)
+  assert.equal(computerLabel(undefined, t), '本机 Mac')
+  assert.equal(computerLabel('', t), '本机 Mac')
+  assert.equal(computerLabel('local', t), '本机 Mac')
+  assert.equal(computerLabel('ssh:dev-box', t), 'ssh:dev-box')
+  assert.equal(agentModelLabel({ agent: 'Matter 模式', model: 'deepseek/chat' }, t), 'Matter 模式 · deepseek/chat')
+  assert.equal(agentModelLabel({ agentPreset: 'matter', model: 'm' }, t), 'matter · m')
+  assert.equal(agentModelLabel({ agent: 'Matter 模式' }, t), 'Matter 模式')
+  assert.equal(agentModelLabel({ model: 'm' }, t), 'm')
+  assert.equal(agentModelLabel({}, t), '默认')
+  assert.equal(agentModelLabel({ agent: 'Agent', launch: { model: 'launch-model' } }, ten), 'Agent · launch-model')
 })

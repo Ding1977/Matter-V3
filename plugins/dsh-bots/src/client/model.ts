@@ -259,3 +259,40 @@ export function latestWorkerRun(
     return right > left ? run : latest
   })
 }
+
+/** Known permission-mode preset names → locale keys; unknown values show verbatim. */
+const PERMISSION_MODE_KEYS: Readonly<Record<string, string>> = {
+  'full-access': 'bots.settings.permission.fullAccess',
+  ask: 'bots.settings.permission.ask',
+  'accept-edits': 'bots.settings.permission.acceptEdits',
+  auto: 'bots.settings.permission.auto',
+  'workspace-write': 'bots.settings.permission.workspaceWrite',
+  'read-only': 'bots.settings.permission.readOnly',
+}
+
+/** Human-readable label for a permission mode; unknown or empty modes return the raw value. */
+export function permissionModeLabel(mode: string | undefined, t: Translate): string | undefined {
+  if (mode === undefined) return undefined
+  const trimmed = mode.trim()
+  if (trimmed === '') return undefined
+  const key = PERMISSION_MODE_KEYS[trimmed]
+  return key === undefined ? trimmed : t(key)
+}
+
+/** Whether a host id names the local computer (the DTO omits it or sends `local`). */
+export function isLocalHostId(hostId: string | undefined): boolean {
+  return hostId === undefined || hostId.trim() === '' || hostId === 'local'
+}
+
+/** Row value for the bot's computer: local label or the raw host id. */
+export function computerLabel(hostId: string | undefined, t: Translate): string {
+  return isLocalHostId(hostId) ? t('bots.settings.computerLocal') : hostId!.trim()
+}
+
+/** Combined `agent · model` row value, falling back to whichever part exists or 「默认」. */
+export function agentModelLabel(detail: Pick<BotSummaryDto, 'agent' | 'agentPreset' | 'model'> & { readonly launch?: { readonly model?: string } }, t: Translate): string {
+  const agent = detail.agent ?? detail.agentPreset
+  const model = detail.launch?.model ?? detail.model
+  const parts = [agent, model].filter((part): part is string => part !== undefined && part.trim() !== '')
+  return parts.length === 0 ? t('bots.settings.default') : parts.join(' · ')
+}

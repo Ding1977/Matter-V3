@@ -300,7 +300,7 @@ test('settings drawer opens from the ⋯ menu, traps focus, closes on Escape and
   assert.equal(ui.getSnapshot().settingsBotId, undefined)
 })
 
-test('BotDetail drawer keeps all five sections and its fields unchanged', async () => {
+test('BotDetail drawer opens on the Orca-style settings root with grouped rows and drill-in pages', async () => {
   let closed = 0
   const detail: BotDetailDto = {
     id: 'b1', name: 'alpha', rev: 3, homeSessionId: 'home-1', homeSessionState: 'ready',
@@ -321,12 +321,22 @@ test('BotDetail drawer keeps all five sections and its fields unchanged', async 
     />,
   ))
   await h.flush(0)
-  assert.deepEqual(h.qa('[data-settings-section]').map(el => el.getAttribute('data-settings-section')), ['general', 'agent', 'soul', 'access', 'home'])
+  assert.equal(h.q('[data-settings-screen]')?.getAttribute('data-settings-screen'), 'root')
+  assert.deepEqual(
+    h.qa('[data-settings-group]').map(el => el.getAttribute('data-settings-group')),
+    ['智能体', '项目', '计划', '灵魂与记忆', '访问权限', '分享', '通知', '危险区'],
+  )
   assert.ok(h.q('[data-bot-name-input]') !== null)
-  assert.ok(h.q('[data-bot-model-input]') !== null)
-  assert.ok(h.q('[data-bot-save]') !== null)
+  assert.ok(h.q('[data-settings-page="agent"]') !== null)
   assert.ok(h.q('[data-bot-archive]') !== null)
-  // Close button closes.
+  assert.equal(h.q('[data-bot-save]'), null)
+  // Drill in to the agent page; the model input lives there and no whole-form Save remains.
+  await h.click(h.q('[data-settings-page="agent"]')!)
+  assert.equal(h.q('[data-settings-screen]')?.getAttribute('data-settings-screen'), 'agent')
+  assert.ok(h.q('[data-bot-model-input]') !== null)
+  assert.equal(h.q('[data-bot-save]'), null)
+  await h.click(h.q('[data-settings-back]')!)
+  // Close button closes from root.
   await h.click(h.q('[data-bot-detail-close]')!)
   assert.equal(closed, 1)
 })

@@ -9,9 +9,8 @@
  * @module @matter/matter-server/routes
  */
 
-import { decideRequest } from "@matter/authorize"
-import { hasResourceGrant, type IdentityService } from "@matter/identity"
-import { teamScopeVisible } from "@matter/team"
+import type { IdentityService } from "@matter/identity"
+import { documentVisible as teamDocumentVisible } from "@matter/team"
 import type { IdentityCaller } from "@matter/identity-controller/service"
 import { IdentityControllerService } from "@matter/identity-controller/service"
 import { CommentControllerService } from "@matter/comment-controller/service"
@@ -214,17 +213,7 @@ function requestArgs<T extends object>(request: Schema<T>): Schema<{ request: T 
 function documentVisible(role: MemberRole, scopes: readonly string[], db: MatterDb): (actor: ActorContext, document: DocumentRecord) => boolean {
   return (actor, document) => {
     if (actor.kind === "owner") return true
-    const action = document.visibility === "private" ? "document.viewPrivate" : "resource.view"
-    const granted = document.visibility === "private" && actor.kind === "member"
-      && hasResourceGrant(db, {
-        workspaceId: document.workspaceId,
-        resourceKind: "document",
-        resourceId: document.id,
-        memberId: actor.actorId,
-        action: "document.viewPrivate",
-      })
-    return decideRequest({ role, scopes, action, ...(granted ? { granted: true } : {}) }).allowed
-      && teamScopeVisible(db, { workspaceId: actor.workspaceId, userId: actor.actorId, role }, document.teamId)
+    return teamDocumentVisible(db, { workspaceId: actor.workspaceId, userId: actor.actorId, role, scopes }, document)
   }
 }
 

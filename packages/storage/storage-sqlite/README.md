@@ -6,7 +6,7 @@ Implements Matter's storage ports over Node's built-in `node:sqlite`: it claims 
 
 ## Configuration
 
-`openMatterDb({ file, workspaceId, now, busyTimeoutMs, backupDir })` owns the connection. `now` drives idempotency expiry and backup timestamps; `backupDir` overrides where the pre-migration safety copy lands. The handle exposes `transaction`, `read`, `backup`, `integrity`, `onCommitted`, and `close`.
+`openMatterDb({ file, workspaceId, now, busyTimeoutMs, backupDir })` owns the connection. `now` drives idempotency expiry and backup timestamps; `backupDir` overrides where the pre-migration safety copy lands. The handle exposes `transaction`, `read`, `backup`, `integrity`, and `close`.
 
 ## Model Experience
 

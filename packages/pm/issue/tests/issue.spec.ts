@@ -205,19 +205,17 @@ describe("links and trash", () => {
     handle.close()
   })
 
-  it("trashes and restores, dropping the item from the live list and the index", () => {
+  it("trashes and restores, dropping the item from the live list", () => {
     const handle = db()
     const issue = createIssue(handle, actor, { requestId: request(), title: "可删", issueType: "task" })
     trashIssue(handle, actor, { issueId: issue.id })
 
     expect(listIssues(handle, "ws-1")).toEqual([])
-    expect(handle.read(tx => tx.search.search("可删"))).toEqual([])
     expect(() => getIssue(handle, "ws-1", issue.id)).toThrowError(expect.objectContaining({ code: "storage/not-found" }))
 
     const restored = restoreIssue(handle, actor, { issueId: issue.id })
     expect(restored.deletedAt).toBeUndefined()
     expect(listIssues(handle, "ws-1")).toHaveLength(1)
-    expect(handle.read(tx => tx.search.search("可删"))).toHaveLength(1)
     handle.close()
   })
 })

@@ -33,7 +33,5 @@ INSERT OR IGNORE INTO session_link (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)
 `).run(record.workspaceId, record.issueId, record.sessionId, record.provider, record.workerId, record.handoffId, record.createdAt).changes) > 0,
     listByIssue: (workspaceId, issueId) => prepare(`SELECT ${COLUMNS} FROM session_link WHERE workspace_id = ? AND issue_id = ? ORDER BY created_at ASC, session_id ASC`)
       .all(workspaceId, issueId).map(row => linkRow(row as Record<string, unknown>)),
-    listByHandoff: (workspaceId, handoffId) => prepare(`SELECT ${COLUMNS} FROM session_link WHERE workspace_id = ? AND handoff_id = ? ORDER BY created_at ASC, session_id ASC`)
-      .all(workspaceId, handoffId).map(row => linkRow(row as Record<string, unknown>)),
   }
 }

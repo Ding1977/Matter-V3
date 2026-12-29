@@ -20,7 +20,7 @@ afterEach(() => {
 })
 
 describe("createProject", () => {
-  it("allocates a readable id, derives a key, and writes audit, outbox, and search in one transaction", () => {
+  it("allocates a readable id, derives a key, and writes audit and outbox in one transaction", () => {
     const handle = db()
     const { project, replayed } = createProject(handle, actor, { requestId: "r1", title: "登录重构" }, { now: () => 1_000 })
 
@@ -34,14 +34,12 @@ describe("createProject", () => {
     const rows = handle.read(tx => ({
       activity: tx.activity.list("project", "PRJ-1"),
       outbox: tx.outbox.since(0),
-      hits: tx.search.search("登录重构"),
     }))
     expect(rows.activity).toHaveLength(1)
     expect(rows.activity[0]).toMatchObject({ event: "project/created", actorId: "mem-1" })
     expect(rows.outbox).toHaveLength(2)
     expect(rows.outbox.map(row => row.type)).toEqual(["document/created", "project/created"])
     expect(rows.outbox.find(row => row.type === "project/created")).toMatchObject({ entityKind: "project", rev: 1 })
-    expect(rows.hits.map(hit => hit.entityId)).toContain("PRJ-1")
     expect(project.overviewDocumentId).toBe("DOC-1")
     expect(project.labels).toEqual([])
     handle.close()
@@ -166,7 +164,6 @@ describe("archiveProject", () => {
     expect(getProject(handle, "ws-1", created.project.id).archivedAt).toBe(2_000)
     expect(listProjects(handle, "ws-1")).toEqual([])
     expect(listProjects(handle, "ws-1", { includeArchived: true }).map(project => project.id)).toEqual(["PRJ-1"])
-    expect(handle.read(tx => tx.search.search("归档项目", { entityKind: "project" }))).toHaveLength(0)
     expect(() => archiveProject(handle, actor, { projectId: created.project.id, baseRev: 2 }))
       .toThrowError(expect.objectContaining({ code: "storage/invalid-request" }))
     expect(() => updateProject(handle, actor, { projectId: created.project.id, baseRev: 2, patch: { title: "x" } }))

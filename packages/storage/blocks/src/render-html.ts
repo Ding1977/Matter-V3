@@ -59,6 +59,12 @@ export interface EmailRenderOptions {
    * as plain text.
    */
   readonly resolveUrl?: (url: string) => string | null | undefined
+  /**
+   * Render for a sand-boxed preview: network image sources stay blocked as
+   * inert placeholders and a strict CSP meta is included. Outgoing mail keeps
+   * the default (false) so recipients receive the original image URLs.
+   */
+  readonly preview?: boolean
 }
 
 /** Default neutral light palette used by outgoing mail. */
@@ -159,6 +165,7 @@ function resolveUrl(raw: string, kind: "link" | "image", resolver?: (url: string
 }
 
 interface RenderContext {
+  preview: boolean
   readonly theme: EmailTheme
   readonly resolve?: (url: string) => string | null | undefined
 }
@@ -323,7 +330,10 @@ function renderBlock(block: Block, ctx: RenderContext): string {
         const fallback = caption !== "" ? caption : "Image unavailable"
         return `<p style="${mutedStyle(theme)}text-align:center;">${escapeHtml(fallback)}</p>`
       }
-      const img = `<img src="${escapeHtml(src)}" alt="${escapeHtml(caption)}" style="display:inline-block;max-width:100%;height:auto;border:0;outline:none;">`
+      const remote = /^https?:/i.test(src)
+      const img = ctx.preview && remote
+        ? `<img alt="${escapeHtml(caption)}" data-preview-blocked="image" data-blocked-src="${escapeHtml(src)}" style="display:inline-block;max-width:100%;height:auto;border:0;outline:none;background-color:${theme.codeBg};min-height:24px;min-width:80px;">`
+        : `<img src="${escapeHtml(src)}" alt="${escapeHtml(caption)}" style="display:inline-block;max-width:100%;height:auto;border:0;outline:none;">`
       const captionHtml = caption === "" ? "" : `<p style="${mutedStyle(theme)}text-align:center;">${escapeHtml(caption)}</p>`
       return `<div style="margin:0 0 12px 0;text-align:center;">${img}${captionHtml}</div>`
     }
@@ -392,8 +402,10 @@ function renderBlock(block: Block, ctx: RenderContext): string {
  */
 export function renderEmailHtml(blocks: readonly Block[], options: EmailRenderOptions = {}): string {
   const theme = resolveTheme(options.theme)
+  const preview = options.preview === true
   const ctx: RenderContext = {
     theme,
+    preview,
     ...(options.resolveUrl === undefined ? {} : { resolve: options.resolveUrl }),
   }
   const body = blocks.map(block => renderBlock(block, ctx)).join("\n")
@@ -403,7 +415,7 @@ export function renderEmailHtml(blocks: readonly Block[], options: EmailRenderOp
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title>
+${preview ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">\n<meta name="referrer" content="no-referrer">\n` : ""}<title>${title}</title>
 </head>
 <body style="margin:0;padding:0;background-color:${theme.pageBg};-webkit-text-size-adjust:100%;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background-color:${theme.pageBg};">

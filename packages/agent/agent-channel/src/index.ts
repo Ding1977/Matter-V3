@@ -2111,6 +2111,34 @@ export function createAgentChannelService(db: MatterDb, options: AgentChannelOpt
   }
 }
 
+
+/**
+ * Whether one member may see one channel-scoped event entity. Participation is
+ * read on every call and never cached; non-channel entities stay visible.
+ * @param db - database handle.
+ * @param memberId - authenticated member id.
+ * @param entity - event entity kind and id.
+ * @returns whether the member participates in the owning channel.
+ */
+export function channelEntityVisible(db: MatterDb, memberId: string, entity: { readonly kind: string; readonly id: string }): boolean {
+  if (entity.kind === "channel") {
+    return db.read(tx => tx.channelParticipants.get(entity.id, memberId) !== undefined)
+  }
+  if (entity.kind === "message") {
+    return db.read((tx) => {
+      const message = tx.channelMessages.get(entity.id)
+      return message !== undefined && tx.channelParticipants.get(message.channelId, memberId) !== undefined
+    })
+  }
+  if (entity.kind === "handoff") {
+    return db.read((tx) => {
+      const handoff = tx.channelHandoffs.get(entity.id)
+      return handoff !== undefined && tx.channelParticipants.get(handoff.channelId, memberId) !== undefined
+    })
+  }
+  return true
+}
+
 export { ChannelScheduler, createChannelScheduler, type ChannelSchedulerOptions } from "./maintenance.ts"
 export {
   ChannelWebhookDispatcher,

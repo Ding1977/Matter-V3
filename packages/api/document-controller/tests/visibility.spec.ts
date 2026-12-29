@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { Context } from "@deepseek-ai/cordis"
 import type { RemoteInvocation } from "@deepseek-ai/dsh-typert-protocol"
 import { afterEach, describe, expect, it } from "vitest"
-import { decide } from "@matter/authorize"
+import { documentVisible } from "@matter/team"
 import { actorOfInvocation } from "@matter/identity"
 import { createDocument, getDocument } from "@matter/document"
 import { openMatterDb } from "@matter/storage-sqlite"
@@ -16,16 +16,16 @@ const dirs: string[] = []
 const OWNER: ActorContext = { kind: "owner", actorId: "owner", workspaceId: "default" }
 
 /**
- * Visibility rule mirroring `host.ts`: owner sees everything, a member is decided
- * by the role matrix on the node's own visibility.
+ * Visibility rule for one resolved role: the shared document predicate without
+ * token scopes, exactly as `host.ts` mounts it.
+ * @param db - database handle.
  * @param role - workspace role of the caller.
  * @returns the predicate.
  */
-function visibilityFor(role: MemberRole): (actor: ActorContext, document: DocumentRecord) => boolean {
+function visibilityFor(db: MatterDb, role: MemberRole): (actor: ActorContext, document: DocumentRecord) => boolean {
   return (actor, document) => {
     if (actor.kind === "owner") return true
-    const action = document.visibility === "private" ? "document.viewPrivate" : "resource.view"
-    return decide({ role, action }).allowed
+    return documentVisible(db, { workspaceId: actor.workspaceId, userId: actor.actorId, role }, document)
   }
 }
 
@@ -63,7 +63,7 @@ function host(role: MemberRole | undefined): {
   dirs.push(dir)
   const ctx = new Context()
   const db = openMatterDb({ file: join(dir, "matter.sqlite"), workspaceId: "default" })
-  const service = new DocumentService(db, undefined, role === undefined ? undefined : visibilityFor(role))
+  const service = new DocumentService(db, undefined, role === undefined ? undefined : visibilityFor(db, role))
   const remote = new DocumentRemoteService(ctx, service, (invocation) => actorOfInvocation(invocation, OWNER))
   createDocument(db, OWNER, { requestId: "d1", kind: "doc", source: "matter", title: "公开" })
   createDocument(db, OWNER, {
@@ -94,7 +94,7 @@ describe("document list visibility", () => {
 
   it("lets the owner read a private document through the same predicate", () => {
     const { db } = host("viewer")
-    const service = new DocumentService(db, undefined, visibilityFor("viewer"))
+    const service = new DocumentService(db, undefined, visibilityFor(db, "viewer"))
     const titles = service.list({ actor: OWNER }).map((row) => row.title)
     expect(titles).toEqual(["公开", "私有"])
     db.close()
@@ -116,7 +116,7 @@ describe("document list visibility", () => {
     createDocument(db, OWNER, {
       requestId: "c", kind: "doc", source: "matter", title: "公开子页", parentId: parent.id,
     })
-    const service = new DocumentService(db, undefined, visibilityFor("viewer"))
+    const service = new DocumentService(db, undefined, visibilityFor(db, "viewer"))
     const tree = service.tree({ actor: { kind: "member", actorId: "USR-2", workspaceId: "default" } })
     expect(tree.map((node) => node.document.title)).toContain("公开子页")
     expect(tree.map((node) => node.document.title)).not.toContain("私有目录")
@@ -127,7 +127,7 @@ describe("document list visibility", () => {
 
   it("omits invisible targets from relations and refuses adding them", () => {
     const { db } = host("member")
-    const service = new DocumentService(db, undefined, visibilityFor("member"))
+    const service = new DocumentService(db, undefined, visibilityFor(db, "member"))
     const visible = createDocument(db, OWNER, { requestId: "v-rel", kind: "doc", source: "matter", title: "公开关联" })
     const privateDoc = createDocument(db, OWNER, {
       requestId: "p-rel", kind: "doc", source: "matter", title: "秘密目标", visibility: "private",
@@ -147,7 +147,7 @@ describe("document write and detail visibility", () => {
 
   it("hides private detail and activity/link reads from a member without a grant", () => {
     const { db } = host("member")
-    const service = new DocumentService(db, undefined, visibilityFor("member"))
+    const service = new DocumentService(db, undefined, visibilityFor(db, "member"))
     const privateDoc = createDocument(db, OWNER, {
       requestId: "p-detail", kind: "doc", source: "matter", title: "私有详情", visibility: "private",
     })
@@ -160,7 +160,7 @@ describe("document write and detail visibility", () => {
 
   it("rejects writes, moves, deletes and relation reads/writes against an invisible document", () => {
     const { db } = host("member")
-    const service = new DocumentService(db, undefined, visibilityFor("member"))
+    const service = new DocumentService(db, undefined, visibilityFor(db, "member"))
     const privateDoc = createDocument(db, OWNER, {
       requestId: "p-write", kind: "doc", source: "matter", title: "私有写", visibility: "private",
     })

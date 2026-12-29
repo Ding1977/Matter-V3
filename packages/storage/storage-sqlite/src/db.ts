@@ -24,7 +24,6 @@ import {
   type ActivityRow,
   type ActivityStore,
   type BackupResult,
-  type CommitListener,
   type IdempotencyStore,
   type MatterDb,
   type MatterTransaction,
@@ -32,7 +31,6 @@ import {
   type OutboxRow,
   type OutboxStore,
   type SearchDocument,
-  type SearchHit,
   type SearchStore,
   type SequenceStore,
 } from "@matter/storage"
@@ -178,36 +176,6 @@ const OUTBOX_PRUNE = "DELETE FROM outbox WHERE at < ?"
 const FTS_DELETE = "DELETE FROM matter_fts WHERE entity_kind = ? AND entity_id = ?"
 const FTS_INSERT = "INSERT INTO matter_fts (entity_kind, entity_id, title, body) VALUES (?, ?, ?, ?)"
 
-const FTS_MATCH_ALL = `
-SELECT entity_kind, entity_id, title, snippet(matter_fts, 3, '', '', '…', 10) AS excerpt
-FROM matter_fts
-WHERE matter_fts MATCH ?
-ORDER BY rank
-LIMIT ?
-`
-
-const FTS_MATCH_KIND = `
-SELECT entity_kind, entity_id, title, snippet(matter_fts, 3, '', '', '…', 10) AS excerpt
-FROM matter_fts
-WHERE matter_fts MATCH ? AND entity_kind = ?
-ORDER BY rank
-LIMIT ?
-`
-
-const FTS_LIKE_ALL = `
-SELECT entity_kind, entity_id, title, substr(body, 1, 120) AS excerpt
-FROM matter_fts
-WHERE title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\'
-LIMIT ?
-`
-
-const FTS_LIKE_KIND = `
-SELECT entity_kind, entity_id, title, substr(body, 1, 120) AS excerpt
-FROM matter_fts
-WHERE (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') AND entity_kind = ?
-LIMIT ?
-`
-
 /**
  * Open (or create) a Matter database and bring it to the current layout.
  *
@@ -239,10 +207,8 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
 
   const now = options.now ?? (() => Date.now())
   const workspaceId = options.workspaceId
-  const listeners = new Set<CommitListener>()
   let depth = 0
   let closed = false
-  let pendingOutbox: number[] = []
 
   const ensureOpen = (): void => {
     if (closed) throw new StorageError("storage/closed", "the database handle is closed")
@@ -252,7 +218,6 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
     ensureOpen()
     const top = depth === 0
     const savepoint = `matter_sp_${String(depth)}`
-    const outboxFloor = pendingOutbox.length
     db.exec(top ? begin : `SAVEPOINT ${savepoint}`)
     depth += 1
     let result: T
@@ -262,20 +227,15 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
       depth -= 1
       if (top) {
         db.exec("ROLLBACK")
-        pendingOutbox = []
       } else {
         db.exec(`ROLLBACK TO ${savepoint}`)
         db.exec(`RELEASE ${savepoint}`)
-        pendingOutbox = pendingOutbox.slice(0, outboxFloor)
       }
       throw error
     }
     depth -= 1
     if (top) {
       db.exec("COMMIT")
-      const seqs = pendingOutbox
-      pendingOutbox = []
-      for (const listener of listeners) listener(seqs)
     } else {
       db.exec(`RELEASE ${savepoint}`)
     }
@@ -376,7 +336,6 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
         ),
         "seq",
       )
-      if (depth > 0) pendingOutbox.push(seq)
       return { ...input, seq }
     },
     since: (seq, limit = 100) => {
@@ -409,10 +368,6 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
     remove: (entityKind, entityId) => {
       ensureOpen()
       prepare(FTS_DELETE).run(entityKind, entityId)
-    },
-    search: (query, searchOptions) => {
-      ensureOpen()
-      return runSearch(prepare, query, searchOptions)
     },
   }
 
@@ -478,12 +433,6 @@ export function openMatterDb(options: MatterDbOptions): MatterDb {
         return str(copy.prepare("PRAGMA integrity_check").get(), "integrity_check")
       } finally {
         copy.close()
-      }
-    },
-    onCommitted: (listener) => {
-      listeners.add(listener)
-      return () => {
-        listeners.delete(listener)
       }
     },
     close: () => {
@@ -701,74 +650,6 @@ function backupTo(db: DatabaseSync, path: string, at: number): BackupResult {
     throw new StorageError("storage/backup-failed", `cannot write backup to ${path}`, { cause: error })
   }
   return { path, bytes: statSync(path).size, at }
-}
-
-/**
- * Query the index, choosing the trigram path or the substring fallback.
- * @param prepare - statement cache accessor.
- * @param rawQuery - user text.
- * @param options - entity filter and row limit.
- * @returns ranked hits.
- */
-function runSearch(
-  prepare: (sql: string) => StatementSync,
-  rawQuery: string,
-  options?: { readonly entityKind?: string; readonly limit?: number },
-): readonly SearchHit[] {
-  const query = rawQuery.trim()
-  if (query === "") return []
-  const limit = options?.limit ?? 20
-  const kind = options?.entityKind
-  const rows = query.length < 3
-    ? likeRows(prepare, query, kind, limit)
-    : matchRows(prepare, query, kind, limit)
-  return rows.map(row => ({
-    entityKind: str(row, "entity_kind"),
-    entityId: str(row, "entity_id"),
-    title: str(row, "title"),
-    excerpt: str(row, "excerpt"),
-  }))
-}
-
-/**
- * Trigram match path for queries of three characters or more.
- * @param prepare - statement cache accessor.
- * @param query - user text.
- * @param kind - optional entity filter.
- * @param limit - row limit.
- * @returns raw rows.
- */
-function matchRows(
-  prepare: (sql: string) => StatementSync,
-  query: string,
-  kind: string | undefined,
-  limit: number,
-): readonly Row[] {
-  const phrase = `"${query.replace(/"/g, "\"\"")}"`
-  return kind === undefined
-    ? prepare(FTS_MATCH_ALL).all(phrase, limit)
-    : prepare(FTS_MATCH_KIND).all(phrase, kind, limit)
-}
-
-/**
- * Substring fallback for one- and two-character queries, which trigram cannot match.
- * @param prepare - statement cache accessor.
- * @param query - user text.
- * @param kind - optional entity filter.
- * @param limit - row limit.
- * @returns raw rows.
- */
-function likeRows(
-  prepare: (sql: string) => StatementSync,
-  query: string,
-  kind: string | undefined,
-  limit: number,
-): readonly Row[] {
-  const escaped = query.replace(/[\\%_]/g, character => `\\${character}`)
-  const pattern = `%${escaped}%`
-  return kind === undefined
-    ? prepare(FTS_LIKE_ALL).all(pattern, pattern, limit)
-    : prepare(FTS_LIKE_KIND).all(pattern, pattern, kind, limit)
 }
 
 /**

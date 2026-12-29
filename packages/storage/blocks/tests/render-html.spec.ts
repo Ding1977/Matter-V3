@@ -132,6 +132,26 @@ describe("renderEmailHtml", () => {
     expect(html).not.toContain("<b>图</b>")
   })
 
+  it("blocks network images and adds a strict CSP in preview, keeping outgoing mail unchanged", () => {
+    const blocks = parseBlockArray([
+      { id: "img", rev: 1, type: "image", url: "https://tracker.example/pixel.png", caption: "追踪图" },
+      { id: "cid", rev: 1, type: "image", url: "cid:inline-1" },
+    ])
+
+    const outgoing = renderEmailHtml(blocks)
+    expect(outgoing).toContain('src="https://tracker.example/pixel.png"')
+    expect(outgoing).not.toContain("Content-Security-Policy")
+
+    const preview = renderEmailHtml(blocks, { preview: true })
+    expect(preview).toContain('http-equiv="Content-Security-Policy"')
+    expect(preview).toContain("default-src 'none'")
+    expect(preview).toContain('name="referrer" content="no-referrer"')
+    expect(preview).not.toContain('<img src="https://tracker.example/pixel.png"')
+    expect(preview).toContain('data-preview-blocked="image"')
+    expect(preview).toContain('data-blocked-src="https://tracker.example/pixel.png"')
+    expect(preview).toContain('src="cid:inline-1"')
+  })
+
   it("keeps relative URLs as text unless resolveUrl produces a whitelisted absolute URL", () => {
     const blocks = parseBlockArray([
       { id: "p", rev: 1, type: "paragraph", inline: [

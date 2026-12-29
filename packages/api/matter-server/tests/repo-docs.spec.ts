@@ -169,13 +169,11 @@ describe("matter-server repository docs loop", () => {
     expect(edges).toEqual([expect.objectContaining({
       targetKind: "url", targetId: "https://example.com/a", origin: "link", line: 5, locator: "5", ordinal: 0,
     })])
-    // First-round side effects: activity rows credited to the service actor and title-only FTS entries.
+    // First-round side effects: activity rows credited to the service actor.
     const activity = server.db.read(tx => tx.activity.listWorkspace("WS-1", { limit: 500 }))
     const createdActivity = activity.filter(row => row.entityKind === "document" && row.event === "document/created")
     expect(createdActivity).toHaveLength(4)
     expect(createdActivity.every(row => row.actorId === "repo-docs")).toBe(true)
-    expect(server.db.read(tx => tx.search.search("文档 A")).map(hit => hit.entityId)).toContain(a.id)
-    expect(server.db.read(tx => tx.search.search("token-xyz"))).toEqual([])
 
     const snapshot = () => server.db.read(tx => JSON.stringify({
       documents: tx.documents.listByRepo("WS-1", "matter-v3"),
@@ -191,7 +189,6 @@ describe("matter-server repository docs loop", () => {
     })
     expect(logs).toContain("repo-docs: matter-v3 4 candidates created=0 updated=0 moved=0 removed=0 unchanged=4")
     expect(snapshot()).toBe(before)
-    expect(server.db.read(tx => tx.search.search("token-xyz"))).toEqual([])
 
     // A committed git rename is picked up on the next tick and keeps the same DOC id.
     git(root, ["mv", "docs/subsystems/b.md", "docs/subsystems/c.md"])

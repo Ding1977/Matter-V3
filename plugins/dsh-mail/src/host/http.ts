@@ -55,6 +55,7 @@ function ownerHandling(service: any, ai: MailAiService, caller: Actor, route: st
     case '/api/mail/send/request': return service.requestSend(caller, input.draftId, input.expectedRevision, input.requestId)
     case '/api/mail/send/get': return service.getSendRequest(caller, input.requestId)
     case '/api/mail/send/list': return service.listSendRequests(caller, input.draftId)
+    case '/api/mail/send/pending-count': return service.countPendingSendRequests(caller)
     case '/api/mail/send/confirm': return service.confirmSend(caller, input.requestId, input.expectedRevision, input.expectedDigest)
     case '/api/mail/send/decline': return service.declineSend(caller, input.requestId)
     case '/api/mail/send/resolve-unknown': return service.resolveUnknownDelivery(caller, input.jobId, input.outcome)

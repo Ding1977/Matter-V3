@@ -1,0 +1,72 @@
+{
+  "shell": {
+    "twoColumn": false,
+    "sidebarButtons": [
+      "插件",
+      "自动化任务",
+      "从侧边栏取消固定自动化任务",
+      "Bots",
+      "从侧边栏取消固定Bots",
+      "工单",
+      "从侧边栏取消固定工单",
+      "项目",
+      "从侧边栏取消固定项目",
+      "文档",
+      "从侧边栏取消固定文档",
+      "成员",
+      "从侧边栏取消固定成员",
+      "团队",
+      "从侧边栏取消固定团队",
+      "邮件",
+      "从侧边栏取消固定邮件",
+      "更多"
+    ]
+  },
+  "legacyEntry": 1,
+  "afterOpen": {
+    "workspace": true,
+    "layout": null,
+    "panes": [],
+    "railList": false,
+    "text": "邮件 写邮件 还没有邮箱账户，到「插件管理 → 邮件」设置区添加。",
+    "slotErrors": 0,
+    "alerts": []
+  },
+  "afterAccount": {
+    "layout": "three-pane",
+    "panes": [
+      {
+        "pane": "folders",
+        "visible": true,
+        "w": 232
+      },
+      {
+        "pane": "list",
+        "visible": true,
+        "w": 360
+      },
+      {
+        "pane": "reading",
+        "visible": true,
+        "w": 568
+      }
+    ],
+    "railList": false,
+    "folderItems": [
+      "收件箱 1",
+      "草稿",
+      "已发送",
+      "垃圾邮件",
+      "已删除",
+      "归档",
+      "Projects"
+    ],
+    "rows": 2
+  },
+  "composeDisabled": false,
+  "compose": {
+    "textareas": 1,
+    "rows": 1
+  },
+  "errors": []
+}

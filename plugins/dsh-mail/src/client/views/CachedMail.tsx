@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent, type ReactNode } from 'react'
 import {
   Archive, ChevronLeft, Download, FilePenLine, FileText, Folder, Forward, Inbox, Mail, MailOpen, Menu,
   ListChecks, Paperclip, RefreshCw, Reply, ReplyAll, Search, Send, Settings, ShieldAlert, Sparkles, SquarePen, Star, Trash2, X,
@@ -11,10 +11,13 @@ import { Review } from './Review.tsx'
 import { Overlay } from './overlay/Overlay.tsx'
 import { OverlayScrollBody } from './overlay/Overlay.tsx'
 import type { MailApi } from '../contract/api.ts'
+import type { Block } from '../../vendor/blocks/index.ts'
+import { EDITABLE_BLOCK_TYPES } from '../domain/editor-blocks.ts'
+import { bumpRailRefresh, claimRailGeneration, publishRailAccount, publishRailSelection, railServerSnapshot, railSnapshot, subscribeRail } from '../domain/rail.ts'
 import { draftPreview } from '../../domain/preview.ts'
 import type { MailLocale } from '../domain/locale.ts'
 import { useMailTranslator } from '../domain/i18n.tsx'
-import { addresses, base64ToBlob, bytes, copy, decodePreview, errorText, rid, safeFileName, shortStamp, stamp } from '../domain/format.ts'
+import { addresses, base64ToBlob, bytes, copy, decodePreview, errorText, prefixedSubject, rid, safeFileName, shortStamp, stamp } from '../domain/format.ts'
 import { Button, Field, InlineNote, Notify, ProgressBar, Select, Submit, TextArea, IconButton, useBusyReport } from './ui.tsx'
 import ui from './ui.module.css'
 import styles from './CachedMail.module.css'
@@ -26,8 +29,8 @@ type Attachment = { id: string; filename: string; contentType?: string; size?: n
 type Message = Summary & { bodyText?: string | null; bodyHtml?: string | null; cc?: unknown; replyTo?: unknown; folderPath?: string; attachments?: Attachment[]; remoteImagesBlocked?: number }
 type Annotation = { id: string; kind: string; status: string; body?: unknown; createdAt?: string }
 type Preview = { filename?: string; contentType?: string; truncated?: boolean; dataBase64?: string }
-type Draft = { id: string; subject?: string; updatedAt?: string; to?: unknown; body?: string; blocks?: unknown; cc?: unknown; bcc?: unknown; revision?: number; state?: string }
-type DraftSummary = Omit<Draft, 'body' | 'blocks'> & { preview?: string }
+type Draft = { id: string; kind?: string; sourceMessageId?: string | null; subject?: string; updatedAt?: string; to?: unknown; body?: string; blocks?: unknown; cc?: unknown; bcc?: unknown; revision?: number; state?: string; attachments?: Attachment[] }
+type DraftSummary = Omit<Draft, 'body' | 'blocks' | 'attachments'> & { preview?: string }
 type FolderIcon = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>
 
 const KIND_KEYS: Record<string, string> = { summary: 'mail.kind.summary', todo: 'mail.kind.todo', question: 'mail.kind.question', note: 'mail.kind.note' }
@@ -136,6 +139,15 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [mobilePane, setMobilePane] = useState<'folders' | 'list' | 'reading'>('list')
+  const rail = useSyncExternalStore(subscribeRail, railSnapshot, railServerSnapshot)
+  const railActive = rail.active
+  const railSelection = rail.selection
+  const railAccount = rail.accountId
+  const railRefresh = rail.refresh
+  const railReview = rail.review
+  const railGeneration = rail.generation
+  const railRef = useRef({ active: railActive, selection: railSelection, account: railAccount, generation: railGeneration, refresh: railRefresh, review: railReview })
+  railRef.current = { active: railActive, selection: railSelection, account: railAccount, generation: railGeneration, refresh: railRefresh, review: railReview }
   const alive = useRef(true)
   const epoch = useRef(0)
   const busyRef = useRef('')
@@ -151,9 +163,18 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const showDraftsRef = useRef(false)
   showDraftsRef.current = showDrafts
   const remoteLoadingRef = useRef(false)
-  useEffect(() => { alive.current = true; return () => { alive.current = false; epoch.current++ } }, [])
+  useEffect(() => {
+    alive.current = true
+    claimRailGeneration()
+    return () => { alive.current = false; epoch.current++ }
+  }, [])
   useBusyReport(onBusy, busy === 'note')
-  useEffect(() => { if (!accountId && accounts[0]?.id) setAccountId(accounts[0].id) }, [accounts, accountId])
+  useEffect(() => {
+    if (railAccount && accounts.some(a => a.id === railAccount) && railAccount !== accountId) { setShowDrafts(false); setAccountId(railAccount); return }
+    if (!accountId && accounts[0]?.id) setAccountId(accounts[0].id)
+    // The account list changed (added/removed in settings): tell the rail list to reload folders and counts.
+    bumpRailRefresh()
+  }, [accounts, accountId, railAccount])
   useEffect(() => {
     let live = true
     api('settings/get', {}).then((value: { remoteImagePolicy?: string } | undefined) => {
@@ -317,6 +338,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     setShowDrafts(false)
     folderRef.current = folder.id
     setFolderId(folder.id)
+    publishRailSelection({ kind: 'folder', folderId: folder.id, folderPath: folder.path, label: folderLabel(folder) })
     if (!preserveReading || !sameFolder) setMessages([])
     setLoading(true)
     try {
@@ -328,11 +350,54 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
 
   useEffect(() => {
     if (!accountId) return
+    publishRailAccount(accountId)
     const token = fresh()
     void loadAccount(accountId, token)
     // loadAccount is the single owner of an account snapshot; depending on it would restart the sync.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId])
+
+  // Rail list selection drives the mailbox list column: folder switch or drafts view.
+  useEffect(() => {
+    if (!railSelection) return
+    if (railSelection.kind === 'drafts') {
+      if (busyRef.current) return
+      setShowDrafts(true)
+      setOpenDraft(null)
+      clearReading()
+      setMobilePane('list')
+      return
+    }
+    if (!railSelection.folderId) return
+    const folder = folders.find(f => f.id === railSelection.folderId)
+    if (!folder) return
+    if (!showDraftsRef.current && folderRef.current === folder.id) return
+    if (busyRef.current) return
+    setMobilePane('list')
+    void listFolder(folder, true, false, true)
+    maybeSyncFolder(folder)
+    // listFolder/maybeSyncFolder read refs; the selection token is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [railSelection, folders])
+
+  // Mailbox mutations (mark read, trash, sync) tell the rail list to reload counts.
+  useEffect(() => {
+    if (railRefresh === 0) return
+    // The list itself owns its reload; the mailbox only refreshes its folder counts for the open account.
+    if (!accountId || busyRef.current) return
+    api('folders/list', { accountId }).then(list => {
+      if (alive.current && Array.isArray(list)) setFolders(list)
+    }).catch(() => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [railRefresh])
+
+  // Rail "send review" entry opens the review overlay in the mailbox.
+  useEffect(() => {
+    if (railReview === 0) return
+    setAiOpen(false)
+    setReviewRequest('')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [railReview])
 
   useEffect(() => {
     if (!showDrafts || !accountId) return
@@ -364,6 +429,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     clearReading()
     setLoading(true)
     setMobilePane('reading')
+    const wasUnread = messages.some(item => item.id === id && item.seen === false)
     try {
       const result = await api('messages/get', { messageId: id })
       if (!owned(token) || !result?.message?.id) return
@@ -371,6 +437,23 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       setOpened(result)
       void loadInlineImages(result.message, token)
       await readAnnotations(id, token)
+      // Opening marks the message read on the server (best effort: a cached copy still renders offline).
+      if (wasUnread || result.message.seen === false) {
+        setMessages(old => old.map(item => item.id === id ? { ...item, seen: true } : item))
+        openedRef.current = { ...result, message: { ...result.message, seen: true } }
+        setOpened(openedRef.current)
+        bumpRailRefresh()
+        api('messages/update', { messageIds: [id], seen: true, requestId: `read-${id}` })
+          .then(() => {
+            if (!alive.current) return
+            const account = accountRef.current
+            if (account) api('folders/list', { accountId: account }).then(list => { if (alive.current && Array.isArray(list)) setFolders(list) }).catch(() => undefined)
+            bumpRailRefresh()
+          })
+          .catch(() => {
+            // Marking read is best effort; keep the message visible and let the next sync correct the flag.
+          })
+      }
     } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
   }
@@ -585,6 +668,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       await api('messages/update', { messageIds: [messageId], ...patch, requestId: rid() })
       if (!owned(token)) return
       setMessages(old => old.map(item => item.id === messageId ? { ...item, ...patch } : item))
+      bumpRailRefresh()
       if (patch.seen === false) {
         clearReading()
         setMobilePane('list')
@@ -823,7 +907,12 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const readingTitle = draftOpen ? tr('mail.folder.drafts') : tr('mail.read.title')
   const readingMeta = draftOpen && openDraft ? (addresses(openDraft.to) || '') : message ? (addresses(message.from) || '') : ''
   const readingActions = draftOpen && openDraft
-    ? <IconButton className={styles.headIcon} label={tr('mail.read.closeDraft')} onClick={() => { setOpenDraft(null); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
+    ? <>
+      {openDraft.kind && openDraft.kind !== 'new' && typeof openDraft.sourceMessageId === 'string' && accounts.length > 0
+        ? <Button variant="secondary" size="sm" icon={<SquarePen size={14} aria-hidden />} disabled={!!busy || openDraft.state !== 'open'} onClick={() => { reopenReplyDraft(openDraft) }}>{tr('mail.draft.continue')}</Button>
+        : null}
+      <IconButton className={styles.headIcon} label={tr('mail.read.closeDraft')} onClick={() => { setOpenDraft(null); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
+    </>
     : <>
       <Button variant="secondary" size="sm" icon={<Sparkles size={14} aria-hidden />} disabled={!message || !!busy} aria-pressed={aiOpen || undefined} onClick={() => setAiOpen(open => !open)}>AI</Button>
       <IconButton className={styles.headIcon} label={tr('mail.action.reply')} disabled={!message || !!busy} onClick={() => { if (message) startCompose('reply') }}><Reply size={16} aria-hidden /></IconButton>
@@ -834,6 +923,27 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       <IconButton className={styles.headIcon} variant="danger" label={tr('mail.action.delete')} disabled={!message || !!busy} onClick={() => { if (message) void trashMessage(message.id) }}><Trash2 size={16} aria-hidden /></IconButton>
       <IconButton className={styles.headIcon} label={tr('mail.read.close')} disabled={!message} onClick={() => { clearReading(); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
     </>
+
+  /** Reopen a saved reply/forward draft in the compose window; the server-owned quote stays read-only there. */
+  const reopenReplyDraft = (draft: Draft) => {
+    const account = accountId || accounts[0]?.id
+    if (!account || typeof draft.sourceMessageId !== 'string') return
+    const kind = draft.kind === 'reply_all' || draft.kind === 'forward' ? draft.kind : 'reply'
+    setOpenDraft(null)
+    setComposeKey(key => key + 1)
+    const blocks = Array.isArray(draft.blocks) ? draft.blocks as Block[] : []
+    const editable = blocks.length > 0 && blocks.every(block => EDITABLE_BLOCK_TYPES.has(block.type))
+    setCompose({
+      kind, accountId: account, sourceMessageId: draft.sourceMessageId,
+      draftId: draft.id,
+      ...(typeof draft.revision === 'number' ? { revision: draft.revision } : {}),
+      to: addresses(draft.to), cc: addresses(draft.cc),
+      subject: draft.subject ?? '',
+      // User-owned blocks only; the host re-attaches and preserves the quote blocks on save.
+      ...(editable ? { blocks: blocks.filter(block => !block.id.startsWith('quote-')) } : { body: draft.body ?? '' }),
+      ...(Array.isArray(draft.attachments) ? { attachments: draft.attachments } : {}),
+    })
+  }
 
   const readingPane = <section className={clsx(styles.pane, styles.readingPane)} data-pane="reading" aria-label={tr('mail.read.aria')}>
     {paneHead(readingTitle, readingMeta, readingActions, () => setMobilePane('list'), tr('mail.backToList'))}
@@ -898,13 +1008,14 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       if (!owned(token)) return
       clearReading()
       setMobilePane('list')
+      bumpRailRefresh()
       const folder = folders.find(f => f.id === folderId)
       if (folder) await listFolder(folder, true, true, false)
     } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
     finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
   }
 
-  const startCompose = (kind: 'new' | 'reply' | 'reply_all' | 'forward', draft?: { subject?: string; body?: string }) => {
+  const startCompose = (kind: 'new' | 'reply' | 'reply_all' | 'forward', draft?: { subject?: string; body?: string; blocks?: unknown; draftId?: string; revision?: number }) => {
     setAiOpen(false)
     const account = accountId || accounts[0]?.id
     if (!account) { setError(tr('mail.error.noAccount')); return }
@@ -917,7 +1028,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       kind, accountId: account, sourceMessageId: src.id,
       ...(kind === 'forward' ? {} : { to: replyTo }),
       ...(kind === 'reply_all' && src.cc ? { cc: addresses(src.cc) } : {}),
-      subject: draft?.subject ?? (kind === 'forward' ? `${tr('mail.subject.forwardPrefix')}${src.subject ?? ''}` : `${tr('mail.subject.replyPrefix')}${src.subject ?? ''}`),
+      subject: draft?.subject ?? prefixedSubject(kind, src.subject ?? '', tr('mail.subject.replyPrefix'), tr('mail.subject.forwardPrefix')),
       // The host appends the quoted original for reply/forward create requests.
       body: draft?.body ?? '',
     })
@@ -939,7 +1050,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     void loadAccount(accountId, token)
   }
 
-  const bootSkeleton = <div className={styles.threePane} data-mobile-pane={mobilePane}>
+  const bootSkeleton = <div className={clsx(styles.threePane, railActive && styles.twoPane)} data-mobile-pane={mobilePane}>
     <aside className={clsx(styles.pane, styles.folderPane)}>
       {paneHead(tr('mail.folders.title'))}
       <div className={styles.paneScroll}><div className={styles.folderTree}><FolderSkeleton /></div></div>
@@ -974,11 +1085,12 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       ? bootSkeleton
       : !accounts.length
         ? <div className={styles.paneEmpty}><Mail size={24} aria-hidden /><span>{tr('mail.empty.noAccounts')}</span></div>
-        : <div className={styles.threePane} data-mobile-pane={mobilePane}>
+        : <div className={clsx(styles.threePane, railActive && styles.twoPane)} data-mail-layout={railActive ? 'two-pane' : 'three-pane'} data-mobile-pane={mobilePane}>
           {folderPane}
           {listPane}
           {readingPane}
         </div>}
+
     {aiOpen && message
       ? <AiPanel
         key={message.id}

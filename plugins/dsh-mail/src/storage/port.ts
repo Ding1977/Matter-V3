@@ -111,6 +111,8 @@ export interface MessageQuery {
 /** Header fields a hydrated body may replace on an existing message row. */
 export interface MessageBodyHeaderPatch {
   readonly subject: string
+  /** Single-line list preview derived from the hydrated body. */
+  readonly preview: string
   readonly from_json: string
   readonly to_json: string
   readonly cc_json: string

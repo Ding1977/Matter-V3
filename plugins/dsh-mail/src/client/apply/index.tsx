@@ -6,6 +6,7 @@ import { installMailStyles } from './styles.ts'
 import { attachLocale, mailTranslator, type MailLocale } from '../domain/locale.ts'
 import { MailLocaleProvider } from '../domain/i18n.tsx'
 import { CachedMail } from '../views/CachedMail.tsx'
+import { MailRailList } from '../views/MailRailList.tsx'
 import { MailSettings } from '../views/MailSettings.tsx'
 import styles from './apply.module.css'
 import panelIcon from './panelIcon.module.css'
@@ -107,6 +108,12 @@ export function apply(ctx: Ctx) {
   ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: PANEL_ID, locale: 'mail',
   }, (props: MainSlotProps) => <MailWorkspace api={props.api} locale={ctx.locale} />)), 'dsh-mail: mail page')
+  // Two-column sidebar fork: the 224px list column shows the mail folder tree for the
+  // `dsh-mail` rail entry. The official one-column sidebar has no `sidebar.rail.list`
+  // slot, so this inject stays silent there and the mailbox keeps its own folder pane.
+  ctx.effect(() => ctx.slots.inject('sidebar.rail.list', () => ctx.slots.register({
+    name: 'sidebar.rail.list', key: PANEL_ID, locale: 'mail',
+  }, (props: MainSlotProps) => <MailLocaleProvider locale={ctx.locale}><MailRailList api={props?.api} /></MailLocaleProvider>)), 'dsh-mail: rail list')
   // Mail settings live on this bundle's page in plugin management, not in system Settings.
   ctx.effect(() => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config', key: '@local/dsh-mail', locale: 'mail',

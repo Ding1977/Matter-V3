@@ -1,0 +1,251 @@
+{
+  "steps": [
+    "after-folder-switch"
+  ],
+  "openLog": [
+    "200 drafts/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"limit\":50}",
+    "200 drafts/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"limit\":50}",
+    "200 messages/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"folderId\":\"4d30c0ece68c45aca708b87ad93c4b06\",\"limit\":30}",
+    "200 drafts/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"limit\":50}",
+    "200 send/pending-count {}",
+    "200 messages/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"folderId\":\"ff720f5f99c56558e3e61092f16b09bb\",\"limit\":30}",
+    "200 drafts/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"limit\":50}",
+    "200 messages/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"folderId\":\"ff720f5f99c56558e3e61092f16b09bb\",\"limit\":30}",
+    "200 messages/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"folderId\":\"4d30c0ece68c45aca708b87ad93c4b06\",\"limit\":30}",
+    "200 messages/get {\"messageId\":\"aa9804631a932b370f5c6362a2514cc1\"}",
+    "200 messages/inline-images {\"messageId\":\"aa9804631a932b370f5c6362a2514cc1\"}",
+    "200 drafts/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"limit\":50}",
+    "200 send/pending-count {}",
+    "200 messages/update {\"messageIds\":[\"aa9804631a932b370f5c6362a2514cc1\"],\"seen\":true,\"requestId\":\"read-aa9804631a932b370f5c6362a2514cc1\"}",
+    "200 drafts/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"limit\":50}",
+    "200 send/pending-count {}",
+    "200 drafts/create {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"kind\":\"reply\",\"requestId\":\"aaa5f0f6-6206-47b6-8b9c-13655b1e14be\",\"to\":[",
+    "200 drafts/update {\"draftId\":\"566c0b337e6e638f64a63ba971262f92\",\"expectedRevision\":1,\"to\":[\"Bob <bob@example.net>\"],\"cc\":[],\"bcc\":[],\"subj",
+    "200 drafts/update {\"draftId\":\"566c0b337e6e638f64a63ba971262f92\",\"expectedRevision\":2,\"to\":[\"Bob <bob@example.net>\"],\"cc\":[],\"bcc\":[],\"subj",
+    "200 send/request {\"draftId\":\"566c0b337e6e638f64a63ba971262f92\",\"expectedRevision\":3,\"requestId\":\"dfc6884a-81da-40e9-bd84-bbbdfb3d1f2e\"}",
+    "200 send/list {}",
+    "200 drafts/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"limit\":50}",
+    "200 messages/list {\"accountId\":\"f2b06bf5a9fa310059f464ac4b024e8d\",\"folderId\":\"4d30c0ece68c45aca708b87ad93c4b06\",\"limit\":30}",
+    "200 send/confirm {\"requestId\":\"685f183f52890c384fdf7ded6ab331d5\",\"expectedRevision\":3,\"expectedDigest\":\"87eb8c3b28d2d47f71bb8afa1603d88d6",
+    "200 send/list {}",
+    "200 send/list {}"
+  ],
+  "rail": {
+    "ids": [
+      "__conversation__",
+      "dsh-bots",
+      "matter-issues",
+      "matter-projects",
+      "dsh-mail"
+    ],
+    "labels": [
+      "对话",
+      "Bots",
+      "工单",
+      "项目",
+      "邮件"
+    ],
+    "mailButton": true
+  },
+  "add": {
+    "noteMentionsBackgroundSync": true,
+    "noticeText": "已添加 owner@example.test。登录凭据保存在宿主凭据提供方；后台会开始同步邮件。"
+  },
+  "afterMail": {
+    "railList": true,
+    "railState": "ready",
+    "railItems": [
+      {
+        "role": "inbox",
+        "current": "true",
+        "text": "收件箱 1"
+      },
+      {
+        "role": "drafts-entry",
+        "current": null,
+        "text": "草稿"
+      },
+      {
+        "role": "sent",
+        "current": null,
+        "text": "已发送"
+      },
+      {
+        "role": "junk",
+        "current": null,
+        "text": "垃圾邮件"
+      },
+      {
+        "role": "trash",
+        "current": null,
+        "text": "已删除"
+      },
+      {
+        "role": "archive",
+        "current": null,
+        "text": "归档"
+      },
+      {
+        "role": "custom",
+        "current": null,
+        "text": "Projects"
+      }
+    ],
+    "railText": "刷新 收件箱 1 草稿 已发送 垃圾邮件 已删除 归档 Projects 发送审核",
+    "emptyFallback": false,
+    "listHeading": "邮件",
+    "layout": "two-pane",
+    "panes": [
+      {
+        "pane": "folders",
+        "x": 0,
+        "w": 0,
+        "visible": false
+      },
+      {
+        "pane": "list",
+        "x": 280,
+        "w": 380,
+        "visible": true
+      },
+      {
+        "pane": "reading",
+        "x": 660,
+        "w": 780,
+        "visible": true
+      }
+    ],
+    "mainBox": {
+      "x": 0,
+      "w": 0
+    },
+    "listText": "收件箱 2 封邮件 Alice <alice@example.net> 12-17 Welcome to the mock mailbox Bob <bob@example.net> 12-16 Re: Quarterly report and invoice 未读"
+  },
+  "sentExists": 1,
+  "afterFolderSwitch": {
+    "current": "sent",
+    "listTitle": "已发送",
+    "listText": "已发送 1 封邮件 Owner Tester <owner@example.test> 12-17 Re: Welcome"
+  },
+  "railAfterSwitch": {
+    "html": "新会话\n⌥\n⌘\nN\n邮件\n刷新\n收件箱\n1\n草稿\n已发送\n垃圾邮件\n已删除\n归档\nProjects\n发送审核\n更多",
+    "exists": true
+  },
+  "inbox": {
+    "rows": [
+      {
+        "text": "Alice <alice@example.net> 12-17 Welcome to the mock mailbox",
+        "unread": false
+      },
+      {
+        "text": "Bob <bob@example.net> 12-16 Re: Quarterly report and invoice 未读",
+        "unread": true
+      }
+    ],
+    "unreadBadge": "收件箱 1"
+  },
+  "unreadRowCount": 1,
+  "afterOpen": {
+    "subject": "阅读",
+    "unreadDots": 0,
+    "rowUnread": [
+      false,
+      false
+    ],
+    "railInbox": "收件箱 1"
+  },
+  "markReadRequests": [
+    "200 messages/update {\"messageIds\":[\"aa9804631a932b370f5c6362a2514cc1\"],\"seen\":true,\"requestId\":\"read-aa9804631a932b370f5c6362a2514cc1\"}"
+  ],
+  "replyOpen": {
+    "windowBox": {
+      "w": 640,
+      "h": 663
+    },
+    "to": "Bob <bob@example.net>",
+    "subject": "Re: Quarterly report and invoice",
+    "subjectInput": {
+      "h": 32,
+      "radius": "12px",
+      "font": "13px"
+    },
+    "rows": [
+      {
+        "type": "paragraph",
+        "readonly": null,
+        "textarea": true,
+        "ro": false,
+        "text": ""
+      },
+      {
+        "type": "paragraph",
+        "readonly": "true",
+        "textarea": true,
+        "ro": true,
+        "text": "On 2026-12-16, Bob <bob@example.net> wrote:\n> Hello Dylan,\n>"
+      }
+    ],
+    "textareas": 2,
+    "quoteReadonly": 1
+  },
+  "afterReplyType": {
+    "rows": [
+      {
+        "readonly": null,
+        "ro": false,
+        "text": "Thanks Bob, numbers confirmed."
+      },
+      {
+        "readonly": "true",
+        "ro": true,
+        "text": "On 2026-12-16, Bob <bob@example.net> wrote:\n> Hello Dylan,\n>"
+      }
+    ]
+  },
+  "addParagraph": {
+    "before": 2,
+    "after": 3,
+    "after2": 4
+  },
+  "reviewOpen": {
+    "dialog": true,
+    "text": "发送审核 审核只针对宿主返回的冻结快照。确认不等于发送；真实投递必须由你另行启动。 刷新状态 排队投递 真实网络 · 可能连接真实 SMTP 服务器 只把已明确确认的请求送入队列。这里不会自动运行；队列可能处理既有重试任务。 本次最多处理几封 立即投递排队邮件 发送请求 Re: Quarterly report and invoice Bob <bob@example.net> 待审核 你的请求 · v3 · 2026-12-29 01:22:35 Re: Quarterly report and invoice 请求 685f183f52890c384fdf7ded6ab331d5 · 修订",
+    "buttons": [
+      "刷新状态",
+      "立即投递排队邮件",
+      "Re: Quarterly report and invoice\nBob <bob@example.net>\n待审核\n你的请求 · v3 · 2026-12-29 01:22:35",
+      "核对无误，确认入队（尚未发送）",
+      "拒绝此请求",
+      "查看当前草稿"
+    ]
+  },
+  "queueBtn": 1,
+  "dialogsAfterQueueClick": 2,
+  "afterQueue": {
+    "text": "发送审核 本次投递尝试已结束。请逐封核对下面的投递证据；「结果不明」需由你人工确认，界面不会自动重试。 审核只针对宿主返回的冻结快照。确认不等于发送；真实投递必须由你另行启动。 刷新状态 排队投递 真实网络 · 可能连接真实 SMTP 服务器 只把已明确确认的请求送入队列。这里不会自动运行；队列可能处理既有重试任务。 本次最多处理几封 立即投递排队邮件 本次返回的投递任务 已记录送达 bob@example.net · 尝试 1 次 发送请求 Re: Quarterly report and invoice Bob <bob@example.net> 已记录送达 你的请求 · v3 · 2026-12-29 01:22:35 Re: Quarterly report and invoice 请求 685f183f52890c384fdf7ded6ab331d5 · 修订 3 · 草稿 56"
+  },
+  "smtpMessages": [
+    {
+      "to": [
+        "bob@example.net"
+      ],
+      "bytes": 2478,
+      "hasReplyBody": true,
+      "hasQuote": true,
+      "subject": "Re: Quarterly report and invoice"
+    }
+  ],
+  "imapStores": [
+    {
+      "folder": "INBOX",
+      "op": "+FLAGS",
+      "flags": [
+        "\\Seen"
+      ],
+      "uids": [
+        2
+      ]
+    }
+  ],
+  "errors": []
+}

@@ -23,6 +23,7 @@ const PANELS: readonly PanelMeta[] = [
   { id: 'matter-projects', order: 16, label: '项目' },
   { id: 'matter-docs', order: 17, label: '文档' },
   { id: 'schedules', order: 10, label: '自动化任务' },
+  { id: 'dsh-mail', order: 40, label: '邮件' },
 ]
 
 const SHORTCUTS = [
@@ -165,9 +166,10 @@ test('two-column shell renders 56px rail, list column with workspaces pane, bran
   assert.ok(h.q('[data-two-column-rail]') !== null)
   assert.ok(h.q('[data-two-column-list]') !== null)
 
-  // Rail: Conversation + the four lead entries in order, More when actions exist.
+  // Rail: Conversation + the five fixed lead entries in order, More when actions exist.
   const railIds = h.qa('[data-two-column-rail] [data-rail-entry]').map(el => el.getAttribute('data-rail-entry'))
   assert.deepEqual(railIds, [CONVERSATION_ENTRY_ID, ...RAIL_ENTRY_IDS])
+  assert.deepEqual(railIds, [CONVERSATION_ENTRY_ID, 'dsh-bots', 'matter-issues', 'matter-projects', 'agent-channels', 'dsh-mail'])
   assert.equal(h.q('[data-rail-entry="plugins"]'), null)
   assert.equal(h.qa('[data-two-column-rail] [data-rail-panel-button]').length, 1 + RAIL_ENTRY_IDS.length)
   assert.equal(h.q('[data-rail-panel-unpin]'), null)
@@ -201,7 +203,7 @@ test('two-column shell renders 56px rail, list column with workspaces pane, bran
   assert.ok(empty !== null)
   assert.equal(empty.getAttribute('role'), 'status')
   assert.match(empty.textContent ?? '', /暂无列表/)
-  assert.match(empty.textContent ?? '', /没有二级列表/)
+  assert.match(empty.textContent ?? '', /没有自己的列表/)
   assert.equal(h.q('[data-panel-list]'), null)
   assert.equal(h.q('[data-panel-row]'), null)
   const paneText = h.q('[data-panel-pane="matter-issues"]')?.textContent ?? ''
@@ -324,7 +326,7 @@ test('two-column shell English copy and rail More menu appear only when actions 
   assert.equal(enView.q('[data-rail-more-button]'), null)
   const emptyText = enView.q('[data-panel-list-empty]')?.textContent ?? ''
   assert.match(emptyText, /No list here/)
-  assert.match(emptyText, /no secondary list/)
+  assert.match(emptyText, /no list of its own/)
   assert.equal(/[\u3400-\u9fff]/.test(emptyText), false)
 
   const zhView = track(await mountFork())

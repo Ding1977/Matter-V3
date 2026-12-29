@@ -113,3 +113,234 @@ test('first sync selects the inbox and loads its cached rows instead of leaving 
   assert.equal(container.textContent?.includes('Choose a folder.'), false)
   assert.equal(CJK.test(container.textContent ?? ''), false)
 })
+
+test('prefixedSubject never stacks reply/forward prefixes', async () => {
+  const { prefixedSubject } = await import('../src/client/domain/format.ts')
+  assert.equal(prefixedSubject('reply', 'Re: Quarterly report', '回复：', '转发：'), 'Re: Quarterly report')
+  assert.equal(prefixedSubject('reply', '回复：Re: Quarterly report', '回复：', '转发：'), '回复：Re: Quarterly report')
+  assert.equal(prefixedSubject('reply', 'Quarterly report', '回复：', '转发：'), '回复：Quarterly report')
+  assert.equal(prefixedSubject('reply_all', 'RE: Hello', 'Re: ', 'Fwd: '), 'RE: Hello')
+  assert.equal(prefixedSubject('forward', 'Fwd: Hello', '回复：', '转发：'), 'Fwd: Hello')
+  assert.equal(prefixedSubject('forward', 'Hello', '回复：', '转发：'), '转发：Hello')
+})
+
+test('Compose opens with a focusable paragraph row, add paragraph increases rows, and empty recipient stays savable', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { Compose } = await import('../src/client/views/Compose.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const calls: Array<{ method: string; input: any }> = []
+  const api = async (method: string, input: any) => {
+    calls.push({ method, input })
+    if (method === 'drafts/create') return { id: 'draft-1', revision: 1, blocks: input.blocks, attachments: [] }
+    if (method === 'drafts/update') return { id: 'draft-1', revision: 2, blocks: input.blocks, attachments: [] }
+    if (method === 'send/request') return { id: 'req-1' }
+    throw new Error(`unexpected ${method}`)
+  }
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }) })
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('zh') }, React.createElement(Compose, {
+      api: api as never,
+      seed: { kind: 'new', accountId: 'a1' },
+      onClose: () => undefined,
+    })))
+    await flush()
+  })
+  const editor = container.querySelector('[data-mail-block-editor]')!
+  assert.equal(editor.querySelectorAll('textarea').length, 1, 'a new compose opens with one editable paragraph row')
+  assert.equal(editor.querySelectorAll('[data-block-type="paragraph"]').length, 1)
+  const addParagraph = [...editor.querySelectorAll('button')].find(b => b.textContent?.includes('加段落'))!
+  assert.ok(addParagraph)
+  await act(async () => { (addParagraph as HTMLButtonElement).click(); await flush() })
+  assert.equal(container.querySelectorAll('[data-mail-block-editor] textarea').length, 2, 'add paragraph adds a row even while blank')
+  // Type into the first row; wait past the autosave debounce with an empty recipient.
+  const first = container.querySelector('[data-mail-block-editor] textarea') as HTMLTextAreaElement
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value')!.set!
+    setter.call(first, 'First line')
+    first.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await flush()
+  })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1200)); await flush() })
+  const createCall = calls.find(call => call.method === 'drafts/create')
+  assert.ok(createCall, 'autosave created the draft with an empty recipient')
+  assert.deepEqual(createCall?.input.to, [])
+  // Closing after a failed save must not trap the window: simulate a failing update and close twice.
+  assert.ok(container.textContent?.includes('还需填写收件人'))
+})
+
+test('Compose renders server quote blocks read-only above the user paragraph', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { Compose } = await import('../src/client/views/Compose.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const api = async () => (null)
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }) })
+  const blocks = [
+    { id: 'p1', rev: 1, type: 'paragraph', inline: [{ type: 'text', text: 'My reply' }] },
+    { id: 'quote-1', rev: 1, type: 'paragraph', inline: [{ type: 'text', text: 'On 2026-12-16, Bob wrote: > original' }] },
+  ]
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('en') }, React.createElement(Compose, {
+      api: api as never,
+      seed: { kind: 'reply', accountId: 'a1', sourceMessageId: 'm1', to: 'bob@example.net', subject: 'Re: Hello', blocks },
+      onClose: () => undefined,
+    })))
+    await flush()
+  })
+  const rows = [...container.querySelectorAll('[data-mail-block-editor] [data-block-type]')]
+  assert.equal(rows.length, 3, 'user paragraph + readonly quote + fresh empty paragraph')
+  assert.equal(rows[1]?.getAttribute('data-block-readonly'), 'true')
+  const quoteArea = rows[1]?.querySelector('textarea') as HTMLTextAreaElement
+  assert.equal(quoteArea.readOnly, true)
+  const userArea = rows[0]?.querySelector('textarea') as HTMLTextAreaElement
+  assert.equal(userArea.readOnly, false)
+  assert.equal(rows[0]?.getAttribute('data-block-readonly'), null)
+  assert.equal(rows[0]?.compareDocumentPosition(rows[1]!) === 4, true, 'user rows stay above the quote')
+})
+
+test('failed save does not trap the compose window: close reports the failure and the second close discards', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { Compose } = await import('../src/client/views/Compose.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const api = async (method: string) => {
+    if (method === 'drafts/create') throw Object.assign(new Error('Request fields are invalid.'), { code: 'invalid_request' })
+    throw new Error(`unexpected ${method}`)
+  }
+  let closed = 0
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }) })
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('en') }, React.createElement(Compose, {
+      api: api as never,
+      seed: { kind: 'new', accountId: 'a1' },
+      onClose: () => { closed += 1 },
+    })))
+    await flush()
+  })
+  const area = container.querySelector('[data-mail-block-editor] textarea') as HTMLTextAreaElement
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value')!.set!
+    setter.call(area, 'Some text')
+    area.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await flush()
+  })
+  const closeButton = container.querySelector('button[aria-label="Close"]') as HTMLButtonElement
+  assert.ok(closeButton)
+  await act(async () => { closeButton.click(); await flush(12) })
+  assert.equal(closed, 0, 'first close keeps the window when the save fails')
+  assert.ok(container.textContent?.includes('Saving the draft failed'), 'failure is explained with a way out')
+  assert.ok(container.querySelector('textarea') !== null, 'the typed text is still there')
+  await act(async () => { closeButton.click(); await flush(12) })
+  assert.equal(closed, 1, 'a second close discards and closes instead of trapping the user')
+})
+
+test('rail list renders folders + drafts + send review, and selecting a folder drives the mailbox into two-pane layout', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { MailRailList } = await import('../src/client/views/MailRailList.tsx')
+  const { CachedMail } = await import('../src/client/views/CachedMail.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const { resetRailForTests } = await import('../src/client/domain/rail.ts')
+  resetRailForTests()
+  t.after(() => { resetRailForTests() })
+  const folderQueries: string[] = []
+  const api = async (method: string, input: any) => {
+    switch (method) {
+      case 'accounts/list': return [{ id: 'a1', email: 'owner@example.com' }]
+      case 'folders/list': return [
+        { id: 'f1', accountId: 'a1', path: 'INBOX', name: 'INBOX', role: 'inbox', selectable: true, total: 2, unseen: 1 },
+        { id: 'f2', accountId: 'a1', path: 'Sent', name: 'Sent', role: 'sent', selectable: true, total: 1, unseen: 0 },
+        { id: 'f3', accountId: 'a1', path: 'Projects', name: 'Projects', selectable: true, total: 0, unseen: null },
+      ]
+      case 'drafts/list': return { items: [{ id: 'd1', subject: 'Draft one', updatedAt: '2026-12-20T08:00:00.000Z', to: [] }] }
+      case 'send/pending-count': return 2
+      case 'settings/get': return { remoteImagePolicy: 'block' }
+      case 'accounts/sync': return { folders: 3, stored: 2, folderPath: 'INBOX' }
+      case 'messages/list': folderQueries.push(input.folderId); return { items: [] }
+      default: return null
+    }
+  }
+  const railContainer = document.createElement('div')
+  railContainer.id = 'rail-root'
+  document.body.append(railContainer)
+  const root = createRoot(railContainer)
+  // Each test gets its own mailbox container: the shared #root holds the previous test's tree.
+  const mailContainer = document.createElement('div')
+  document.body.append(mailContainer)
+  const mailRoot = createRoot(mailContainer)
+  t.after(() => { resetRailForTests(); railContainer.remove(); mailContainer.remove() })
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('en') }, React.createElement(MailRailList, { api: api as never })))
+    mailRoot.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('en') }, React.createElement(CachedMail, {
+      api: api as never, accounts: [{ id: 'a1', email: 'owner@example.com' }], locale: staticMailLocale('en'),
+    })))
+    await flush(14)
+  })
+  assert.ok(railContainer.querySelector('[data-mail-rail-list] [data-rail-role="inbox"]'))
+  assert.ok(railContainer.querySelector('[data-rail-role="drafts-entry"]'))
+  assert.ok(railContainer.querySelector('[data-rail-review]'))
+  assert.ok(railContainer.textContent?.includes('Projects'))
+  assert.ok(railContainer.textContent?.includes('2'), 'pending count and unread counts render')
+  // Mailbox drops its own folder pane while the rail list is mounted.
+  assert.equal(mailContainer.querySelector('[data-mail-layout]')?.getAttribute('data-mail-layout'), 'two-pane')
+  assert.ok(mailContainer.querySelector('[data-mail-layout]')?.className.includes('twoPane'))
+  // The folder pane stays rendered only for the narrow-screen fallback; wide layout hides it through `.twoPane`.
+  assert.equal(mailContainer.querySelector('[data-mail-layout]')?.getAttribute('data-mail-layout') === 'two-pane', true)
+
+  // Clicking a folder in the rail list switches the mailbox list to that folder.
+  const sent = railContainer.querySelector('[data-rail-role="sent"]') as HTMLButtonElement
+  await act(async () => { sent.click(); await flush(12) })
+  assert.equal(sent.getAttribute('aria-current'), 'true')
+  assert.ok(folderQueries.includes('f2'), 'mailbox loaded the folder picked in the rail list')
+  // Drafts entry switches to the drafts list.
+  const drafts = railContainer.querySelector('[data-rail-role="drafts-entry"]') as HTMLButtonElement
+  await act(async () => { drafts.click(); await flush(12) })
+  assert.equal(drafts.getAttribute('aria-current'), 'true')
+  assert.ok(mailContainer.textContent?.includes('Draft one'), 'drafts list shows saved drafts')
+  // Unmounting the rail list (for example official sidebar) restores the three-pane folder pane.
+  await act(async () => { root.unmount(); await flush(6) })
+  assert.equal(mailContainer.querySelector('[data-mail-layout]')?.getAttribute('data-mail-layout'), 'three-pane')
+  assert.ok(mailContainer.querySelector('[data-pane="folders"]'), 'folder pane returns when no rail list is mounted')
+  await act(async () => { mailRoot.unmount() })
+})
+
+test('opening a reply creates the draft at once so the read-only quote sits under the user row', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { Compose } = await import('../src/client/views/Compose.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const calls: string[] = []
+  const quote = [{ id: 'quote-1', rev: 1, type: 'paragraph', inline: [{ type: 'text', text: 'On 2026-12-16, Bob wrote: > original' }] }]
+  const api = async (method: string, input: any) => {
+    calls.push(method)
+    if (method === 'drafts/create') return { id: 'draft-1', revision: 1, blocks: [...(input.blocks as unknown[]), ...quote] }
+    if (method === 'drafts/update') return { id: 'draft-1', revision: 2, blocks: input.blocks }
+    throw new Error(`unexpected ${method}`)
+  }
+  const container = document.getElementById('root')!
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }) })
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('en') }, React.createElement(Compose, {
+      api: api as never,
+      seed: { kind: 'reply', accountId: 'a1', sourceMessageId: 'm1', to: 'bob@example.net', subject: 'Re: Hello' },
+      onClose: () => undefined,
+    })))
+    await flush()
+  })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); await flush(10) })
+  assert.equal(calls[0], 'drafts/create')
+  const rows = [...container.querySelectorAll('[data-mail-block-editor] [data-block-type]')]
+  assert.equal(rows.length, 2, 'user paragraph + server quote')
+  assert.equal(rows[0]?.getAttribute('data-block-readonly'), null)
+  assert.equal(rows[1]?.getAttribute('data-block-readonly'), 'true')
+  assert.equal((rows[1]?.querySelector('textarea') as HTMLTextAreaElement).readOnly, true)
+  assert.ok(rows[0]?.querySelector('textarea') !== null)
+})

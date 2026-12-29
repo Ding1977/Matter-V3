@@ -51,6 +51,9 @@ export type DraftSaveStatus = 'saving' | 'saved' | 'error'
 export interface DraftSaverOptions {
   readonly api: MailApi
   readonly seed: DraftSaveSeed
+  /** Existing open draft (reply opened from the drafts list): saves update it instead of creating. */
+  readonly draftId?: string
+  readonly revision?: number
   /** 读取编辑器当前块树，用于合并服务端追加的引用块。 */
   readonly getBlocks: () => readonly Block[]
   /** 把合并后的块树（含服务端引用）写回编辑器，不标记为用户编辑。 */
@@ -188,6 +191,10 @@ export class DraftSaver {
   constructor(options: DraftSaverOptions) {
     this.api = options.api
     this.seed = options.seed
+    if (options.draftId !== undefined) {
+      this.draftIdValue = options.draftId
+      this.revisionValue = options.revision ?? 1
+    }
     this.getBlocks = options.getBlocks
     this.setBlocks = options.setBlocks
     this.onStatus = options.onStatus
@@ -203,6 +210,11 @@ export class DraftSaver {
   /** 服务端已知的最新草稿修订号。 */
   get revision(): number {
     return this.revisionValue
+  }
+
+  /** 附件增删会提升服务端修订号；同步到本地避免下一次更新撞 revision_conflict。 */
+  adoptRevision(revision: number): void {
+    if (Number.isInteger(revision) && revision > this.revisionValue) this.revisionValue = revision
   }
 
   /** 最近一次排队保存的 promise；没有保存任务时为 null。 */

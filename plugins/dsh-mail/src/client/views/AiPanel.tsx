@@ -173,7 +173,7 @@ export function AiPanel({ api, messageId, onClose, onOpenDraft, onOpenSettings }
       {status && !status.enabled
         ? <InlineNote tone="warning">{tr('ai.status.disabled')}<button type="button" className={styles.inlineAction} onClick={onOpenSettings}>{tr('common.openSettings')}</button></InlineNote>
         : status && status.enabled && !status.available
-          ? <InlineNote tone="warning">{tr('ai.status.noModel')}</InlineNote>
+          ? <InlineNote tone="warning">{tr('ai.status.noModel')}<button type="button" className={styles.inlineAction} onClick={onOpenSettings}>{tr('common.openSettings')}</button></InlineNote>
           : null}
       <div className={styles.quickGrid}>
         <Button variant="secondary" size="sm" icon={<Sparkles size={14} aria-hidden />} busy={busy === 'summary'} disabled={anyBusy || blocked} onClick={() => { void run('summary') }}>{tr('ai.quick.summary')}</Button>

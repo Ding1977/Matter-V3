@@ -223,7 +223,7 @@ export class MailService {
     const attachments = this.store.attachmentPathsForAccount(accountId)
     const drafts = this.store.draftAttachmentPathsForAccount(accountId)
     const pendingCount = this.store.pendingDeliveryCount(accountId)
-    if (pendingCount > 0) throw new MailError('needs_user_confirmation', 'A delivery is queued, still in progress, or its result is uncertain. Check Sent before removing this account.')
+    if (pendingCount > 0) throw new MailError('needs_user_confirmation', 'A delivery is queued, still in progress, or its result is uncertain. Check Sent before removing this account.', { reason: 'pending_delivery', count: pendingCount })
     // Delete the external credential first: if it fails, local records stay intact so removal can be retried.
     await this.credentials.delete(accountId)
     this.store.withTransaction(() => {
@@ -593,8 +593,10 @@ export class MailService {
       const row = this.liveMessage(messageId)
       const now = this.now()
       this.store.replaceBody(messageId, body.bodyText, body.bodyHtml, body.remoteImagesBlocked)
+      const preview = messagePreview(row.preview, body.bodyText)
       this.store.updateMessageFromBody(messageId, {
         subject: body.subject ?? row.subject,
+        preview,
         from_json: JSON.stringify(body.from.length ? body.from : parseJson(row.from_json, [])),
         to_json: JSON.stringify(body.to.length ? body.to : parseJson(row.to_json, [])),
         cc_json: JSON.stringify(body.cc), bcc_json: JSON.stringify(body.bcc),
@@ -1416,6 +1418,13 @@ export class MailService {
     return this.sendRequest(requestId)
   }
 
+  /** Pending review count for the rail list; the owner sees every pending request. */
+  async countPendingSendRequests(caller: Actor): Promise<number> {
+    this.requireUser(caller, 'Only the mailbox owner can review send requests.')
+    const rows = this.store.recentSendRequests()
+    return rows.filter(row => row.status === 'pending').length
+  }
+
   async listSendRequests(caller: Actor, draftId?: string): Promise<SendRequestView[]> {
     let rows: SendRequestRow[]
     if (draftId) {
@@ -1700,6 +1709,16 @@ function quoteOriginal(detail: MessageDetail, original: string): string {
   const quoted = original.split('\n').map(line => `> ${line}`).join('\n')
   return header + quoted
 }
+
+/** Single-line list preview from a hydrated plain-text body; keeps an existing preview when the body is empty. */
+export function messagePreview(existing: string, bodyText: string): string {
+  const collapsed = bodyText.replace(/\s+/g, ' ').trim()
+  if (collapsed === '') return existing
+  return collapsed.slice(0, MESSAGE_PREVIEW_CHARS)
+}
+
+/** Upper bound for a list preview (same order as draft summaries). */
+export const MESSAGE_PREVIEW_CHARS = 160
 
 function normalizeIncoming(m: IncomingMessage): {
   subject: string; from: unknown[]; to: unknown[]; cc: unknown[]; bcc: unknown[]; replyTo: unknown[]; rfcMessageId: string | null; inReplyTo: string | null;

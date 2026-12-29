@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MailStore, PrivateBlobStore } from '../src/storage/sqlite.ts'
 import { MemoryCredentialStore } from '../src/runtime/credentials.ts'
-import { MailService } from '../src/service/mail-service.ts'
+import { MailService, messagePreview } from '../src/service/mail-service.ts'
 import { createHostResources } from '../src/host/resources.ts'
 import { MailError } from '../src/domain/errors.ts'
 import { draftPreview } from '../src/domain/preview.ts'
@@ -310,4 +310,70 @@ test('host request limit defaults to cover the 32 MiB attachment ceiling and sma
   t.after(() => tiny.dispose())
   assert.equal(tiny.config.maxRequestBytes, 2048)
   assert.equal((await tiny.invoke(service => service.getSettings(tiny.ownerActor()))).maxRequestBytes, 2048)
+})
+
+test('updating a draft with an empty recipient list is accepted so autosave before addressing does not 400', async t => {
+  const env = makeService(t)
+  const account = await env.service.addAccount(owner, accountInput)
+  const created = await env.service.createDraft(owner, { accountId: account.id, kind: 'new', to: [], subject: '', blocks: [], requestId: 'empty-to-create' })
+  const updated = await env.service.updateDraft(owner, { draftId: created.id, expectedRevision: 1, to: [], subject: 'Draft heading', blocks: [{ id: 'p1', rev: 1, type: 'paragraph', inline: [{ type: 'text', text: 'Body' }] }], requestId: 'empty-to-update' })
+  assert.equal(updated.revision, 2)
+  assert.deepEqual(updated.to, [])
+  assert.equal(updated.subject, 'Draft heading')
+  // Sending still requires a recipient.
+  await assert.rejects(env.service.requestSend(owner, created.id, 2, 'empty-to-send'), (e: unknown) => e instanceof MailError && e.code === 'invalid_request')
+})
+
+test('hydrating a message fills the list preview from the body and keeps existing preview when empty', async t => {
+  const env = makeService(t, { hydrate: async () => ({ ...hydrated(10), bodyText: '  First line of the rich body\n\nSecond paragraph that should collapse  into one preview line.  ' }) })
+  const account = await env.service.addAccount(owner, accountInput)
+  env.service.replaceFolders(account.id, [{ path: 'INBOX', name: 'INBOX', delimiter: '/', role: 'inbox', selectable: true, total: null, unseen: null, uidValidity: '42' }])
+  env.service.applySyncPage(account.id, 'INBOX', '42', [{ folderPath: 'INBOX', uid: 10, uidValidity: '42', subject: 'Rich', from: [{ name: 'Sender', address: 'sender@example.com' }], to: [{ name: 'Owner', address: 'owner@example.com' }], date: '2026-12-20T08:00:00.000+00:00', preview: null, seen: false, flagged: false, hasAttachments: false }])
+  const row = env.store.get<{ id: string; folder_id: string }>('SELECT id, folder_id FROM messages WHERE uid = 10')!
+  assert.equal((await env.service.listMessages(owner, { folderId: row.folder_id })).items[0]?.preview, '')
+  await env.service.getMessage(owner, row.id)
+  const list = await env.service.listMessages(owner, { folderId: row.folder_id })
+  assert.equal(list.items[0]?.preview, 'First line of the rich body Second paragraph that should collapse into one preview line.')
+  assert.equal((list.items[0]?.preview ?? '').length <= 160, true)
+  // A long body is truncated to 160 characters with no newline.
+  assert.equal(messagePreview('', 'x'.repeat(400)).length, 160)
+  assert.equal(messagePreview('keep me', '   '), 'keep me')
+})
+
+test('pending send review count reports pending requests to the owner only', async t => {
+  const env = makeService(t)
+  const account = await env.service.addAccount(owner, accountInput)
+  const draft = await env.service.createDraft(owner, { accountId: account.id, kind: 'new', to: ['bob@example.com'], subject: 'P', body: 'Body', requestId: 'count-draft' })
+  assert.equal(await env.service.countPendingSendRequests(owner), 0)
+  await env.service.requestSend(owner, draft.id, 1, 'count-send')
+  assert.equal(await env.service.countPendingSendRequests(owner), 1)
+  await assert.rejects(env.service.countPendingSendRequests(agentA), (e: unknown) => e instanceof MailError && e.code === 'forbidden')
+})
+
+test('server quote cannot replace user blocks: incoming quote-* ids are dropped and saved quotes stay appended', async t => {
+  const env = makeService(t)
+  const account = await env.service.addAccount(owner, accountInput)
+  const sourceId = seed(env.service, account.id, 10)
+  const created = await env.service.createDraft(owner, { accountId: account.id, kind: 'reply', sourceMessageId: sourceId, blocks: [{ id: 'my-1', rev: 1, type: 'paragraph', inline: [{ type: 'text', text: 'Reply body' }] }], requestId: 'quote-create' })
+  const serverQuote = created.blocks.filter(block => block.id.startsWith('quote-'))
+  assert.ok(serverQuote.length > 0, 'reply create appends a server quote')
+  const updated = await env.service.updateDraft(owner, {
+    draftId: created.id, expectedRevision: created.revision,
+    blocks: [{ id: 'my-1', rev: 2, type: 'paragraph', inline: [{ type: 'text', text: 'Edited reply body' }] }, { id: 'quote-forged', rev: 1, type: 'paragraph', inline: [{ type: 'text', text: 'forged' }] }],
+    requestId: 'quote-update',
+  })
+  const ids = updated.blocks.map(block => block.id)
+  assert.equal(ids[0], 'my-1')
+  assert.equal(ids.some(id => id === 'quote-forged'), false, 'client cannot inject quote blocks')
+  assert.deepEqual(updated.blocks.filter(block => block.id.startsWith('quote-')).map(block => block.id), serverQuote.map(block => block.id))
+  assert.equal(JSON.stringify(updated.blocks[0]).includes('Edited reply body'), true)
+})
+
+test('removing an account with a queued delivery carries a pending_delivery reason for actionable UI copy', async t => {
+  const env = makeService(t, { transport: { async deliver(job: any) { return { accepted: [...job.recipients], rejected: [] } } } })
+  const account = await env.service.addAccount(owner, accountInput)
+  const draft = await env.service.createDraft(owner, { accountId: account.id, kind: 'new', to: ['bob@example.com'], subject: 'P', body: 'Body', requestId: 'pending-reason-draft' })
+  const req = await env.service.requestSend(owner, draft.id, 1, 'pending-reason-send')
+  await env.service.confirmSend(owner, req.id, 1, req.digest)
+  await assert.rejects(env.service.removeAccount(owner, account.id, true), (e: unknown) => e instanceof MailError && e.code === 'needs_user_confirmation' && (e.detail as { reason?: string } | undefined)?.reason === 'pending_delivery')
 })

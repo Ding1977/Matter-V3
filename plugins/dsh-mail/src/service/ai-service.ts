@@ -161,7 +161,7 @@ export class MailAiService {
   async act(caller: Actor, input: MailAiActionInput, signal?: AbortSignal): Promise<MailAiActionResponse> {
     this.requireUser(caller)
     const settings = await this.mail.getSettings(caller)
-    if (!settings.aiEnabled) throw new MailError('forbidden', 'AI assistance is disabled in mail settings.')
+    if (!settings.aiEnabled) throw new MailError('forbidden', 'AI assistance is disabled in mail settings.', { reason: 'ai_disabled' })
     const prepared = await this.prepare(caller, input)
     const completion = await this.provider.complete({ ...prepared, ...(signal ? { signal } : {}) })
     const result = parseResult(input.action, completion.text, input)

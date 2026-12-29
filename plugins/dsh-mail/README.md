@@ -11,11 +11,11 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 ## 使用与数据
 
 - **账户与授权**：添加多个 IMAP / SMTP 邮箱，分别填写 IMAP 与 SMTP 用户名和密码（基础表单一个共用密码框，高级设置可分别填写），测试连接，设置助手的读、起草、整理、删除权限。添加本身不连接邮箱；测试连接会真实访问 IMAP 与 SMTP。助手只能看到有读取权限的账号；刚添加的账号助手没有权限。
-- **草稿**：新建、修改、复制草稿，添加与移除附件。正文以块树 `blocks`（Matter `Block[]` 契约的插件内 vendor 子集）为真源，`body` 由 `exportMarkdown(blocks)` 派生纯文本；只传 `body` 的旧调用与旧草稿继续可用，读取/展示/发送时按空行分段派生段落块。`blocks` 与 `body` 同时传入时以 `blocks` 为准。校验拒绝非法块树、超过 500 块、块 JSON 超过 1,000,000 字符、嵌套超过 8 层或派生 `body` 超过 500,000 字符。更新携带实际版本，冲突时提示重新载入。回复/转发草稿的原文引用块由服务端拥有并固定在末尾，更新省略或替换引用块时以服务端保存的为准；旧式只传 `body` 的回复草稿在改用 `blocks` 更新时也会恢复并保留引用块。`drafts/list` 与 `mail_list_drafts` 返回摘要投影（含折叠截断的 `preview`，不含完整 `body` 与 `blocks`）。
+- **草稿**：新建、修改、复制草稿，添加与移除附件。撰写浮窗与回复都可添加/移除草稿附件，无收件人时可保存草稿（发送审核仍要求至少一位收件人）；保存失败不阻塞关闭，可重试或放弃后关闭。正文以块树 `blocks`（Matter `Block[]` 契约的插件内 vendor 子集）为真源，`body` 由 `exportMarkdown(blocks)` 派生纯文本；只传 `body` 的旧调用与旧草稿继续可用，读取/展示/发送时按空行分段派生段落块。`blocks` 与 `body` 同时传入时以 `blocks` 为准。校验拒绝非法块树、超过 500 块、块 JSON 超过 1,000,000 字符、嵌套超过 8 层或派生 `body` 超过 500,000 字符。更新携带实际版本，冲突时提示重新载入。回复/转发草稿的原文引用块由服务端拥有并固定在末尾，客户端提交的 `quote-*` 块会被丢弃、以服务端保存为准；引用块在撰写浮窗中只读，用户块始终保留在引用块上方；旧式只传 `body` 的回复草稿在改用 `blocks` 更新时也会恢复并保留引用块。`drafts/list` 与 `mail_list_drafts` 返回摘要投影（含折叠截断的 `preview`，不含完整 `body` 与 `blocks`）。
 - **发送审核**：撰写浮窗提交审核后自动打开发送审核弹窗，也可从邮件顶栏「发送审核」打开；查看宿主冻结的快照（发件人、收件人、抄送、密送、主题、正文 HTML 预览、附件元信息），确认入队或拒绝，并按需显式投递排队邮件。确认只建立投递任务，不是送达。助手提交的待确认请求同样由本人在审核界面确认（服务端 `confirmSend` 只允许 owner）。快照同时冻结 `blocks` 与 `body`；任一变化都会让旧审核失效。
 - **排队投递**：显式点击后真实连接 SMTP，逐收件人记录结果。`accepted` 是服务器接收证据；`partial` 与 `failed` 不能统称成功。邮件以 `multipart/alternative` 发出：纯文本为 `snapshot.body`，HTML 由插件内 `renderEmailHtml(blocks)` 现场生成（table 布局、全内联样式、600px 居中容器、链接仅 `http`/`https`/`mailto`/`tel`，图片仅 `http`/`https`/`cid:`）。草稿不保存生成的 HTML；确认入队时冻结的待发 MIME（含 `text/html` 部分）保存到 `delivery_jobs.raw_mime`，用于同一冻结报文重试；收件正文只保存宿主净化后的 `body_html`。
 - **结果不明**：到真实邮箱或服务商查证后，人工记录送达或未送达。只允许处理 `unknown` 的记录，不重发。`partial` 是带逐收件人证据的终态，不阻止账户移除；`queued`、`sending` 与 `unknown` 任务会阻止账户移除并提示先处理。
-- **只读邮件**：三栏邮件工作台。按文件夹按需同步（首次同步后自动打开收件箱，先显示本地缓存与骨架屏，服务器同步在后台进行）；查看宿主净化的 HTML 或纯文本正文，图片/文本附件可预览，任意已缓存附件可下载原件，`cid:` 内嵌图片从本地缓存解析显示。远程图片始终阻止，不能在邮件正文内直接加载，也不能在正文内解除；可在「插件管理 → 邮件」设置区或邮件页设置弹窗改为通过本机内存代理解析显示（不在正文直接加载）。支持旗标、标为未读、移入废纸篓与整封邮件级批注。不执行脚本。
+- **只读邮件**：邮件工作台。两列侧栏（`sidebar.rail.list` keyed `dsh-mail`）生效时，文件夹树、草稿入口与发送审核放右列，主区为列表 + 阅读两栏；官方一列侧栏等没有该槽位时保留自带文件夹列的三栏布局。按文件夹按需同步（首次同步后自动打开收件箱，先显示本地缓存与骨架屏，服务器同步在后台进行）；打开邮件即标记已读，列表摘要由服务端在 hydrate 时从正文生成；查看宿主净化的 HTML 或纯文本正文，图片/文本附件可预览，任意已缓存附件可下载原件，`cid:` 内嵌图片从本地缓存解析显示。远程图片始终阻止，不能在邮件正文内直接加载，也不能在正文内解除；可在「插件管理 → 邮件」设置区或邮件页设置弹窗改为通过本机内存代理解析显示（不在正文直接加载）。支持旗标、标为未读、移入废纸篓与整封邮件级批注。不执行脚本。
 - **AI 辅助**：阅读区顶栏的 AI 按钮打开浮动 AI 面板，提供摘要、翻译、起草回复和针对当前邮件的提问；回复草稿只能由用户确认后在撰写浮窗中打开，界面不会自动写入或发送。撰写浮窗提供发送前检查。AI 只在点击时调用 DSH 当前配置的模型，使用缓存的正文与附件元信息，不传附件字节、原始 MIME、远程图片或凭据，不保存 AI 结果，也不注册为助手工具。
 - **本地设置**：在「插件管理 → 邮件」详情页或邮件页设置弹窗调整远程图片策略、AI 开关、保留天数与附件上限；操作记录单独成栏，默认收起，按需展开与刷新。`Config` 提供同名默认值（`retentionDays`、`maxAttachmentBytes`、`remoteImagePolicy`、`aiEnabled`）以及 `maxRequestBytes`；默认请求上限 48 MiB，足以容纳 32 MiB 附件经 base64 编码后的上传。宿主提供 `ctx.storageDomain` 时，用户设置保存在 `dsh_mail` 域的 `settings` 表；未提供或打开失败时回退到 SQLite `settings` 表。
 
@@ -30,7 +30,7 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 - 后台代收、自动回复、定时发送、DSH 与 Matter 的事件接线与界面嵌入都不在当前范围。
 - 不支持 POP3、OAuth 登录、Exchange 本地部署、多账号统一收件箱与移动端原生应用。
 - AI 辅助依赖 DSH 当前配置的 LLM 服务；没有可用模型或插件设置关闭 AI 时，邮件页显示明确错误，不会发起请求。模型输出只作为建议展示，不自动改草稿、批注、旗标或发送队列。
-- 部分后端能力尚无完整界面：草稿删除、邮件搜索、标记与移动、线程视图、操作变更增量列表。`Drafts.tsx` 提供独立草稿编辑、草稿附件增删与复制草稿的源码，但当前未挂入主界面；撰写浮窗没有附件入口。账号的新建/修改表单支持分开填写 IMAP 与 SMTP 密码。
+- 部分后端能力尚无完整界面：草稿删除、邮件搜索、标记与移动、线程视图、操作变更增量列表。`Drafts.tsx` 提供独立草稿编辑、草稿附件增删与复制草稿的源码，但当前未挂入主界面；已保存的回复草稿可在草稿阅读区「继续编辑」回到撰写浮窗。账号的新建/修改表单支持分开填写 IMAP 与 SMTP 密码。
 - 界面遵循 DSH Web styling：语义令牌、CSS Modules、无障碍状态与窄屏布局。撰写正文使用插件自有的轻量块编辑器（纯 React + CSS Modules，无全局样式注入、无组件外 DOM 写入、跟随宿主主题与语言）；草稿、审核与草稿阅读的正文预览用带严格 CSP 与远程图片占位的 `sandbox=""` iframe（`default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'`），预览不会发起外部网络请求。页面提供 `role="progressbar"` 进度条、`role="switch"` 开关和非 portal 的 Tooltip；确认框使用与 DSH 0.4.0-alpha.1 对齐的模态焦点原语。
 - 界面文案全部通过 `ctx.locale` 的 `mail` 命名空间字典（`src/client/catalog/{zh,en}.json`），中英文齐全；服务端错误由稳定 `code` 映射为本地化文案。`locale/{en,zh}.json` 的 `meta.title/description/detail` 与 `docs/DETAIL.md`/`docs/DETAIL.zh.md` 单图本地化符合 DSH 插件展示约定。
 - 宿主界面 CRUD 当前通过 `connection.fetch.register` 的 owner-only exact route（`/api/mail/*`）提供；未迁移到 DSH Remote/Typert。全部路由由宿主 `createSharedFetchHandler` 的 owner 门禁与插件可选 Bearer 校验保护，exact route 仅服务本插件 Web UI；迁移 Remote/Typert 列为后续架构改造（见 Agent Note 与修复报告）。
@@ -130,13 +130,14 @@ client/apply ──► contract + domain + views
 | HTTP 路由 | `ctx.get('connection').fetch.register` | 挂 `/api/mail/*`，返回注销函数 |
 | 助手工具 | `ctx.inject(['tools'])` | 注册 16 个 `mail_*`，随 fiber 卸载 |
 | 导航入口 | `ctx.slots.inject('sidebar.panellist')` | 侧栏导航里的「邮件」项，带图标与标签 |
+| 两列侧栏右列 | `ctx.slots.inject('sidebar.rail.list')`（key `dsh-mail`） | 两列侧栏 fork 存在时的文件夹树、草稿与发送审核入口；官方一列侧栏没有该槽位时静默不注册 |
 | 页面主体 | `ctx.slots.inject('main')` | 邮件页面本身，渲染在应用主区域内 |
 | 插件设置 | `ctx.slots.inject('plugins.bundle.config')` | 账户、授权、本地设置、远程图片策略与 AI 开关，渲染在插件管理 → 邮件详情页 |
 | 界面语言 | `ctx.locale` | 注册 `mail` 命名空间中英文字典 |
 
 以上都在 `apply` 内用 `ctx.effect` / `ctx.inject` 注册并返回清理。插件总是激活；缺少 `connection`/`tools`/`credentials`/`llm`/`storageDomain` 等可选服务时对应能力不可用或降级（例如没有 `connection` 不挂界面路由，没有 `storageDomain` 设置回退 SQLite，没有 `credentials` 时账号操作报缺失凭据服务），不会让整个插件抛错。
 
-导航入口与页面主体是两个槽位、同一个 panel id：侧栏负责列出「邮件」，主区域负责渲染页面，邮件因此住在应用框架里而不是盖在上面。界面只用 DSH 语义令牌与 CSS Modules；所有可见文案来自 `ctx.locale`。确认框的浮层复制并核对了 DSH 0.4.0-alpha.1 的 `useModalLayer`/焦点/键盘合成原语（非 portal 部分留在插件主题壳内），只有最上层处理 Escape 与 Tab。为什么这样选，见 [.agents/notes](.agents/notes/README.md) 与 [2026-12-25 审查修复决策](.agents/notes/implemented/architecture/2026-12-25-audit-remediation.md)。
+导航入口、两列侧栏右列与页面主体共用同一个 panel id：两列侧栏 fork 用 `sidebar.rail.list` 右列放文件夹树（主区随之改为列表 + 阅读两栏），没有该槽位时邮件保留自带文件夹列的三栏布局；主区域负责渲染页面，邮件因此住在应用框架里而不是盖在上面。界面只用 DSH 语义令牌与 CSS Modules；所有可见文案来自 `ctx.locale`。确认框的浮层复制并核对了 DSH 0.4.0-alpha.1 的 `useModalLayer`/焦点/键盘合成原语（非 portal 部分留在插件主题壳内），只有最上层处理 Escape 与 Tab。为什么这样选，见 [.agents/notes](.agents/notes/README.md) 与 [2026-12-25 审查修复决策](.agents/notes/implemented/architecture/2026-12-25-audit-remediation.md)。
 
 ## 开发验证
 

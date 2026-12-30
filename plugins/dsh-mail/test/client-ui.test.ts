@@ -355,6 +355,11 @@ test('opening a reply creates the draft at once so the read-only quote sits unde
   assert.equal(rows[0]?.getAttribute('data-block-readonly'), null)
   assert.equal(rows[1]?.getAttribute('data-block-readonly'), 'true')
   assert.equal((rows[1]?.querySelector('textarea') as HTMLTextAreaElement).readOnly, true)
+  const lockedArea = rows[1]?.querySelector('textarea') as HTMLTextAreaElement
+  const noteId = lockedArea.getAttribute('aria-describedby')
+  assert.ok(noteId, 'read-only quote textarea is described by the read-only note')
+  assert.equal(rows[1]?.querySelector(`[id="${noteId}"]`)?.textContent, 'The quoted original is added by the mail host and cannot be edited.')
+  assert.equal(lockedArea.getAttribute('aria-readonly'), 'true')
   assert.ok(rows[0]?.querySelector('textarea') !== null)
 })
 
@@ -687,4 +692,94 @@ test('BlockEditor toolbar changes the active block type without clearing text', 
   assert.equal(container.querySelector('[data-block-type="heading"]') !== null, true)
   assert.equal(heading.value, '保留这段文字', 'changing type keeps the typed text')
   assert.ok(Array.isArray(latest))
+})
+
+test('CachedMail empty states offer recovery actions and opening a message does not disable the trees', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { CachedMail } = await import('../src/client/views/CachedMail.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  let releaseGet: (() => void) | null = null
+  let listEmpty = true
+  const api = async (method: string, input: any) => {
+    switch (method) {
+      case 'settings/get': return { retentionDays: 30, maxBodyChars: 2000000, maxAttachmentBytes: 32 * 1024 * 1024, remoteImagePolicy: 'block', aiEnabled: true }
+      case 'folders/list': return [{ id: 'f1', accountId: 'a1', path: 'INBOX', name: 'INBOX', role: 'inbox', selectable: true, total: 2, unseen: 1 }]
+      case 'accounts/sync': return { folders: 1, stored: 2, folderPath: 'INBOX' }
+      case 'messages/list': return { items: listEmpty ? [] : [
+        { id: 'm1', subject: 'First message', from: [{ name: 'Bob', address: 'bob@example.net' }], to: [], preview: 'Hello', date: '2026-12-20T08:00:00.000Z', seen: true },
+        { id: 'm2', subject: 'Second message', from: [{ name: 'Ada', address: 'ada@example.net' }], to: [], preview: 'World', date: '2026-12-20T09:00:00.000Z', seen: true },
+      ] }
+      case 'messages/get':
+        await new Promise<void>(resolve => { releaseGet = resolve })
+        return { message: { id: input.messageId, subject: 'First message', from: [{ name: 'Bob', address: 'bob@example.net' }], to: [], date: '2026-12-20T08:00:00.000Z', seen: true, bodyText: 'Hello there' }, thread: { id: 't1', messages: [], truncated: false } }
+      case 'annotations/list': return []
+      case 'drafts/list': return { items: [] }
+      default: return null
+    }
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }); container.remove() })
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('en') }, React.createElement(CachedMail, {
+      api: api as never, accounts: [{ id: 'a1', email: 'owner@example.com' }], locale: staticMailLocale('en'),
+    })))
+    await flush(16)
+  })
+  const empty = container.querySelector('[data-pane="list"] [data-empty-state]')
+  assert.ok(empty, 'empty folder list uses the shared EmptyState')
+  assert.ok(empty?.textContent?.includes('This folder has no cached messages.'), `noCached title; text: ${empty?.textContent}`)
+  const refresh = [...(empty?.querySelectorAll('button') ?? [])].find(b => b.textContent?.includes('Refresh'))
+  assert.ok(refresh, 'noCached offers a refresh action')
+
+  listEmpty = false
+  await act(async () => {
+    const refreshButton = container.querySelector('button[aria-label="Refresh"]') as HTMLButtonElement
+    refreshButton?.click()
+    await flush(20)
+  })
+  const rows = [...container.querySelectorAll('[data-pane="list"] li button')] as HTMLButtonElement[]
+  assert.equal(rows.length, 2)
+  await act(async () => { rows[0]!.click(); await flush(4) })
+  assert.equal(rows[0]!.getAttribute('aria-busy'), 'true', 'the opening row shows local busy state')
+  assert.equal(rows[0]!.disabled, false, 'read operations do not disable list rows')
+  const folders = [...container.querySelectorAll('[data-pane="folders"] .folderPane button, [data-pane="folders"] nav button')] as HTMLButtonElement[]
+  assert.ok(folders.length > 0)
+  assert.equal(folders.some(button => button.disabled), false, 'read operations do not disable the folder tree')
+  await act(async () => { releaseGet?.(); await flush(16) })
+})
+
+test('BlockEditor toolbar is a single roving Tab stop and ArrowRight moves between controls', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { BlockEditor } = await import('../src/client/views/BlockEditor.tsx')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }); container.remove() })
+  await act(async () => {
+    root.render(React.createElement(BlockEditor, {
+      blocks: [{ id: 'p1', rev: 1, type: 'paragraph', inline: [{ type: 'text', text: 'Hello' }] }],
+      onChange: () => undefined,
+      editable: true,
+      ariaLabel: 'Body',
+      tr: (key: string) => key,
+    }))
+    await flush()
+  })
+  const toolbar = container.querySelector('[data-block-toolbar]') as HTMLElement
+  const stops = () => [...toolbar.querySelectorAll<HTMLElement>('button, select, input')].filter(el => !(el as HTMLButtonElement).disabled && el.tabIndex === 0)
+  assert.equal(stops().length, 1, 'toolbar exposes exactly one Tab stop')
+  const first = stops()[0]!
+  await act(async () => { first.focus(); await flush() })
+  await act(async () => {
+    first.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    await flush()
+  })
+  const moved = document.activeElement as HTMLElement
+  assert.notEqual(moved, first, 'ArrowRight moves focus to the next toolbar control')
+  assert.equal(stops().length, 1, 'roving tabindex still exposes one Tab stop after moving')
+  assert.equal(stops()[0], moved)
 })

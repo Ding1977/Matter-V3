@@ -108,6 +108,6 @@
 - `prefers-reduced-motion: reduce` 时关闭动画与骨架屏闪烁；`pointer: coarse` 输入使用 16px 字号避免缩放。
 - 390px 宽度下切换到单栏，通过顶部按钮在文件夹/列表/阅读间切换；顶栏按钮保留可访问名称。
 - 模态对话框有 `role="dialog"`、`aria-modal="true"`、Escape 关闭与 Tab 焦点循环，关闭后把焦点还给触发控件；Escape/Tab 只由最上层弹窗处理。撰写浮窗是非模态对话框（`aria-modal="false"`），同样由共享浮层管理初始焦点、Tab 循环、Escape 保存屏障与焦点归还。
-- 图标按钮带 `aria-label` 与悬停/聚焦 Tooltip（非 portal，绝对定位在按钮外层，避免向 body 追加节点）。
+- 图标按钮带 `aria-label` 与悬停/聚焦 Tooltip（`createPortal` 到 body 的固定层，按视口翻转/夹紧，触屏隐藏）。
 - 所有界面元素只用 `--dsw-alias-*` 语义颜色与 `--dsw-*` 字体/圆角/阴影令牌；邮件预览保持中性浅色并使用不见于主题变量的受控背景令牌。
 - 深色主题跟随 DSH 主题令牌；真实设备上的读屏与深色截图仍需按 DSH 验证规范人工验收。

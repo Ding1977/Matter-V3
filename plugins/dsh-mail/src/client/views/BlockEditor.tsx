@@ -9,7 +9,7 @@
  * no global registry and no component library. All visible copy comes through
  * the injected translator so the editor follows the host language.
  */
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Block } from '../../vendor/blocks/index.ts'
 import {
   editorBlocksToHost, hostToEditorBlocks, retargetEditorBlock, type EditorBlock,
@@ -54,6 +54,8 @@ function blank(type: EditorBlock['type']): EditorBlock {
 
 export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLabel, tr }: BlockEditorProps) {
   const rootRef = useRef<HTMLDivElement>(null)
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  const toolbarFocusRef = useRef<HTMLElement | null>(null)
   const menuWrapRef = useRef<HTMLDivElement>(null)
   const [rows, setRows] = useState<EditorBlock[]>(() => hostToEditorBlocks(blocks))
   const [activeIndex, setActiveIndex] = useState(0)
@@ -155,6 +157,44 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
     const doc = rootRef.current?.ownerDocument ?? document
     return [...doc.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(item => menuWrapRef.current?.contains(item))
   }
+  const toolbarItems = (): HTMLElement[] => {
+    const root = toolbarRef.current
+    if (!root) return []
+    return [...root.querySelectorAll<HTMLElement>('button:not(:disabled):not([role="menuitem"]), select:not(:disabled), input:not(:disabled)')]
+  }
+  const syncToolbarTabStop = (preferred?: HTMLElement | null): void => {
+    const items = toolbarItems()
+    if (items.length === 0) return
+    const remembered = preferred ?? toolbarFocusRef.current
+    const active = remembered !== null && items.includes(remembered) ? remembered : items[0]!
+    for (const item of items) item.tabIndex = item === active ? 0 : -1
+  }
+  // Roving tabindex: the toolbar is one Tab stop; arrows move between its enabled controls.
+  useEffect(() => {
+    if (editable) syncToolbarTabStop()
+  })
+  const onToolbarFocus = (event: ReactFocusEvent<HTMLDivElement>): void => {
+    const target = event.target as HTMLElement
+    if (!toolbarItems().includes(target)) return
+    toolbarFocusRef.current = target
+    syncToolbarTabStop(target)
+  }
+  const onToolbarKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return
+    const items = toolbarItems()
+    const current = items.indexOf(event.target as HTMLElement)
+    if (current < 0 || items.length === 0) return
+    event.preventDefault()
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+        : (current + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length
+    const target = items[next]
+    if (!target) return
+    toolbarFocusRef.current = target
+    syncToolbarTabStop(target)
+    target.focus()
+  }
   const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -174,7 +214,8 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
   }
 
   return <div ref={rootRef} className={styles.editor} aria-label={ariaLabel} role="group" data-mail-block-editor>
-    {editable ? <div className={styles.toolbar} role="toolbar" aria-label={tr('compose.editorToolbar')} data-block-toolbar>
+    {editable ? <div ref={toolbarRef} className={styles.toolbar} role="toolbar" aria-label={tr('compose.editorToolbar')} data-block-toolbar
+      onFocusCapture={onToolbarFocus} onKeyDown={onToolbarKeyDown}>
       <Select
         className={styles.typeSelect}
         aria-label={tr('compose.blockType')}
@@ -251,6 +292,7 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
           readOnly={!writable}
           aria-label={tr('compose.blockText')}
           aria-describedby={locked ? readonlyNoteId : undefined}
+          aria-readonly={!writable || undefined}
           placeholder={row.type === 'paragraph' ? tr('compose.bodyPlaceholder') : undefined}
           onChange={event => patchRow(index, { text: event.currentTarget.value } as Partial<EditorBlock>)}
         /> : null}
@@ -261,6 +303,7 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
           readOnly={!writable}
           aria-label={tr('compose.blockText')}
           aria-describedby={locked ? readonlyNoteId : undefined}
+          aria-readonly={!writable || undefined}
           onChange={event => patchRow(index, { text: event.currentTarget.value } as Partial<EditorBlock>)}
         /> : null}
         {row.type === 'bulletList' || row.type === 'orderedList' ? <TextArea
@@ -270,6 +313,7 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
           readOnly={!writable}
           aria-label={tr('compose.listItems')}
           aria-describedby={locked ? readonlyNoteId : undefined}
+          aria-readonly={!writable || undefined}
           placeholder={tr('compose.listItemsPlaceholder')}
           onChange={event => patchRow(index, { items: event.currentTarget.value.split('\n') } as Partial<EditorBlock>)}
         /> : null}
@@ -281,6 +325,7 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
             readOnly={!writable}
             aria-label={tr('compose.code')}
             aria-describedby={locked ? readonlyNoteId : undefined}
+            aria-readonly={!writable || undefined}
             onChange={event => patchRow(index, { code: event.currentTarget.value } as Partial<EditorBlock>)}
           />
           <input
@@ -288,6 +333,7 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
             value={row.language ?? ''}
             disabled={!writable}
             aria-label={tr('compose.codeLanguage')}
+            aria-describedby={locked ? readonlyNoteId : undefined}
             placeholder={tr('compose.codeLanguagePlaceholder')}
             onChange={event => patchRow(index, { language: event.currentTarget.value } as Partial<EditorBlock>)}
           />
@@ -298,6 +344,7 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
             value={row.url}
             disabled={!writable}
             aria-label={tr('compose.imageUrl')}
+            aria-describedby={locked ? readonlyNoteId : undefined}
             placeholder="https://…"
             onChange={event => patchRow(index, { url: event.currentTarget.value } as Partial<EditorBlock>)}
           />
@@ -306,6 +353,7 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
             value={row.caption ?? ''}
             disabled={!writable}
             aria-label={tr('compose.imageCaption')}
+            aria-describedby={locked ? readonlyNoteId : undefined}
             placeholder={tr('compose.imageCaptionPlaceholder')}
             onChange={event => patchRow(index, { caption: event.currentTarget.value } as Partial<EditorBlock>)}
           />

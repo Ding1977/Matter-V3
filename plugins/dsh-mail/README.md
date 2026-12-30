@@ -31,7 +31,7 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 - 不支持 POP3、OAuth 登录、Exchange 本地部署、多账号统一收件箱与移动端原生应用。
 - AI 辅助依赖 DSH 当前配置的 LLM 服务；没有可用模型或插件设置关闭 AI 时，邮件页显示明确错误，不会发起请求。模型输出只作为建议展示，不自动改草稿、批注、旗标或发送队列。
 - 部分后端能力尚无完整界面：草稿删除、邮件搜索、标记与移动、线程视图、操作变更增量列表。`Drafts.tsx` 提供独立草稿编辑、草稿附件增删与复制草稿的源码，但当前未挂入主界面；已保存的回复草稿可在草稿阅读区「继续编辑」回到撰写浮窗。账号的新建/修改表单支持分开填写 IMAP 与 SMTP 密码。
-- 界面遵循 DSH Web styling：语义令牌、CSS Modules、无障碍状态与窄屏布局。撰写正文使用插件自有的轻量块编辑器（纯 React + CSS Modules，无全局样式注入、无组件外 DOM 写入、跟随宿主主题与语言）；草稿、审核与草稿阅读的正文预览用带严格 CSP 与远程图片占位的 `sandbox=""` iframe（`default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'`），预览不会发起外部网络请求。页面提供 `role="progressbar"` 进度条、`role="switch"` 开关和非 portal 的 Tooltip；确认框使用与 DSH 0.4.0-alpha.1 对齐的模态焦点原语。
+- 界面遵循 DSH Web styling：语义令牌、CSS Modules、无障碍状态与窄屏布局。撰写正文使用插件自有的轻量块编辑器（纯 React + CSS Modules，无全局样式注入、无组件外 DOM 写入、跟随宿主主题与语言）；草稿、审核与草稿阅读的正文预览用带严格 CSP 与远程图片占位的 `sandbox=""` iframe（`default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'`），预览不会发起外部网络请求。页面提供 `role="progressbar"` 进度条、`role="switch"` 开关和挂到 body 固定层的 Tooltip（窄屏不被窗格裁剪、触屏不显示）；确认框使用与 DSH 0.4.0-alpha.1 对齐的模态焦点原语。
 - 界面文案全部通过 `ctx.locale` 的 `mail` 命名空间字典（`src/client/catalog/{zh,en}.json`），中英文齐全；服务端错误由稳定 `code` 映射为本地化文案。`locale/{en,zh}.json` 的 `meta.title/description/detail` 与 `docs/DETAIL.md`/`docs/DETAIL.zh.md` 单图本地化符合 DSH 插件展示约定。
 - 宿主界面 CRUD 当前通过 `connection.fetch.register` 的 owner-only exact route（`/api/mail/*`）提供；未迁移到 DSH Remote/Typert。全部路由由宿主 `createSharedFetchHandler` 的 owner 门禁与插件可选 Bearer 校验保护，exact route 仅服务本插件 Web UI；迁移 Remote/Typert 列为后续架构改造（见 Agent Note 与修复报告）。
 
@@ -146,7 +146,7 @@ npm ci                     # 干净安装（.npmrc 允许宿主 peer 依赖不�
 npm run build              # esbuild 产出 lib/index.js 与 lib/client.js
 npm run typecheck          # 宿主侧 tsc --noEmit
 npm run typecheck:client   # 客户端 tsc --noEmit -p tsconfig.client.json
-npm run test               # 231 个 node:test 用例：服务、协议、存储、工具、UI、locale 与编辑器
+npm run test               # 233 个 node:test 用例：服务、协议、存储、工具、UI、locale 与编辑器
 npm run check              # 依次跑 typecheck、typecheck:client、build、test
 ```
 

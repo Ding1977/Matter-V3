@@ -77,6 +77,11 @@ test('retargeting a block preserves compatible content and never blanks incompat
   assert.equal(codeBack.type === 'paragraph' ? codeBack.text : '', 'const x = 1')
   const image = retargetEditorBlock(paragraph, 'image')
   assert.equal(image.type === 'image' ? image.caption : '', '保留这段文字')
+  // Round-tripping an image through a paragraph keeps its url and caption.
+  const asParagraph = retargetEditorBlock({ id: 'i2', rev: 1, type: 'image', url: 'https://example.test/pic.png', caption: '说明' }, 'paragraph')
+  const backToImage = retargetEditorBlock(asParagraph, 'image')
+  assert.equal(backToImage.type === 'image' ? backToImage.url : '', 'https://example.test/pic.png')
+  assert.equal(backToImage.type === 'image' ? backToImage.caption : '', '说明')
   // A content-bearing block is kept instead of becoming an empty divider.
   assert.deepEqual(retargetEditorBlock(paragraph, 'divider'), paragraph)
   // Empty content can change to a divider.

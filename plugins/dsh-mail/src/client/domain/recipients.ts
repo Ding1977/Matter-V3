@@ -28,9 +28,7 @@ function checkMailbox(text: string): AddressProblem | null {
         name += text[i]!
       } else name += c
     }
-    if (text[close + 1] !== '"' && close !== text.length - 1) {
-      // Only the quoted pair itself may contain escaped quotes; text after the closing quote must be `<addr>`.
-    }
+    // Only the quoted pair itself may contain escaped quotes; text after the closing quote must be `<addr>`.
     const tail = close === text.length - 1 ? '' : text.slice(close + 1).trim()
     if (tail === '') return 'format'
     if (!tail.startsWith('<') || !tail.endsWith('>')) return 'format'

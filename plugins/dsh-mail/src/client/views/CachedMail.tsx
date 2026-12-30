@@ -18,7 +18,7 @@ import { draftPreview } from '../../domain/preview.ts'
 import type { MailLocale } from '../domain/locale.ts'
 import { useMailTranslator } from '../domain/i18n.tsx'
 import { addresses, base64ToBlob, bytes, copy, decodePreview, errorText, prefixedSubject, rid, safeFileName, shortStamp, stamp } from '../domain/format.ts'
-import { Button, Field, InlineNote, Notify, ProgressBar, Select, Submit, TextArea, IconButton, useBusyReport } from './ui.tsx'
+import { Button, CountBadge, EmptyState, Field, InlineNote, Notify, ProgressBar, Select, Submit, TextArea, IconButton, useBusyReport } from './ui.tsx'
 import ui from './ui.module.css'
 import styles from './CachedMail.module.css'
 
@@ -99,7 +99,7 @@ function ReadingSkeleton() {
 function DraftBodyPreview({ draft }: { draft: Draft }) {
   const tr = useMailTranslator()
   const preview = draftPreview(draft.blocks, draft.body, draft.subject)
-  if (preview.empty) return <p className={styles.paneEmpty}>{tr('common.emptyDraft')}</p>
+  if (preview.empty) return <EmptyState icon={<FileText size={20} aria-hidden />} title={tr('common.emptyDraft')} />
   return <iframe className={styles.draftPreview} sandbox="" referrerPolicy="no-referrer" srcDoc={preview.html} title={tr('mail.draftPreviewTitle')} />
 }
 
@@ -135,6 +135,9 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const [syncing, setSyncing] = useState(false)
   const [syncingFolderId, setSyncingFolderId] = useState('')
   const [busy, setBusyState] = useState('')
+  const [writeBusy, setWriteBusyState] = useState('')
+  const [openingMessageId, setOpeningMessageId] = useState('')
+  const [openingDraftId, setOpeningDraftId] = useState('')
   const [error, setError] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
@@ -151,6 +154,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const alive = useRef(true)
   const epoch = useRef(0)
   const busyRef = useRef('')
+  const writeRef = useRef('')
   const openedRef = useRef<{ message: Message } | null>(null)
   openedRef.current = opened
   const htmlBodyRef = useRef<HTMLDivElement>(null)
@@ -168,7 +172,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     claimRailGeneration()
     return () => { alive.current = false; epoch.current++ }
   }, [])
-  useBusyReport(onBusy, busy === 'note')
+  useBusyReport(onBusy, writeBusy === 'note')
   useEffect(() => {
     if (railAccount && accounts.some(a => a.id === railAccount) && railAccount !== accountId) { setShowDrafts(false); setAccountId(railAccount); return }
     if (!accountId && accounts[0]?.id) setAccountId(accounts[0].id)
@@ -188,9 +192,13 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const fresh = (): number => ++epoch.current
   const owned = (token: number): boolean => alive.current && epoch.current === token
   const setBusy = (label: string, token = epoch.current) => { busyRef.current = label; if (alive.current && epoch.current === token) setBusyState(label) }
+  const beginWrite = (label: string): void => { writeRef.current = label; if (alive.current) setWriteBusyState(label) }
+  const endWrite = (): void => { writeRef.current = ''; if (alive.current) setWriteBusyState('') }
   const clearReading = () => {
     openedRef.current = null
     setOpened(null)
+    setOpeningMessageId('')
+    setOpeningDraftId('')
     setAiOpen(false)
     setInlineImages({})
     setRemoteImages(old => Object.keys(old).length > 0 ? {} : old)
@@ -328,7 +336,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   }
 
   const listFolder = async (folder: Folder, force = false, keepError = false, preserveReading = false): Promise<void> => {
-    if (busyRef.current && !force) return
+    if (writeRef.current && !force) return
     const token = fresh()
     const account = accountRef.current
     const sameFolder = folderRef.current === folder.id
@@ -361,7 +369,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   useEffect(() => {
     if (!railSelection) return
     if (railSelection.kind === 'drafts') {
-      if (busyRef.current) return
+      if (writeRef.current) return
       setShowDrafts(true)
       setOpenDraft(null)
       clearReading()
@@ -372,7 +380,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     const folder = folders.find(f => f.id === railSelection.folderId)
     if (!folder) return
     if (!showDraftsRef.current && folderRef.current === folder.id) return
-    if (busyRef.current) return
+    if (writeRef.current) return
     setMobilePane('list')
     void listFolder(folder, true, false, true)
     maybeSyncFolder(folder)
@@ -422,11 +430,12 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   }
 
   const openMessage = async (id: string) => {
-    if (busyRef.current) return
+    if (writeRef.current === 'trash') return
     const token = fresh()
     setBusy('message', token)
     setError('')
     clearReading()
+    setOpeningMessageId(id)
     setLoading(true)
     setMobilePane('reading')
     const wasUnread = messages.some(item => item.id === id && item.seen === false)
@@ -458,16 +467,20 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
           })
       }
     } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
-    finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
+    finally {
+      setOpeningMessageId(current => current === id ? '' : current)
+      if (owned(token)) { setLoading(false); setBusy('', token) }
+    }
   }
 
   /** Draft list rows are summaries; the reading pane fetches the full draft before rendering its body. */
   const openDraftById = async (id: string) => {
-    if (busyRef.current) return
+    if (writeRef.current === 'trash') return
     const token = fresh()
     setBusy('draft', token)
     setError('')
     clearReading()
+    setOpeningDraftId(id)
     setOpenDraft(null)
     setMobilePane('reading')
     try {
@@ -477,7 +490,10 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       setOpenDraft(result)
     } catch (e) {
       if (owned(token)) { setError(errorText(e, trRef.current)); setMobilePane('list') }
-    } finally { if (owned(token)) setBusy('', token) }
+    } finally {
+      setOpeningDraftId(current => current === id ? '' : current)
+      if (owned(token)) setBusy('', token)
+    }
   }
 
   /** Load cached cid: images locally; remote image URLs are never requested. */
@@ -591,11 +607,11 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const addNote = async (event: FormEvent) => {
     event.preventDefault()
     const messageId = openedRef.current?.message.id
-    if (busyRef.current) return
+    if (writeRef.current) return
     if (!messageId || !note.trim()) { setError(tr('mail.error.noteEmpty')); return }
     const token = epoch.current
     const body = note
-    setBusy('note', token)
+    beginWrite('note')
     setError('')
     try {
       await api('annotations/add', { messageId, kind: noteKind, body, anchor: { type: 'message' }, requestId: rid() })
@@ -603,25 +619,25 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       setNote('')
       await readAnnotations(messageId, token)
     } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
-    finally { if (owned(token)) setBusy('', token) }
+    finally { endWrite() }
   }
 
   const setNoteStatus = async (id: string, status: 'open' | 'resolved') => {
     const messageId = openedRef.current?.message.id
-    if (!messageId || busyRef.current) return
+    if (!messageId || writeRef.current) return
     const token = epoch.current
-    setBusy('note', token)
+    beginWrite('note')
     setError('')
     try { await api('annotations/status', { annotationId: id, status }); if (owned(token)) await readAnnotations(messageId, token) }
     catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
-    finally { if (owned(token)) setBusy('', token) }
+    finally { endWrite() }
   }
 
   const previewAttachment = async (attachment: Attachment) => {
-    if (busyRef.current) return
+    if (writeRef.current) return
     const token = epoch.current
     const image = attachment.contentType?.startsWith('image/') === true
-    setBusy(`attachment-preview:${attachment.id}`, token)
+    beginWrite(`attachment-preview:${attachment.id}`)
     setError('')
     try {
       if (image) {
@@ -636,13 +652,13 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         if (owned(token)) setPreview(result)
       }
     } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
-    finally { if (owned(token)) setBusy('', token) }
+    finally { endWrite() }
   }
 
   const downloadAttachment = async (attachment: Attachment) => {
-    if (busyRef.current) return
+    if (writeRef.current) return
     const token = epoch.current
-    setBusy(`attachment-download:${attachment.id}`, token)
+    beginWrite(`attachment-download:${attachment.id}`)
     setError('')
     try {
       const file = await api('messages/attachment-file', { attachmentId: attachment.id }) as { filename?: string; contentType?: string; dataBase64?: string }
@@ -657,30 +673,29 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       link.remove()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
-    finally { if (owned(token)) setBusy('', token) }
+    finally { endWrite() }
   }
 
   const updateMessage = async (patch: { seen?: boolean; flagged?: boolean }) => {
     const current = openedRef.current
-    if (!current || busyRef.current) return
+    if (!current || writeRef.current) return
     const token = epoch.current
     const messageId = current.message.id
-    setBusy('message', token)
+    beginWrite('message-write')
     setError('')
     try {
       await api('messages/update', { messageIds: [messageId], ...patch, requestId: rid() })
-      if (!owned(token)) return
+      if (!alive.current) return
       setMessages(old => old.map(item => item.id === messageId ? { ...item, ...patch } : item))
       bumpRailRefresh()
       if (patch.seen === false) {
-        clearReading()
-        setMobilePane('list')
-      } else {
+        if (owned(token)) { clearReading(); setMobilePane('list') }
+      } else if (owned(token)) {
         openedRef.current = { message: { ...current.message, ...patch } }
         setOpened(openedRef.current)
       }
     } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
-    finally { if (owned(token)) setBusy('', token) }
+    finally { endWrite() }
   }
 
   const message = opened?.message
@@ -699,7 +714,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const accountPicker = accounts.length > 1
     ? <div className={styles.accountBox}>
       <span className={styles.accountLabel}>{tr('mail.account.read')}</span>
-      <select className={styles.accountSelect} value={accountId} onChange={e => { if (!busyRef.current) { setShowDrafts(false); setAccountId(e.currentTarget.value) } }} disabled={!!busy}>
+      <select className={styles.accountSelect} value={accountId} onChange={e => { if (!writeRef.current) { setShowDrafts(false); setAccountId(e.currentTarget.value) } }} disabled={writeBusy !== ''}>
         {accounts.map(a => <option key={a.id} value={a.id}>{`${a.email}${a.displayName ? ' · ' + a.displayName : ''}`}</option>)}
       </select>
     </div>
@@ -742,8 +757,8 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
           {canPreview ? <Button
             variant="secondary"
             size="sm"
-            busy={busy === `attachment-preview:${a.id}`}
-            disabled={!!busy || !a.downloaded}
+            busy={writeBusy === `attachment-preview:${a.id}`}
+            disabled={writeBusy !== '' || !a.downloaded}
             icon={<FileText size={14} aria-hidden />}
             title={a.downloaded ? (image ? tr('mail.attachment.viewImage') : tr('mail.attachment.readText')) : tr('mail.attachment.notCached')}
             onClick={() => { void previewAttachment(a) }}
@@ -752,8 +767,8 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
             ? <Button
               variant="secondary"
               size="sm"
-              busy={busy === `attachment-download:${a.id}`}
-              disabled={!!busy}
+              busy={writeBusy === `attachment-download:${a.id}`}
+              disabled={writeBusy !== ''}
               icon={<Download size={14} aria-hidden />}
               title={tr('mail.attachment.downloadHint')}
               onClick={() => { void downloadAttachment(a) }}
@@ -770,7 +785,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
       <span className={ui.muted}>{a.status === 'resolved' ? tr('mail.annotation.resolved') : a.status === 'open' ? tr('mail.annotation.open') : copy(a.status)}</span>
     </div>
     <pre className={styles.noteBody}>{copy(a.body)}</pre>
-    <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => { void setNoteStatus(a.id, a.status === 'resolved' ? 'open' : 'resolved') }}>
+    <Button variant="ghost" size="sm" disabled={writeBusy !== ''} onClick={() => { void setNoteStatus(a.id, a.status === 'resolved' ? 'open' : 'resolved') }}>
       {a.status === 'resolved' ? tr('mail.annotation.reopen') : tr('mail.annotation.resolve')}
     </Button>
   </li>)
@@ -781,12 +796,12 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     {annotations.length === 0 ? <span className={ui.muted}>{tr('mail.annotations.empty')}</span> : <ul className={styles.noteList}>{noteItems}</ul>}
     <form onSubmit={addNote} className={styles.noteForm}>
       <Field label={tr('mail.annotations.kind')}>
-        <Select value={noteKind} onChange={e => setNoteKind(e.currentTarget.value)}>
+        <Select value={noteKind} disabled={writeBusy === 'note'} onChange={e => setNoteKind(e.currentTarget.value)}>
           {Object.entries(KIND_KEYS).map(([value, key]) => <option key={value} value={value}>{tr(key)}</option>)}
         </Select>
       </Field>
-      <Field label={tr('mail.annotations.body')}><TextArea rows={4} maxLength={8000} value={note} onChange={e => setNote(e.currentTarget.value)} /></Field>
-      <Submit busy={busy === 'note'} disabled={!!busy}>{tr('mail.annotations.add')}</Submit>
+      <Field label={tr('mail.annotations.body')}><TextArea rows={4} maxLength={8000} value={note} disabled={writeBusy === 'note'} onChange={e => setNote(e.currentTarget.value)} /></Field>
+      <Submit busy={writeBusy === 'note'} disabled={writeBusy !== ''}>{tr('mail.annotations.add')}</Submit>
     </form>
   </aside>
 
@@ -803,11 +818,11 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     const Icon = meta?.Icon ?? Folder
     const active = !showDrafts && folderId === f.id
     const hasUnread = typeof f.unseen === 'number' && f.unseen > 0
-    return <button key={f.id} type="button" className={styles.folderItem} aria-current={active || undefined} disabled={!!busy}
-      onClick={() => { if (busyRef.current) return; setMobilePane('list'); void listFolder(f); maybeSyncFolder(f) }}>
+    return <button key={f.id} type="button" className={styles.folderItem} aria-current={active || undefined} title={folderLabel(f)}
+      onClick={() => { setMobilePane('list'); void listFolder(f); maybeSyncFolder(f) }}>
       <Icon size={16} aria-hidden className={styles.folderIcon} />
       <span className={clsx(styles.folderName, hasUnread && styles.unreadFolder)}>{folderLabel(f)}</span>
-      {hasUnread ? <span className={clsx(styles.folderCount, styles.folderCountUnread)}>{f.unseen}</span> : null}
+      {hasUnread ? <CountBadge unread count={f.unseen ?? 0} label={tr('mail.rail.unread', undefined, { count: f.unseen ?? 0 })} /> : null}
     </button>
   }
 
@@ -820,17 +835,22 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         ? <div role="status" aria-busy="true"><span className={ui.srOnly}>{tr('mail.folders.loading')}</span><div className={styles.folderTree}><FolderSkeleton /></div></div>
         : <nav className={styles.folderTree} aria-label={tr('mail.folders.aria')}>
           {systemFolders.filter(entry => entry.role === 'inbox').map(entry => folderRow(entry.folder))}
-          <button type="button" className={styles.folderItem} aria-current={showDrafts || undefined} disabled={!!busy}
-            onClick={() => { if (busyRef.current) return; setShowDrafts(true); setOpenDraft(null); clearReading(); setMobilePane('list') }}>
+          <button type="button" className={styles.folderItem} aria-current={showDrafts || undefined}
+            onClick={() => { setShowDrafts(true); setOpenDraft(null); clearReading(); setMobilePane('list') }}>
             <FilePenLine size={16} aria-hidden className={styles.folderIcon} />
             <span className={styles.folderName}>{tr('mail.folder.drafts')}</span>
-            {drafts.length ? <span className={styles.folderCount}>{drafts.length}</span> : null}
+            {drafts.length ? <CountBadge count={drafts.length} label={tr('mail.rail.draftCount', undefined, { count: drafts.length })} /> : null}
           </button>
           {systemFolders.filter(entry => entry.role !== 'inbox').map(entry => folderRow(entry.folder))}
           {otherFolders.length ? <div className={styles.folderSep} role="separator" /> : null}
           {otherFolders.map(folderRow)}
         </nav>}
-      {!loading && folders.length === 0 ? <p className={styles.paneEmpty}>{tr('mail.folders.empty')}</p> : null}
+      {!loading && folders.length === 0 ? <EmptyState
+        icon={<Folder size={20} aria-hidden />}
+        title={tr('mail.folders.empty')}
+        description={tr('mail.folders.emptyGuide')}
+        action={<Button variant="secondary" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading || !accountId} onClick={() => { if (accountId) { const token = fresh(); void loadAccount(accountId, token) } }}>{tr('common.refresh')}</Button>}
+      /> : null}
     </div>
   </aside>
 
@@ -850,6 +870,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         ? (needle ? tr('mail.list.matchedMeta', undefined, { matched: visibleMessages.length, total: messages.length }) : tr('mail.list.messagesMeta', undefined, { count: messages.length }))
         : ''
 
+  const messageRowBusy = (id: string): boolean => openingMessageId === id || (writeBusy === 'trash' && opened?.message?.id === id)
   const listPane = showDrafts ? <section className={clsx(styles.pane, styles.listPane)} data-pane="list">
     {paneHead(tr('mail.folder.drafts'), listMeta, undefined, () => setMobilePane('folders'), tr('mail.backToFolders'))}
     <div className={styles.listScroll}>
@@ -857,19 +878,26 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         ? <ListSkeleton rows={4} />
         : drafts.length
           ? <ul className={styles.rows} aria-label={tr('mail.list.draftsAria')}>
-            {drafts.map(d => <li key={d.id} className={styles.rowLi}>
-              <button type="button" className={styles.rowItem} aria-current={openDraft?.id === d.id || undefined} disabled={!!busy}
-                onClick={() => { if (busyRef.current) return; void openDraftById(d.id) }}>
-                <span className={styles.rowTop}>
-                  <span className={styles.readSpacer} aria-hidden />
-                  <span className={styles.rowFrom}>{addresses(d.to) || tr('common.noRecipients')}</span>
-                  <span className={styles.rowTime}>{shortStamp(d.updatedAt, tr)}</span>
-                </span>
-                <span className={styles.rowSubjectLine}><span className={styles.rowSubject}>{d.subject || tr('common.noSubject')}</span></span>
-              </button>
-            </li>)}
+            {drafts.map(d => {
+              const busyRow = openingDraftId === d.id
+              return <li key={d.id} className={styles.rowLi}>
+                <button type="button" className={styles.rowItem} aria-current={openDraft?.id === d.id || undefined} aria-busy={busyRow || undefined}
+                  onClick={() => { void openDraftById(d.id) }}>
+                  <span className={styles.rowTop}>
+                    {busyRow ? <span className={clsx(ui.spinner, styles.rowSpinner)} aria-hidden /> : <span className={styles.readSpacer} aria-hidden />}
+                    <span className={styles.rowFrom}>{addresses(d.to) || tr('common.noRecipients')}</span>
+                    <span className={styles.rowTime}>{shortStamp(d.updatedAt, tr)}</span>
+                  </span>
+                  <span className={styles.rowSubjectLine}><span className={styles.rowSubject}>{d.subject || tr('common.noSubject')}</span></span>
+                </button>
+              </li>
+            })}
           </ul>
-          : <p className={styles.paneEmpty}>{tr('mail.list.noDrafts')}</p>}
+          : <EmptyState
+            icon={<FilePenLine size={20} aria-hidden />}
+            title={tr('mail.list.noDrafts')}
+            action={<Button variant="secondary" size="sm" icon={<SquarePen size={14} aria-hidden />} disabled={!accounts.length} onClick={() => startCompose('new')}>{tr('mail.action.compose')}</Button>}
+          />}
     </div>
   </section> : <section className={clsx(styles.pane, styles.listPane)} data-pane="list">
     {paneHead(listTitle, listMeta, undefined, () => setMobilePane('folders'), tr('mail.backToFolders'))}
@@ -878,31 +906,43 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         ? <ListSkeleton />
         : messages.length
           ? <ul className={styles.rows} aria-label={tr('mail.list.aria')}>
-            {visibleMessages.map(m => <li key={m.id} className={styles.rowLi}>
-              <button type="button"
-                className={clsx(styles.rowItem, !m.seen && styles.unread)}
-                aria-current={opened?.message?.id === m.id || undefined}
-                disabled={!!busy}
-                onClick={() => { if (!busyRef.current) void openMessage(m.id) }}>
-                <span className={styles.rowTop}>
-                  {m.seen ? <span className={styles.readSpacer} aria-hidden /> : <span className={styles.unreadDot} aria-hidden />}
-                  <span className={styles.rowFrom}>{addresses(m.from) || tr('common.unknownSender')}</span>
-                  <span className={styles.rowTime}>{shortStamp(m.date || m.internalDate, tr)}</span>
-                </span>
-                <span className={styles.rowSubjectLine}>
-                  <span className={styles.rowSubject}>{m.subject || tr('common.noSubject')}</span>
-                  {m.flagged ? <Star size={14} aria-hidden className={clsx(styles.rowIcon, styles.rowIconFlagged)} /> : null}
-                  {m.hasAttachments ? <Paperclip size={14} aria-hidden className={styles.rowIcon} /> : null}
-                </span>
-                <span className={styles.rowPreview}>{m.preview || ''}</span>
-                {m.seen ? null : <span className={ui.srOnly}>{tr('mail.unread')}</span>}
-              </button>
-            </li>)}
+            {visibleMessages.map(m => {
+              const busyRow = messageRowBusy(m.id)
+              return <li key={m.id} className={styles.rowLi}>
+                <button type="button"
+                  className={clsx(styles.rowItem, !m.seen && styles.unread)}
+                  aria-current={opened?.message?.id === m.id || undefined}
+                  aria-busy={busyRow || undefined}
+                  onClick={() => { void openMessage(m.id) }}>
+                  <span className={styles.rowTop}>
+                    {busyRow ? <span className={clsx(ui.spinner, styles.rowSpinner)} aria-hidden />
+                      : m.seen ? <span className={styles.readSpacer} aria-hidden /> : <span className={styles.unreadDot} aria-hidden />}
+                    <span className={styles.rowFrom}>{addresses(m.from) || tr('common.unknownSender')}</span>
+                    <span className={styles.rowTime}>{shortStamp(m.date || m.internalDate, tr)}</span>
+                  </span>
+                  <span className={styles.rowSubjectLine}>
+                    <span className={styles.rowSubject}>{m.subject || tr('common.noSubject')}</span>
+                    {m.flagged ? <Star size={14} aria-hidden className={clsx(styles.rowIcon, styles.rowIconFlagged)} /> : null}
+                    {m.hasAttachments ? <Paperclip size={14} aria-hidden className={styles.rowIcon} /> : null}
+                  </span>
+                  <span className={styles.rowPreview}>{m.preview || ''}</span>
+                  {m.seen ? null : <span className={ui.srOnly}>{tr('mail.unread')}</span>}
+                </button>
+              </li>
+            })}
           </ul>
           : null}
-      {!loading && !syncingCurrent && !folderId && !showDrafts ? <p className={styles.paneEmpty}>{tr('mail.list.selectFolder')}</p> : null}
-      {!loading && !syncingCurrent && folderId && messages.length > 0 && visibleMessages.length === 0 ? <p className={styles.paneEmpty}>{tr('mail.list.noMatches')}</p> : null}
-      {!loading && !syncingCurrent && folderId && messages.length === 0 ? <p className={styles.paneEmpty}>{tr('mail.list.noCached')}</p> : null}
+      {!loading && !syncingCurrent && !folderId && !showDrafts ? <EmptyState icon={<Folder size={20} aria-hidden />} title={tr('mail.list.selectFolder')} /> : null}
+      {!loading && !syncingCurrent && folderId && messages.length > 0 && visibleMessages.length === 0 ? <EmptyState
+        icon={<Search size={20} aria-hidden />}
+        title={tr('mail.list.noMatches')}
+        action={<Button variant="secondary" size="sm" onClick={() => setSearch('')}>{tr('mail.list.clearSearch')}</Button>}
+      /> : null}
+      {!loading && !syncingCurrent && folderId && messages.length === 0 ? <EmptyState
+        icon={<Folder size={20} aria-hidden />}
+        title={tr('mail.list.noCached')}
+        action={<Button variant="secondary" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={!currentFolder} onClick={() => { if (currentFolder) syncFolderNow(currentFolder) }}>{tr('common.refresh')}</Button>}
+      /> : null}
     </div>
   </section>
 
@@ -912,18 +952,18 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   const readingActions = draftOpen && openDraft
     ? <>
       {openDraft.kind && openDraft.kind !== 'new' && typeof openDraft.sourceMessageId === 'string' && accounts.length > 0
-        ? <Button variant="secondary" size="sm" icon={<SquarePen size={14} aria-hidden />} disabled={!!busy || openDraft.state !== 'open'} onClick={() => { reopenReplyDraft(openDraft) }}>{tr('mail.draft.continue')}</Button>
+        ? <Button variant="secondary" size="sm" icon={<SquarePen size={14} aria-hidden />} disabled={writeBusy !== '' || openDraft.state !== 'open'} onClick={() => { reopenReplyDraft(openDraft) }}>{tr('mail.draft.continue')}</Button>
         : null}
       <IconButton className={styles.headIcon} label={tr('mail.read.closeDraft')} onClick={() => { setOpenDraft(null); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
     </>
     : <>
-      <Button variant="secondary" size="sm" icon={<Sparkles size={14} aria-hidden />} disabled={!message || !!busy} aria-pressed={aiOpen || undefined} onClick={() => setAiOpen(open => !open)}>AI</Button>
-      <IconButton className={styles.headIcon} label={tr('mail.action.reply')} disabled={!message || !!busy} onClick={() => { if (message) startCompose('reply') }}><Reply size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} label={tr('mail.action.replyAll')} disabled={!message || !!busy} onClick={() => { if (message) startCompose('reply_all') }}><ReplyAll size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} label={tr('mail.action.forward')} disabled={!message || !!busy} onClick={() => { if (message) startCompose('forward') }}><Forward size={16} aria-hidden /></IconButton>
-      <IconButton className={clsx(styles.headIcon, message?.flagged && styles.rowIconFlagged)} variant={message?.flagged ? 'primary' : 'ghost'} label={message?.flagged ? tr('mail.action.unflag') : tr('mail.action.flag')} disabled={!message || !!busy} onClick={() => { void updateMessage({ flagged: !message?.flagged }) }}><Star size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} label={tr('mail.action.markUnread')} disabled={!message || !!busy} onClick={() => { void updateMessage({ seen: false }) }}><MailOpen size={16} aria-hidden /></IconButton>
-      <IconButton className={styles.headIcon} variant="danger" label={tr('mail.action.delete')} disabled={!message || !!busy} onClick={() => { if (message) void trashMessage(message.id) }}><Trash2 size={16} aria-hidden /></IconButton>
+      <Button variant="secondary" size="sm" icon={<Sparkles size={14} aria-hidden />} disabled={!message} aria-pressed={aiOpen || undefined} onClick={() => setAiOpen(open => !open)}>AI</Button>
+      <IconButton className={styles.headIcon} label={tr('mail.action.reply')} disabled={!message} onClick={() => { if (message) startCompose('reply') }}><Reply size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('mail.action.replyAll')} disabled={!message} onClick={() => { if (message) startCompose('reply_all') }}><ReplyAll size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('mail.action.forward')} disabled={!message} onClick={() => { if (message) startCompose('forward') }}><Forward size={16} aria-hidden /></IconButton>
+      <IconButton className={clsx(styles.headIcon, message?.flagged && styles.rowIconFlagged)} variant={message?.flagged ? 'primary' : 'ghost'} label={message?.flagged ? tr('mail.action.unflag') : tr('mail.action.flag')} disabled={!message || writeBusy !== ''} onClick={() => { void updateMessage({ flagged: !message?.flagged }) }}><Star size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} label={tr('mail.action.markUnread')} disabled={!message || writeBusy !== ''} onClick={() => { void updateMessage({ seen: false }) }}><MailOpen size={16} aria-hidden /></IconButton>
+      <IconButton className={styles.headIcon} variant="danger" label={tr('mail.action.delete')} disabled={!message || writeBusy !== ''} onClick={() => { if (message) void trashMessage(message.id) }}><Trash2 size={16} aria-hidden /></IconButton>
       <IconButton className={styles.headIcon} label={tr('mail.read.close')} disabled={!message} onClick={() => { clearReading(); setMobilePane('list') }}><X size={16} aria-hidden /></IconButton>
     </>
 
@@ -988,37 +1028,38 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
             ? <div key={`${opened?.message.id}-${remotePolicy}`} ref={htmlBodyRef} className={styles.htmlBody} dangerouslySetInnerHTML={{ __html: message.bodyHtml }} />
             : message.bodyText != null
               ? <pre className={clsx(styles.plainBody, styles.monoBody)}>{message.bodyText || tr('common.emptyBody')}</pre>
-              : <p className={styles.paneEmpty}>{tr('mail.read.loadingBody')}</p>}
+              : <EmptyState icon={<Mail size={20} aria-hidden />} description={tr('mail.read.loadingBody')} />}
           {attachmentList}
           {attachmentPreview}
           {annotationsPanel}
         </div></div>
         : readingLoading
           ? <div className={styles.readingScroll}><div className={styles.readingInner}><ReadingSkeleton /></div></div>
-          : <div className={styles.readingScroll}><div className={styles.readingEmpty}>
-            <span className={styles.readingEmptyIcon} aria-hidden><Mail size={28} /></span>
-            <h2 className={styles.readingEmptyTitle}>{tr('mail.read.emptyTitle')}</h2>
-            <p className={styles.readingEmptyGuide}>{tr('mail.read.emptyGuide')}</p>
-            <Button variant="secondary" size="sm" icon={<SquarePen size={14} aria-hidden />} disabled={!accounts.length} onClick={() => startCompose('new')}>{tr('mail.action.compose')}</Button>
-          </div></div>}
+          : <div className={styles.readingScroll}><EmptyState
+            className={styles.readingEmptyState}
+            icon={<Mail size={24} aria-hidden />}
+            title={tr('mail.read.emptyTitle')}
+            description={tr('mail.read.emptyGuide')}
+            action={<Button variant="secondary" size="sm" icon={<SquarePen size={14} aria-hidden />} disabled={!accounts.length} onClick={() => startCompose('new')}>{tr('mail.action.compose')}</Button>}
+          /></div>}
   </section>
 
   /** Move one message to the server's trash folder, then refresh the list. */
   const trashMessage = async (id: string): Promise<void> => {
-    if (!accountId) return
+    if (!accountId || writeRef.current) return
     const token = fresh()
-    setBusy('trash', token)
+    beginWrite('trash')
     setError('')
     try {
       await api('messages/trash', { messageIds: [id], requestId: `trash-${id}-${Date.now()}` })
-      if (!owned(token)) return
-      clearReading()
-      setMobilePane('list')
+      if (!alive.current) return
+      setMessages(old => old.filter(item => item.id !== id))
+      if (owned(token)) { clearReading(); setMobilePane('list') }
       bumpRailRefresh()
       const folder = folders.find(f => f.id === folderId)
-      if (folder) await listFolder(folder, true, true, false)
+      if (folder && owned(token)) await listFolder(folder, true, true, false)
     } catch (e) { if (owned(token)) setError(errorText(e, trRef.current)) }
-    finally { if (owned(token)) { setLoading(false); setBusy('', token) } }
+    finally { endWrite(); if (owned(token)) setLoading(false) }
   }
 
   const startCompose = (kind: 'new' | 'reply' | 'reply_all' | 'forward', draft?: { subject?: string; body?: string; blocks?: unknown; draftId?: string; revision?: number }) => {
@@ -1056,7 +1097,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     void loadAccount(accountId, token)
   }
 
-  const bootSkeleton = <div className={clsx(styles.threePane, railActive && styles.twoPane)} data-mobile-pane={mobilePane}>
+  const bootSkeleton = <div className={clsx(styles.panes, railActive ? styles.twoPane : styles.threePane)} data-mobile-pane={mobilePane}>
     <aside className={clsx(styles.pane, styles.folderPane)}>
       {paneHead(tr('mail.folders.title'))}
       <div className={styles.paneScroll}><div className={styles.folderTree}><FolderSkeleton /></div></div>
@@ -1072,6 +1113,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
   </div>
 
   return <div className={styles.page}>
+    <div className={styles.shell} data-mail-shell={railActive ? 'two-pane' : 'three-pane'}>
     <header className={styles.toolbar}>
       <div className={styles.toolbarLeft}>
         <IconButton className={clsx(styles.mobileOnly, styles.headIcon)} label={tr('mail.folders.toggle')} onClick={() => setMobilePane('folders')}><Menu size={18} aria-hidden /></IconButton>
@@ -1090,12 +1132,13 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
     {!accountsReady
       ? bootSkeleton
       : !accounts.length
-        ? <div className={styles.paneEmpty}><Mail size={24} aria-hidden /><span>{tr('mail.empty.noAccounts')}</span></div>
-        : <div className={clsx(styles.threePane, railActive && styles.twoPane)} data-mail-layout={railActive ? 'two-pane' : 'three-pane'} data-mobile-pane={mobilePane}>
+        ? <EmptyState icon={<Mail size={24} aria-hidden />} title={tr('mail.empty.noAccounts')} />
+        : <div className={clsx(styles.panes, railActive ? styles.twoPane : styles.threePane)} data-mail-layout={railActive ? 'two-pane' : 'three-pane'} data-mobile-pane={mobilePane}>
           {folderPane}
           {listPane}
           {readingPane}
         </div>}
+    </div>
 
     {aiOpen && message
       ? <AiPanel

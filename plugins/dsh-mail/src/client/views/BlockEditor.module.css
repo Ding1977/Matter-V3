@@ -221,9 +221,14 @@
 }
 
 @media (pointer: coarse) {
+  .textArea,
   .language,
   .url,
   .caption {
     font-size: 16px;
+  }
+
+  .headingArea {
+    font-size: 18px;
   }
 }

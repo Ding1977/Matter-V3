@@ -154,7 +154,7 @@ test('NotificationsTrailing renders needs-you count for ready snapshots, 99+ cap
   assert.equal(big.q('[data-needs-you-trailing="120"]')?.textContent?.includes('99+'), true)
 })
 
-test('BotDetail inline Home actions report errors with code mapping and keep the draft form', async () => {
+test('BotDetail inline computer subpage runs Home actions and reports errors with code mapping', async () => {
   let ensureCalls = 0
   let archiveCalls = 0
   const base: BotDetailDto = { id: 'b1', name: 'alpha', rev: 3, homeSessionId: 'home-1', homeSessionState: 'ready', agentPreset: 'matter-bot' }
@@ -171,15 +171,20 @@ test('BotDetail inline Home actions report errors with code mapping and keep the
     />,
   ))
   await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0) }) })
+  // Home actions live on the computer subpage.
+  await h.click(h.q('[data-settings-page="computer"]')!)
   await h.click(h.q('[data-bot-ensure-home]')!)
   await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0) }) })
   assert.equal(ensureCalls, 1)
   assert.match(h.q('[data-bot-home-error="bots/not-ready"]')?.textContent ?? '', /尚未就绪/)
+  // Inline mode has no modal layer; Escape from inside a subpage returns to the root instead of closing.
+  await h.key(h.q('[data-settings-screen]')!, 'Escape')
+  assert.equal(h.q('[data-settings-screen]')?.getAttribute('data-settings-screen'), 'root')
+  assert.ok(h.q('[data-bot-detail="b1"]') !== null)
+  // Archive still asks for confirmation before calling onArchive and reports its error.
   await h.click(h.q('[data-bot-archive]')!)
+  await h.click(h.q('[data-bot-archive-confirm]')!)
   await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0) }) })
   assert.equal(archiveCalls, 1)
   assert.match(h.q('[data-bot-home-error="bots/conflict"]')?.textContent ?? '', /保存失败：bots\/conflict/)
-  // Inline mode has no modal layer; Escape does not close it.
-  await h.key(document, 'Escape')
-  assert.ok(h.q('[data-bot-detail="b1"]') !== null)
 })

@@ -18,10 +18,9 @@ import type {
 import type { BotsStoreState, RemoteOutcome } from '../bots-store.ts'
 import type { BotsUiStore } from '../ui-store.ts'
 import { deriveIssueStateCounts, deriveNeedsYouItems, deriveRunningItems, deriveSelectedBot, type BotsPanelView } from '../ui-store.ts'
-import { safeCssColor } from '../model.ts'
 import type { SelectorHook } from '../client-types.ts'
 import type { SessionProviderLike, SessionsLike } from '../bot-chat-types.ts'
-import { avatarImageSrc, avatarInitial, avatarTone, type Translate } from '../model.ts'
+import { avatarImageSrc, avatarInitial, avatarPaint, avatarTone, type Translate } from '../model.ts'
 import { archivedBotIds, markBotArchived } from '../archive-state.ts'
 import { BotChatView, chatHostStateOf } from './BotChatView.tsx'
 import { BotDetailDialog } from './BotDetail.tsx'
@@ -268,10 +267,7 @@ export function BotsPanel({
               className={[css.avatar, css.avatarSmall, css[`avatarTone${avatarTone(chatBot.name)}` as keyof typeof css]].filter(Boolean).join(' ')}
               role="img"
               aria-label={t('bots.avatar', { name: chatBot.name })}
-              style={(() => {
-                const color = safeCssColor(chatBot.avatarColor)
-                return color === undefined ? undefined : { backgroundColor: color, color: 'var(--dsw-alias-label-on-color)' }
-              })()}
+              style={avatarImageSrc(chatBot.avatar) === undefined ? avatarPaint(chatBot.avatarColor) : undefined}
             >
               {(() => {
                 const image = avatarImageSrc(chatBot.avatar)

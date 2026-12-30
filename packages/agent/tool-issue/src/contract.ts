@@ -77,6 +77,8 @@ export const ISSUE_TOOL_PARAMETERS: readonly IssueToolParameterSpec[] = [
   { key: "areas", type: "stringArray", description: "Area values." },
   { key: "labels", type: "stringArray", description: "Free labels." },
   { key: "assignees", type: "stringArray", description: "Assignee member ids." },
+  { key: "assigneeId", type: "string", description: "Filter list to work items assigned to this member id." },
+  { key: "ids", type: "stringArray", description: "Fetch a bounded batch of work items by id." },
   { key: "md", type: "string", description: "Body Markdown for create/updateContent." },
   { key: "baseRev", type: "integer", description: "Metadata revision for update/status." },
   { key: "baseContentRev", type: "integer", description: "Content revision for updateContent." },
@@ -89,6 +91,7 @@ export const ISSUE_TOOL_PARAMETERS: readonly IssueToolParameterSpec[] = [
 export const ISSUE_TOOL_DESCRIPTION =
   "Work items: search/list, read, create, update fields, update the body, or change status. "
   + "Writes go to local Matter first and GitHub mirroring is asynchronous. "
+  + "List supports project, status, assignee and text filters; pass ids to fetch a batch without N+1 calls. "
   + "Use list first to avoid duplicates, and call create only when the user explicitly asks to record or confirm a requirement. "
   + "Pass a stable requestId per logical intent (retrying with it returns the first work item), put source references as literal keys in md, and assign with assignees."
 

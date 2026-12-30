@@ -220,6 +220,46 @@ describe("mcp authorization", () => {
     expect(JSON.parse(after.text)).toEqual([])
     host.db.close()
   })
+
+  it("lets a scoped writer append bot timeline entries but refuses a read-only token", () => {
+    const host = createHost()
+    callTool(host, "matter_issue", {
+      action: "create", requestId: "timeline-issue", title: "Timeline", issueType: "task",
+    })
+    const append = {
+      action: "append", issueId: "ISS-1", requestId: "step-request", sourceKind: "dsh-todo",
+      sourceId: "orca:bot:1", event: "bots/step",
+      payload: {
+        sourceKind: "dsh-todo", sourceId: "orca:bot:1", content: "Read the work item",
+        status: "active", sessionId: "orca:bot", seq: 1, index: 0, at: 1_000,
+      },
+    }
+
+    host.setToken(host.tokens.readOnly)
+    const denied = payloadOf(callTool(host, "matter_timeline", append))
+    expect(denied.isError).toBe(true)
+    expect(denied.text).toMatch(/token scope does not grant issue.write/)
+
+    host.setToken(host.tokens.scopedWrite)
+    const written = payloadOf(callTool(host, "matter_timeline", append))
+    expect(written.isError).toBe(false)
+    expect(JSON.parse(written.text)).toMatchObject({
+      issueId: "ISS-1", event: "bots/step", actorId: "USR-1", duplicate: false,
+    })
+
+    const replay = payloadOf(callTool(host, "matter_timeline", append))
+    expect(replay.isError).toBe(false)
+    expect(JSON.parse(replay.text)).toMatchObject({ duplicate: true, issueId: "ISS-1" })
+
+    host.setToken(host.tokens.scopedRead)
+    expect(payloadOf(callTool(host, "matter_timeline", {
+      action: "list", subjectKind: "issue", subjectId: "ISS-1",
+    })).isError).toBe(false)
+    expect(host.db.read(tx => tx.activity.list("issue", "ISS-1"))).toEqual(expect.arrayContaining([
+      expect.objectContaining({ event: "bots/step", actorId: "USR-1", entityId: "ISS-1" }),
+    ]))
+    host.db.close()
+  })
 })
 
 describe("mcp tools", () => {
@@ -286,6 +326,32 @@ describe("mcp tools", () => {
     for (const key of ["priority", "kind", "projectId", "parentId", "milestone", "startDate", "dueDate"]) {
       expect(issue).not.toHaveProperty(key)
     }
+    host.db.close()
+  })
+
+  it("filters work items by assignee and fetches an id batch without extra calls", () => {
+    const host = createHost()
+    callTool(host, "matter_issue", {
+      action: "create", requestId: "batch-1", title: "First", issueType: "task", assignees: ["USR-1"],
+    })
+    callTool(host, "matter_issue", {
+      action: "create", requestId: "batch-2", title: "Second", issueType: "task",
+    })
+    callTool(host, "matter_issue", {
+      action: "create", requestId: "batch-3", title: "Third", issueType: "task", assignees: ["USR-1"],
+    })
+
+    const byAssignee = payloadOf(callTool(host, "matter_issue", {
+      action: "list", status: "todo", assigneeId: "USR-1",
+    }))
+    expect(byAssignee.isError).toBe(false)
+    expect(JSON.parse(byAssignee.text).map((issue: { readonly id: string }) => issue.id)).toEqual(["ISS-1", "ISS-3"])
+
+    const batch = payloadOf(callTool(host, "matter_issue", {
+      action: "list", ids: ["ISS-1", "ISS-3"], assigneeId: "USR-1",
+    }))
+    expect(batch.isError).toBe(false)
+    expect(JSON.parse(batch.text).map((issue: { readonly id: string }) => issue.id)).toEqual(["ISS-1", "ISS-3"])
     host.db.close()
   })
 

@@ -40,7 +40,7 @@ Orca 不是本协议面的直连客户端：其 Matter v3 启动器插件只启�
 
 **`matter_watch` 复用事件流游标。** `action: "poll"` 调 `createEventStream(db).poll({ since, limit, visible })` 返回 `{ events, next, reset }`；`since` 默认 0 且按非负整数取整，`limit` 默认 50 并钳制在 1–200；权限是 `resource.view`，viewer 可拉取。`visible` 与 SSE / DSH Remote 流一致：按频道参与关系、团队作用域与私有文档授权 / 角色判定过滤事件；被过滤事件仍推进 `next`。同一 `since` 重试是幂等只读；请求失败时调用方不推进游标。游标过期按 `reset: true` 且 `next: 0` 返回，调用方全量刷新后从 0（保留下界）恢复。
 
-**反向创建复用既有工具。** Orca 桥接 Bot 用 `matter_issue/create`（稳定 `requestId` 幂等，`assignees` 指派）、`matter_comment/create`（来源键评论）、`matter_channel/request` + `linkIssue`（`DSP-<n>` 与 `linkedIssueId`）与 `matter_watch/poll` 回拉；Matter 不新增 Orca 专用字段或专用工具，跨系统引用以原生键字面量写在正文/评论或结构化引用中，契约与执行步骤见 [Orca 互通](orca-interop.md) 与 [反向创建操作指南](../cookbook/orca-matter-reverse-sync.md)。
+**反向创建复用既有工具。** Orca 桥接 Bot 用 `matter_issue/create`（稳定 `requestId` 幂等，`assignees` 指派）、`matter_comment/create`（来源键评论）、`matter_channel/request` + `linkIssue`（`DSP-<n>` 与 `linkedIssueId`）与 `matter_watch/poll` 回拉；`matter_timeline/append` 复用 Matter 的 `appendBotTimeline`，写入六类 `bots/*` 事件并保留 actor、双幂等与二级状态。Matter 不新增 Orca 专用字段或专用工具，跨系统引用以原生键字面量写在正文/评论或结构化引用中，契约与执行步骤见 [Orca 互通](orca-interop.md) 与 [反向创建操作指南](../cookbook/orca-matter-reverse-sync.md)。
 
 **`matter_issue` 是本地优先工具面。** `@matter/tool-issue` 拥有参数/权限契约与 `runIssueAction`：统一处理参数校验、本地 `createIssue` / `updateIssue` / `updateIssueContent` / `setIssueStatus`、outbox 与模型摘要；MCP handler 只做 PAT 鉴权与权限判定，DSH native host 只做 `ToolRunContext` 身份、schema 与工具注册。两端不直写数据库、不等待 GitHub。
 

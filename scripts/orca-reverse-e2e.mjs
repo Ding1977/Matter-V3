@@ -17,7 +17,7 @@ if (!Number.isInteger(port) || port <= 0 || reservedPorts.has(port)) {
   process.stderr.write(`refusing port ${String(process.env.MATTER_REVERSE_PORT)}; use a free loopback port other than 3211, 63564 or 34871\n`)
   process.exit(1)
 }
-const bridgePath = process.env.MATTER_MCP_BRIDGE ?? "/Users/dylan/.orca/bots/linmo/skills/matter-mcp-bridge/bridge.mjs"
+const bridgePath = process.env.MATTER_MCP_BRIDGE ?? join(repoRoot, "scripts/matter-mcp-bridge.mjs")
 const serverCli = join(repoRoot, "packages/api/matter-server/src/cli.ts")
 const tmp = mkdtempSync(join(tmpdir(), "matter-orca-reverse-"))
 const dbFile = join(tmp, "matter.sqlite")
@@ -153,6 +153,18 @@ try {
   check("重试后工单列表只有 1 条", listedIssues.length === 1, `count=${listedIssues.length}`)
   const issueView = await tool("matter_issue", { action: "get", issueId: "ISS-1" })
   check("工单读回指派人与 Orca 来源引用", issueView.assignees.includes(workerUserId) && issueView.issue.md.includes(itemRef), `assignees=${JSON.stringify(issueView.assignees)}`)
+  const timelineArgs = {
+    action: "append", issueId: "ISS-1", requestId: "orca:item:uid-e2e:timeline-step",
+    sourceKind: "dsh-todo", sourceId: "orca:item:uid-e2e:step", event: "bots/step",
+    payload: {
+      sourceKind: "dsh-todo", sourceId: "orca:item:uid-e2e:step", content: "同步 Matter 工单",
+      status: "done", sessionId: "orca:item:uid-e2e", seq: 1, index: 0, at: Date.now(),
+    },
+  }
+  const step = await tool("matter_timeline", timelineArgs)
+  check("matter_timeline/append 写入 bot step", step.event === "bots/step" && step.duplicate === false && step.actorId === bridgeUserId, `actor=${step.actorId}`)
+  const retriedStep = await tool("matter_timeline", timelineArgs)
+  check("同一 requestId 重试返回同一条 bot step", retriedStep.duplicate === true && retriedStep.seq === step.seq, `seq=${retriedStep.seq}`)
 
   // 2. Source comment carries the Orca item literal.
   const commentArgs = { action: "create", entityKind: "issue", entityId: "ISS-1", text: `来源追踪：${itemRef} · requestId=${issueRequestId}`, requestId: "orca:item:uid-e2e:source-comment" }

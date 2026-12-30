@@ -8,6 +8,15 @@
   name: '@deepseek-ai/dsh-client-ui-sidebar'
   disabled: !!js "process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'"
 
+# Rail-only layout fork (same switch): the official ui-layout row is
+# point-disabled and the local fork row points at the fork's host entry. The
+# fork's client bundle keeps the official ModuleLoader id
+# `@deepseek-ai/dsh-client-ui-layout`, so every `dsh.client.inject` consumer,
+# the boot graph row, and `ctx.layout` resolve without changes.
+- id: ui-layout
+  name: '@deepseek-ai/dsh-client-ui-layout'
+  disabled: !!js "process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'"
+
 # Matter Bots bundle layer: the host skeleton plus two static agent presets.
 # `matter-bot` (renamed from `matter` in v1 R1) and `matter-worker` publish
 # names, so they appear in the Custom group and never change the deployment
@@ -18,6 +27,10 @@
 - insert:
     - id: ui-sidebar-two-column
       name: './fork/ui-sidebar/lib/index.js'
+      disabled: !!js "process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'"
+
+    - id: ui-layout-two-column
+      name: './fork/ui-layout/lib/index.js'
       disabled: !!js "process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'"
 
     - id: dsh-bots

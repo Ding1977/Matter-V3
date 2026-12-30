@@ -48,11 +48,12 @@ function rowById(rows: Array<Record<string, unknown>>, id: string): Record<strin
   return row as Record<string, any>
 }
 
-test('cordis.patch.yml inserts the two-column sidebar fork, host row, and two static presets', () => {
+test('cordis.patch.yml inserts the two-column sidebar fork, rail-only layout fork, host row, and two static presets', () => {
   const rows = loadPatch()
-  assert.deepEqual(rows.map((row) => row.id), ['ui-sidebar-two-column', 'dsh-bots', 'preset-matter-bot', 'preset-matter-worker'])
+  assert.deepEqual(rows.map((row) => row.id), ['ui-sidebar-two-column', 'ui-layout-two-column', 'dsh-bots', 'preset-matter-bot', 'preset-matter-worker'])
 
-  const forkRow = rowById(loadRows().flatMap(e => Array.isArray(e.insert) ? e.insert as Array<Record<string, unknown>> : []), 'ui-sidebar-two-column')
+  const inserted = loadRows().flatMap(e => Array.isArray(e.insert) ? e.insert as Array<Record<string, unknown>> : [])
+  const forkRow = rowById(inserted, 'ui-sidebar-two-column')
   assert.equal(forkRow.name, './fork/ui-sidebar/lib/index.js')
   assert.deepEqual(forkRow.disabled, { js: "process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'" })
 
@@ -61,12 +62,21 @@ test('cordis.patch.yml inserts the two-column sidebar fork, host row, and two st
   assert.equal(official.name, '@deepseek-ai/dsh-client-ui-sidebar')
   assert.deepEqual(official.disabled, { js: "process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'" })
 
-  const pluginRow = rows[1]
+  // Rail-only layout fork: the official ui-layout row is point-disabled by the same switch and the fork row
+  // inserts under a new cordis id; its client bundle keeps the official package id so inject consumers resolve.
+  const layoutFork = rowById(inserted, 'ui-layout-two-column')
+  assert.equal(layoutFork.name, './fork/ui-layout/lib/index.js')
+  assert.deepEqual(layoutFork.disabled, { js: "process.env.DSH_BOTS_SIDEBAR_SHELL === 'official'" })
+  const officialLayout = rowById(loadRows(), 'ui-layout')
+  assert.equal(officialLayout.name, '@deepseek-ai/dsh-client-ui-layout')
+  assert.deepEqual(officialLayout.disabled, { js: "process.env.DSH_BOTS_SIDEBAR_SHELL !== 'official'" })
+
+  const pluginRow = rows[2]
   assert.ok(pluginRow)
   assert.equal(pluginRow.name, '@matter/dsh-bots')
   assert.deepEqual(pluginRow.config, {})
 
-  const presets = rows.slice(2)
+  const presets = rows.slice(3)
   for (const row of presets) assert.equal(row.name, '@deepseek-ai/dsh-agent-preset')
   const matter = presets[0]
   const worker = presets[1]
@@ -88,7 +98,7 @@ test('cordis.patch.yml inserts the two-column sidebar fork, host row, and two st
 })
 
 test('matter-bot preset mounts the preset-tools row and has no session subagent tools', () => {
-  const matter = loadPatch()[2]
+  const matter = loadPatch()[3]
   assert.ok(matter?.config)
   const plugins = matter.config.plugins as PresetPlugin[]
   assert.ok(Array.isArray(plugins))
@@ -126,7 +136,7 @@ test('matter-bot preset mounts the preset-tools row and has no session subagent 
 })
 
 test('matter-worker preset declares execution tools without delegation', () => {
-  const worker = loadPatch()[3]
+  const worker = loadPatch()[4]
   assert.ok(worker?.config)
   const plugins = worker.config.plugins as PresetPlugin[]
   assert.ok(Array.isArray(plugins))

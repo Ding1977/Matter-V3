@@ -1,7 +1,8 @@
 /**
  * Build @matter/dsh-bots: Typert artifacts, host TypeScript output, the
  * browser Client bundle registered with DSH's module loader, and the bundled
- * two-column sidebar fork (`@matter/ui-sidebar-two-column`).
+ * two-column sidebar fork (`@matter/ui-sidebar-two-column`) plus its rail-only
+ * layout fork (`@matter/ui-layout-two-column`, bundle id `@deepseek-ai/dsh-client-ui-layout`).
  *
  * The Client bundle is self-contained CJS: React and the official shared
  * primitives (`@deepseek-ai/dsh-client-ui-primitives/client`) are supplied by
@@ -124,8 +125,10 @@ const source = `window.__ModuleLoader__.load({id:${JSON.stringify('@matter/dsh-b
 await mkdir(p('lib'), { recursive: true })
 await writeFile(p('lib/client.js'), source, 'utf8')
 
-// Bundled two-column sidebar fork (`@matter/ui-sidebar-two-column`): built with
-// the same CSS Modules/provenance rules so the bundle patch can insert its row.
+// Bundled two-column sidebar fork (`@matter/ui-sidebar-two-column`) and its
+// rail-only layout fork (`@deepseek-ai/dsh-client-ui-layout` module id): built
+// with the same CSS Modules/provenance rules so the bundle patch inserts both rows.
 execFileSync(process.execPath, [p('fork/ui-sidebar/scripts/build.mjs')], { cwd: pluginRoot, stdio: 'inherit' })
+execFileSync(process.execPath, [p('fork/ui-layout/scripts/build.mjs')], { cwd: pluginRoot, stdio: 'inherit' })
 
 process.stdout.write(`build: host + Typert artifacts + client face (${(source.length / 1024).toFixed(0)} KiB, ${stylesheets.size} stylesheet(s)) + fork\n`)

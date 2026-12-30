@@ -28,10 +28,6 @@ const GET = `
 SELECT id, workspace_id, name, type, options_json, position, created_at
 FROM issue_property WHERE id = ?
 `
-const FIND_BY_NAME = `
-SELECT id, workspace_id, name, type, options_json, position, created_at
-FROM issue_property WHERE workspace_id = ? AND name = ?
-`
 const UPDATE_DEFINITION = "UPDATE issue_property SET type = ?, options_json = ? WHERE workspace_id = ? AND id = ?"
 const REMOVE_VALUES = "DELETE FROM issue_property_value WHERE property_id = ?"
 const REMOVE = "DELETE FROM issue_property WHERE workspace_id = ? AND id = ?"
@@ -93,10 +89,6 @@ export function createIssuePropertyStore(prepare: Prepare): IssuePropertyStore {
     list: (workspaceId) => prepare(LIST).all(workspaceId).map(row => propertyRow(row as Record<string, unknown>)),
     get: (id) => {
       const row = prepare(GET).get(id)
-      return row === undefined ? undefined : propertyRow(row as Record<string, unknown>)
-    },
-    findByName: (workspaceId, name) => {
-      const row = prepare(FIND_BY_NAME).get(workspaceId, name)
       return row === undefined ? undefined : propertyRow(row as Record<string, unknown>)
     },
     insert: (record) => {

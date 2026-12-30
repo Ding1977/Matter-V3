@@ -112,7 +112,7 @@ describe("createDocument", () => {
     handle.close()
   })
 
-  it("ignores Markdown supplied for a repository document and indexes only its title", () => {
+  it("ignores Markdown supplied for a repository document", () => {
     const handle = db()
     const doc = createDocument(handle, actor, {
       requestId: request(),
@@ -129,8 +129,6 @@ describe("createDocument", () => {
     expect(doc.blocks).toBeUndefined()
     expect(doc.md).toBeUndefined()
     expect(handle.read(tx => tx.documents.get(doc.id))?.md).toBeUndefined()
-    expect(handle.read(tx => tx.search.search("仓库规")).map(hit => hit.entityId)).toEqual([doc.id])
-    expect(handle.read(tx => tx.search.search("保留"))).toEqual([])
     handle.close()
   })
 

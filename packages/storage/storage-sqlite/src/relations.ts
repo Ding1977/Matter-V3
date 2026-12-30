@@ -33,22 +33,10 @@ INSERT INTO entity_relation (
 
 const GET = `SELECT ${COLUMNS} FROM entity_relation WHERE id = ?`
 
-const FIND_LIVE = `
-SELECT ${COLUMNS} FROM entity_relation
-WHERE workspace_id = ? AND source_kind = ? AND source_id = ? AND target_kind = ? AND target_id = ?
-  AND relation_type = ? AND origin = ? AND deleted_at IS NULL
-`
-
 const LIST_FOR_ENTITY = `
 SELECT ${COLUMNS} FROM entity_relation
 WHERE workspace_id = ? AND deleted_at IS NULL
   AND ((source_kind = ? AND source_id = ?) OR (target_kind = ? AND target_id = ?))
-ORDER BY created_at ASC, id ASC
-`
-
-const LIST = `
-SELECT ${COLUMNS} FROM entity_relation
-WHERE workspace_id = ? AND deleted_at IS NULL
 ORDER BY created_at ASC, id ASC
 `
 
@@ -89,14 +77,9 @@ export function createEntityRelationStore(prepare: Prepare): EntityRelationStore
       const row = prepare(GET).get(id)
       return row === undefined ? undefined : relationRow(row)
     },
-    findLive: (workspaceId, sourceKind, sourceId, targetKind, targetId, relationType, origin) => {
-      const row = prepare(FIND_LIVE).get(workspaceId, sourceKind, sourceId, targetKind, targetId, relationType, origin)
-      return row === undefined ? undefined : relationRow(row)
-    },
     listForEntity: (workspaceId, kind, id) => prepare(LIST_FOR_ENTITY)
       .all(workspaceId, kind, id, kind, id)
       .map(row => relationRow(row)),
-    list: workspaceId => prepare(LIST).all(workspaceId).map(row => relationRow(row)),
     softDelete: (id, deletedAt) => Number(prepare(SOFT_DELETE).run(deletedAt, id).changes) > 0,
   }
 }

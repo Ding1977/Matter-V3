@@ -215,19 +215,7 @@ export interface SearchDocument {
   readonly body: string
 }
 
-/** One search result. */
-export interface SearchHit {
-  /** Entity family. */
-  readonly entityKind: string
-  /** Entity id inside that family. */
-  readonly entityId: string
-  /** Matched title. */
-  readonly title: string
-  /** Around-match text excerpt. */
-  readonly excerpt: string
-}
-
-/** Search over indexed titles and bodies, tolerant of Chinese substrings. */
+/** Full-text index maintenance over entity titles and bodies. */
 export interface SearchStore {
   /**
    * Insert or replace one document's index entry.
@@ -240,13 +228,6 @@ export interface SearchStore {
    * @param entityId - entity id inside that family.
    */
   remove(entityKind: string, entityId: string): void
-  /**
-   * Search titles and bodies.
-   * @param query - user text; one- and two-character queries fall back to a substring scan.
-   * @param options - optional entity-family filter and row limit.
-   * @returns ranked hits, best first.
-   */
-  search(query: string, options?: { readonly entityKind?: string; readonly limit?: number }): readonly SearchHit[]
 }
 
 /** The repository set one transaction can reach. */
@@ -997,14 +978,6 @@ export interface DocumentStore {
    */
   listByRepo(workspaceId: string, repoId: string): readonly DocumentRecord[]
   /**
-   * Read one live document by its repository path.
-   * @param workspaceId - owning workspace.
-   * @param repoId - repository identity.
-   * @param repoPath - path inside the repository.
-   * @returns the node, or `undefined`.
-   */
-  findByRepoPath(workspaceId: string, repoId: string, repoPath: string): DocumentRecord | undefined
-  /**
    * List a workspace's nodes in path order.
    * @param workspaceId - owning workspace.
    * @param options - include soft-deleted nodes.
@@ -1040,11 +1013,6 @@ export interface DocumentStore {
    * @param deletedAt - soft-delete instant.
    */
   softDelete(id: string, deletedAt: number): void
-  /**
-   * Rewrite materialized paths after a structural move.
-   * @param updates - id to new path pairs.
-   */
-  writePaths(updates: readonly { readonly id: string; readonly path: string }[]): void
 }
 
 
@@ -1248,12 +1216,8 @@ export interface EntityRelationStore {
   insert(record: EntityRelationInsert): void
   /** Read one relation, soft-deleted included. */
   get(id: string): EntityRelationRecord | undefined
-  /** Find a live duplicate edge. */
-  findLive(workspaceId: string, sourceKind: string, sourceId: string, targetKind: string, targetId: string, relationType: string, origin: string): EntityRelationRecord | undefined
   /** List live relations touching one entity on either side. */
   listForEntity(workspaceId: string, kind: string, id: string): readonly EntityRelationRecord[]
-  /** List every live relation in a workspace. */
-  list(workspaceId: string): readonly EntityRelationRecord[]
   /** Soft-delete one relation. */
   softDelete(id: string, deletedAt: number): boolean
 }
@@ -1412,13 +1376,6 @@ export interface IssuePropertyStore {
    * @returns the property, or `undefined`.
    */
   get(id: string): IssuePropertyRecord | undefined
-  /**
-   * Find a property by exact name.
-   * @param workspaceId - owning workspace.
-   * @param name - property name.
-   * @returns the property, or `undefined`.
-   */
-  findByName(workspaceId: string, name: string): IssuePropertyRecord | undefined
   /**
    * Insert one property.
    * @param record - row fields.
@@ -1582,9 +1539,6 @@ export interface BackupResult {  /** Absolute path of the written copy. */
   readonly at: number
 }
 
-/** Listener invoked after a top-level transaction commits. */
-export type CommitListener = (outboxSeqs: readonly number[]) => void
-
 /** Server-side database handle. */
 export interface MatterDb {
   /**
@@ -1616,12 +1570,6 @@ export interface MatterDb {
    * @returns `ok`, or the checker's complaint.
    */
   integrity(path?: string): string
-  /**
-   * Observe commits, receiving the outbox sequences written by each one.
-   * @param listener - called after commit, never inside the transaction.
-   * @returns the disposer that stops observation.
-   */
-  onCommitted(listener: CommitListener): () => void
   /** Close the connection; further calls fail with `storage/closed`. */
   close(): void
 }
@@ -1854,12 +1802,6 @@ export interface ChannelWorkerStore {
    * @returns the worker row, or `undefined`.
    */
   get(workspaceId: string, memberId: string): ChannelWorkerRecord | undefined
-  /**
-   * List workers in one workspace.
-   * @param workspaceId - owning workspace.
-   * @returns rows in registration order.
-   */
-  list(workspaceId: string): readonly ChannelWorkerRecord[]
 }
 
 /** One one-time Agent onboarding code; only its hash is stored. */
@@ -1928,13 +1870,6 @@ export interface SessionLinkStore {
    * @returns links in creation order.
    */
   listByIssue(workspaceId: string, issueId: string): readonly SessionLinkRecord[]
-  /**
-   * List links reported by one handoff.
-   * @param workspaceId - owning workspace.
-   * @param handoffId - channel handoff id.
-   * @returns links in creation order.
-   */
-  listByHandoff(workspaceId: string, handoffId: string): readonly SessionLinkRecord[]
 }
 
 /** Workspace and membership persistence. */

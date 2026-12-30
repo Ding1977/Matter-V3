@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { createAgentChannelService, type ChannelMember } from "@matter/agent-channel"
 import { openMatterDb } from "@matter/storage-sqlite"
 import type { MatterDb } from "@matter/storage"
-import { apply, AgentChannelRemoteService } from "../src/index.ts"
+import { apply, AgentChannelControllerService, AgentChannelRemoteService } from "../src/index.ts"
 
 const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -170,7 +170,7 @@ describe("matterChannels Remote gateway", () => {
     await expect(foreign.list()).rejects.toMatchObject({ code: "channel/failure" })
     // A throwing resolver is treated as unauthenticated rather than escaping an arbitrary error through the gateway.
     const isolated = new Context()
-    const direct = new AgentChannelRemoteService(isolated, createAgentChannelService(db, { workspaceId: "WS-1" }), () => { throw new Error("identity backend unavailable") })
+    const direct = new AgentChannelRemoteService(isolated, new AgentChannelControllerService(db, { workspaceId: "WS-1" }), () => { throw new Error("identity backend unavailable") })
     await expect(direct.list()).rejects.toMatchObject({ code: "channel/failure", details: { domainCode: "channel/forbidden" } })
     db.close()
   })

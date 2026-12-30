@@ -13,6 +13,7 @@
  * @module @matter/realtime-controller/service
  */
 
+import { channelEntityVisible } from "@matter/agent-channel"
 import { createEventStream, type MatterEvent } from "@matter/events"
 import type { MatterDb } from "@matter/storage"
 import type { EventFrameDto } from "./dto.ts"
@@ -52,22 +53,7 @@ export class RealtimeService {
    * @returns whether the member may receive this event.
    */
   canSeeChannelEvent(event: MatterEvent, memberId: string): boolean {
-    if (event.entity.kind === "channel") {
-      return this.db.read(tx => tx.channelParticipants.get(event.entity.id, memberId) !== undefined)
-    }
-    if (event.entity.kind === "message") {
-      return this.db.read((tx) => {
-        const message = tx.channelMessages.get(event.entity.id)
-        return message !== undefined && tx.channelParticipants.get(message.channelId, memberId) !== undefined
-      })
-    }
-    if (event.entity.kind === "handoff") {
-      return this.db.read((tx) => {
-        const handoff = tx.channelHandoffs.get(event.entity.id)
-        return handoff !== undefined && tx.channelParticipants.get(handoff.channelId, memberId) !== undefined
-      })
-    }
-    return true
+    return channelEntityVisible(this.db, memberId, event.entity)
   }
 
   /**

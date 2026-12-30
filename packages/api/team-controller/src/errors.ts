@@ -5,13 +5,10 @@
  */
 
 import { StorageError } from "@matter/storage"
+import type { RemoteFailure } from "@matter/matter-http-client"
 
 /** Protocol-neutral failure returned over any Matter transport. */
-export interface TeamFailure {
-  readonly code: string
-  readonly message: string
-  readonly details: Record<string, unknown>
-}
+export type TeamFailure = RemoteFailure
 
 /** Authorization or governance failure raised by the team controller. */
 export class TeamError extends Error {

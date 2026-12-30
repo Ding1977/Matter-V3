@@ -89,7 +89,7 @@ plugins/dsh-mail/
 │   │   └── routes/       按资源拆分的路由与入参 schema
 │   ├── ai/               AI provider 接缝、DSH LLM 适配与邮件提示词
 │   ├── domain/           纯契约：类型、校验、错误、块树辅助、预览投影
-│   ├── vendor/blocks/    插件内 Matter 块树子集（schema、校验、Markdown 投影、邮件 HTML 渲染器）
+│   ├── vendor/blocks/    插件内 Matter 块树拷贝（schema、校验、Markdown 投影、邮件 HTML 渲染器）；与 `@matter/blocks` 逐字一致，由 `verify-blocks-vendor-drift` 门禁守护；有意不含 Markdown 解析、引用抽取与块版本兼容读层
 │   ├── storage/
 │   │   ├── port.ts       仓储接口；业务只依赖它
 │   │   └── sqlite.ts     语句、迁移（含 user_version=4 块树列）、附件文件；唯一写 SQL 的地方

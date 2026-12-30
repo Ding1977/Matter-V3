@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  avatarImageSrc, avatarInitial, avatarTone, botChatTime, botRowTime, buildBotsView, buildWorkersByBot,
-  filterBots, formatRelativeTime, safeCssColor, truncateText, visibleWorkers,
+  agentModelLabel, avatarImageSrc, avatarInitial, avatarPaint, avatarTone, botChatTime, botRowTime, buildBotsView,
+  buildWorkersByBot, computerLabel, filterBots, formatRelativeTime, parseSoulPreview, permissionModeLabel,
+  safeCssColor, truncateText, visibleWorkers,
 } from '../src/client/model.ts'
 import { en, zh, createTranslator } from '../src/client/locales.ts'
 import type { BotSummaryDto, BotsSnapshotDto, WorkerRunDto } from '../src/shared/remote-types.ts'
@@ -60,6 +61,79 @@ test('avatar helpers accept only web/data image sources and safe CSS colors', ()
   assert.equal(safeCssColor(undefined), undefined)
   assert.equal(avatarTone('alpha'), avatarTone('alpha'))
   assert.ok(avatarTone('alpha') >= 0 && avatarTone('alpha') < 5)
+})
+
+function luminanceOf(rgb: readonly [number, number, number]): number {
+  const linear = (channel: number): number => {
+    const value = channel / 255
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
+}
+
+function contrastOfRgb(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+  const la = luminanceOf(a)
+  const lb = luminanceOf(b)
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+
+function rgbOf(paint: { readonly backgroundColor: string }): [number, number, number] {
+  const match = /rgb\((\d+), (\d+), (\d+)\)/.exec(paint.backgroundColor)
+  assert.ok(match !== null, paint.backgroundColor)
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+test('avatarPaint picks dark text on light fills, white on dark fills, and adjusts mid-tones to 4.5:1', () => {
+  assert.equal(avatarPaint(undefined), undefined)
+  assert.equal(avatarPaint('not-a-color;'), undefined)
+
+  const light = avatarPaint('#e0e7ff')!
+  assert.equal(light.color, 'var(--dsw-static-neutral-bluish-1000)')
+  assert.deepEqual(rgbOf(light), [224, 231, 255])
+  assert.ok(contrastOfRgb(rgbOf(light), [15, 17, 21]) >= 4.5)
+
+  const dark = avatarPaint('#1e3a8a')!
+  assert.equal(dark.color, 'var(--dsw-static-neutral-bluish-00)')
+  assert.deepEqual(rgbOf(dark), [30, 58, 138])
+  assert.ok(contrastOfRgb(rgbOf(dark), [255, 255, 255]) >= 4.5)
+
+  // Mid-tone fills are nudged slightly so the chosen foreground still reaches 4.5:1.
+  const mid = avatarPaint('#4f6df5')!
+  const midRgb = rgbOf(mid)
+  const midFg: readonly [number, number, number] = mid.color === 'var(--dsw-static-neutral-bluish-00)' ? [255, 255, 255] : [15, 17, 21]
+  assert.ok(contrastOfRgb(midRgb, midFg) >= 4.5, `${midRgb} vs ${midFg}`)
+  assert.ok(Math.abs(midRgb[2] - 245) < 20)
+
+  assert.equal(avatarPaint('rgb(224, 231, 255)')?.color, 'var(--dsw-static-neutral-bluish-1000)')
+  assert.equal(avatarPaint('hsl(0, 100%, 50%)')?.color, 'var(--dsw-static-neutral-bluish-1000)')
+})
+
+test('parseSoulPreview renders headings, paragraphs, and lists and hides template placeholders', () => {
+  assert.equal(parseSoulPreview(undefined), undefined)
+  assert.equal(parseSoulPreview('# Soul'), undefined)
+  assert.equal(parseSoulPreview('# 灵魂\n\n—'), undefined)
+  assert.equal(parseSoulPreview('---\n***'), undefined)
+
+  const blocks = parseSoulPreview([
+    '# 灵魂',
+    '',
+    '你是 Aurora，负责整理发版清单。',
+    '',
+    '## 做事方式',
+    '- 先给结论，再给依据。',
+    '- 拿不准就提问。',
+    '',
+    '1. 第一步',
+    '2. 第二步',
+  ].join('\n'))
+  assert.ok(blocks !== undefined)
+  assert.deepEqual(blocks, [
+    { kind: 'heading', level: 1, text: '灵魂' },
+    { kind: 'paragraph', text: '你是 Aurora，负责整理发版清单。' },
+    { kind: 'heading', level: 2, text: '做事方式' },
+    { kind: 'list', ordered: false, items: ['先给结论，再给依据。', '拿不准就提问。'] },
+    { kind: 'list', ordered: true, items: ['第一步', '第二步'] },
+  ])
 })
 
 function bot(id: string, patch: Partial<BotSummaryDto> = {}): BotSummaryDto {
@@ -151,4 +225,24 @@ test('locale banks cover the same keys and interpolate parameters', () => {
   assert.equal(t('bots.needsYou.waited', { label: '2小时' }), '已等 2小时')
   assert.equal(ten('bots.needsYou.waited', { label: '2h' }), 'Waiting 2h')
   assert.equal(t('missing.key'), 'missing.key')
+})
+
+test('settings row helpers map permission modes, computers, and agent·model values', () => {
+  assert.equal(permissionModeLabel('full-access', t), '完全访问')
+  assert.equal(permissionModeLabel('read-only', t), '只读')
+  assert.equal(permissionModeLabel('workspace-write', ten), 'Workspace write')
+  // Unknown values pass through verbatim; absent/blank modes are undefined.
+  assert.equal(permissionModeLabel('custom-mode', t), 'custom-mode')
+  assert.equal(permissionModeLabel(undefined, t), undefined)
+  assert.equal(permissionModeLabel('  ', t), undefined)
+  assert.equal(computerLabel(undefined, t), '本机 Mac')
+  assert.equal(computerLabel('', t), '本机 Mac')
+  assert.equal(computerLabel('local', t), '本机 Mac')
+  assert.equal(computerLabel('ssh:dev-box', t), 'ssh:dev-box')
+  assert.equal(agentModelLabel({ agent: 'Matter 模式', model: 'deepseek/chat' }, t), 'Matter 模式 · deepseek/chat')
+  assert.equal(agentModelLabel({ agentPreset: 'matter', model: 'm' }, t), 'matter · m')
+  assert.equal(agentModelLabel({ agent: 'Matter 模式' }, t), 'Matter 模式')
+  assert.equal(agentModelLabel({ model: 'm' }, t), 'm')
+  assert.equal(agentModelLabel({}, t), '默认')
+  assert.equal(agentModelLabel({ agent: 'Agent', launch: { model: 'launch-model' } }, ten), 'Agent · launch-model')
 })

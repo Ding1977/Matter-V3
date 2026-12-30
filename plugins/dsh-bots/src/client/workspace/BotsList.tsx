@@ -11,10 +11,10 @@ import type { BotSummaryDto } from '../../shared/remote-types.ts'
 import {
   avatarImageSrc,
   avatarInitial,
+  avatarPaint,
   avatarTone,
   botRowTime,
   formatRelativeTime,
-  safeCssColor,
   truncateText,
   type Translate,
 } from '../model.ts'
@@ -35,7 +35,7 @@ export interface BotRowProps {
 /** One Bot row: whole-row click opens the chat; the only icon button is 「⋯」. */
 export function BotRow({ bot, selected, now, t, onSelect, menu, running = false }: BotRowProps) {
   const image = avatarImageSrc(bot.avatar)
-  const color = safeCssColor(bot.avatarColor)
+  const paint = image === undefined ? avatarPaint(bot.avatarColor) : undefined
   const initial = avatarInitial(bot.name)
   const relative = formatRelativeTime(now, botRowTime(bot), t)
   const preview = truncateText(bot.lastMessagePreview)
@@ -62,7 +62,7 @@ export function BotRow({ bot, selected, now, t, onSelect, menu, running = false 
   const toneClass = css[`avatarTone${avatarTone(bot.name)}` as keyof typeof css]
   const avatarClass = [
     css.avatar,
-    color === undefined && image === undefined ? toneClass : '',
+    paint === undefined && image === undefined ? toneClass : '',
   ].filter(Boolean).join(' ')
   return (
     <li
@@ -81,7 +81,7 @@ export function BotRow({ bot, selected, now, t, onSelect, menu, running = false 
           className={avatarClass}
           role="img"
           aria-label={t('bots.avatar', { name: bot.name })}
-          style={color === undefined ? undefined : { backgroundColor: color, color: 'var(--dsw-alias-label-on-color)' }}
+          style={paint}
         >
           {image === undefined ? initial : <img src={image} alt="" draggable={false} />}
         </span>

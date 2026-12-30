@@ -15,6 +15,7 @@
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import { createAgentChannelService, createChannelScheduler, createChannelWebhookDispatcher } from "@matter/agent-channel"
 import { decideRequest } from "@matter/authorize"
 import { actionOfEndpoint } from "@matter/authorize"
 import { createIdentityService, type IdentityService } from "@matter/identity"
@@ -60,6 +61,25 @@ export interface MatterServerOptions {
   }
   /** Clock override, mainly for tests. */
   readonly now?: () => number
+  /** Agent Channel maintenance loops; both run by default because this server owns the single-writer lock. */
+  readonly channelMaintenance?: {
+    /** Set `false` when another process owns channel maintenance for the same database. */
+    readonly enabled?: boolean
+    /** Milliseconds between lease-recovery passes; defaults to 1000. */
+    readonly intervalMs?: number
+    /** Webhook dispatcher tuning; omitted fields use the dispatcher defaults. */
+    readonly webhooks?: {
+      readonly intervalMs?: number
+      readonly timeoutMs?: number
+      readonly maxAttempts?: number
+      readonly retryBaseMs?: number
+      readonly retryMaxMs?: number
+      /** Deployment allowlist of non-public webhook hostnames; empty or omitted denies all non-public targets. */
+      readonly allowedHosts?: readonly string[]
+    }
+    /** Error sink for both loops; defaults to `console.error`. */
+    readonly onError?: (error: unknown) => void
+  }
 }
 
 /** One running server handle. */
@@ -298,6 +318,7 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
   let db: MatterDb | undefined
   let server: Server | undefined
   let repoDocsLoop: RepoDocsLoop | undefined
+  let maintenance: { readonly abort: AbortController; readonly done: readonly Promise<void>[] } | undefined
   try {
     db = openMatterDb({ file: options.dbFile, workspaceId, ...(options.now === undefined ? {} : { now: options.now }) })
     const identity = createIdentityService(db, { now })
@@ -338,6 +359,29 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
     if (address === null || typeof address === "string") throw new Error("matter-server: no bound address")
     const actualPort = address.port
     repoDocsLoop?.start()
+    if (options.channelMaintenance?.enabled !== false) {
+      const dbHandle = db
+      const abort = new AbortController()
+      const channels = createAgentChannelService(dbHandle, { workspaceId, now })
+      const onError = options.channelMaintenance?.onError
+        ?? ((error: unknown): void => { console.error("matter-server: channel maintenance failed", error) })
+      const webhooks = options.channelMaintenance?.webhooks
+      const scheduler = createChannelScheduler({
+        client: channels,
+        intervalMs: options.channelMaintenance?.intervalMs ?? 1_000,
+        onError,
+      })
+      const dispatcher = createChannelWebhookDispatcher(dbHandle, {
+        ...(webhooks?.intervalMs === undefined ? {} : { intervalMs: webhooks.intervalMs }),
+        ...(webhooks?.timeoutMs === undefined ? {} : { timeoutMs: webhooks.timeoutMs }),
+        ...(webhooks?.maxAttempts === undefined ? {} : { maxAttempts: webhooks.maxAttempts }),
+        ...(webhooks?.retryBaseMs === undefined ? {} : { retryBaseMs: webhooks.retryBaseMs }),
+        ...(webhooks?.retryMaxMs === undefined ? {} : { retryMaxMs: webhooks.retryMaxMs }),
+        ...(webhooks?.allowedHosts === undefined ? {} : { webhookAllowedHosts: webhooks.allowedHosts }),
+        onError,
+      })
+      maintenance = { abort, done: [scheduler.run(abort.signal), dispatcher.run(abort.signal)] }
+    }
     let closed = false
     return {
       url: `http://${authorityOf(host, actualPort)}`,
@@ -348,6 +392,8 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
       async close() {
         if (closed) return
         closed = true
+        maintenance?.abort.abort()
+        await Promise.allSettled(maintenance?.done ?? [])
         await repoDocsLoop?.stop()
         await new Promise<void>((resolve) => {
           httpServer.close(() => resolve())
@@ -358,6 +404,8 @@ export async function startMatterServer(options: MatterServerOptions): Promise<R
       },
     }
   } catch (error) {
+    maintenance?.abort.abort()
+    await Promise.allSettled(maintenance?.done ?? [])
     void repoDocsLoop?.stop()
     server?.close()
     db?.close()

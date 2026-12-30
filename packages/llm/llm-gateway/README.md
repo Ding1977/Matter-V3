@@ -69,7 +69,7 @@ None. The gateway does not add, remove, or reorder cache markers; standard provi
 
 ## Known Limitations and Deferred Work
 
-- The gateway does not integrate `llm-ledger`, `llm-accounting`, or the `ui-llm` cost views: cost estimates come from `gateway.json` `pricing` books quoted by `@matter/llm-pricing`, balances from `@matter/llm-balance` adapters, and usage is JSONL plus `/admin/usage` aggregation.
+- The gateway owns its own cost and usage path: cost estimates come from `gateway.json` `pricing` books quoted by `@matter/llm-pricing`, balances from `@matter/llm-balance` adapters, and usage is JSONL plus `/admin/usage` aggregation.
 - Price books in `gateway.json` are maintained by hand; there is no automatic upstream price refresh.
 - Balance endpoints are provider pages that may change shape; an unavailable provider is isolated as `available: false` and its summary stays cached for 60 seconds.
 - Private routes support data-URL images only; remote image URLs are placeholders and are not downloaded.

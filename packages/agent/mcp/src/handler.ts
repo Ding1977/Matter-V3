@@ -18,7 +18,7 @@
  */
 
 import { decideRequest, type Decision } from "@matter/authorize"
-import { createAgentChannelService } from "@matter/agent-channel"
+import { channelEntityVisible, createAgentChannelService } from "@matter/agent-channel"
 import { createInteractionService } from "@matter/comment"
 import {
   addDocumentRelation,
@@ -31,8 +31,8 @@ import {
   updateDocumentMeta,
 } from "@matter/document"
 import { createEventStream, listTimeline, type MatterEvent } from "@matter/events"
-import { createIdentityService, hasResourceGrant } from "@matter/identity"
-import { entityTeamVisible, teamScopeVisible } from "@matter/team"
+import { createIdentityService } from "@matter/identity"
+import { documentVisible as teamDocumentVisible, entityTeamVisible, teamScopeVisible } from "@matter/team"
 import { getIssue } from "@matter/issue"
 import {
   archiveProject,
@@ -205,43 +205,17 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
       userId: caller.actor.actorId,
       role: caller.role,
     }, teamId)
-    const documentVisible = (record: DocumentRecord): boolean => {
-      const required = record.visibility === "private" ? "document.viewPrivate" : "resource.view"
-      const granted = record.visibility === "private" && caller.actor.kind === "member"
-        && hasResourceGrant(db, {
-          workspaceId,
-          resourceKind: "document",
-          resourceId: record.id,
-          memberId: caller.actor.actorId,
-          action: "document.viewPrivate",
-        })
-      return decideRequest({
-        role: caller.role,
-        scopes: caller.scopes,
-        action: required,
-        ...(granted ? { granted: true } : {}),
-      }).allowed && teamVisible(record.teamId)
-    }
+    const documentVisible = (record: DocumentRecord): boolean => teamDocumentVisible(db, {
+      workspaceId,
+      userId: caller.actor.actorId,
+      role: caller.role,
+      scopes: caller.scopes,
+    }, record)
     const eventVisible = (event: MatterEvent): boolean => {
       if (!entityTeamVisible(db, { workspaceId, userId: caller.actor.actorId, role: caller.role }, event.entity.kind, event.entity.id)) {
         return false
       }
-      const memberId = caller.actor.actorId
-      if (event.entity.kind === "channel") {
-        return db.read(tx => tx.channelParticipants.get(event.entity.id, memberId) !== undefined)
-      }
-      if (event.entity.kind === "message") {
-        return db.read((tx) => {
-          const message = tx.channelMessages.get(event.entity.id)
-          return message !== undefined && tx.channelParticipants.get(message.channelId, memberId) !== undefined
-        })
-      }
-      if (event.entity.kind === "handoff") {
-        return db.read((tx) => {
-          const handoff = tx.channelHandoffs.get(event.entity.id)
-          return handoff !== undefined && tx.channelParticipants.get(handoff.channelId, memberId) !== undefined
-        })
-      }
+      if (!channelEntityVisible(db, caller.actor.actorId, event.entity)) return false
       if (event.entity.kind !== "document") return true
       const record = db.read(tx => tx.documents.get(event.entity.id))
       return record !== undefined && record.workspaceId === workspaceId && record.deletedAt === undefined && documentVisible(record)

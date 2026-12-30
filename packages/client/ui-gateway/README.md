@@ -84,6 +84,6 @@ Host 入口 `src/index.ts` 的 `apply(ctx, config)` 用 `ctx.inject(["webServer"
 ## Known Limitations and Deferred Work
 
 - 面板只覆盖网关已有 JSON 管理接口；模型 `pinned`/`note` overlay 字段不在表单中（仍可通过 `PATCH /admin/models` 经代理提交），没有批量编辑、分页或虚拟滚动，目录内全部模型以分组列表一次性渲染。
-- 面板不替代 DSH 设置页「账户与用量」的每次采样历史或上游日曲线；`ui-llm` 的该页在 `llm-controller-host` 停用后为空，用量、余额与费用统一看「模型网关」页；若未来要把 `ui-llm` 设置页改接到同源代理，需要另加 `llmModelsAdmin` 只读适配，不在本包范围。
+- 用量、余额与费用统一看「模型网关」页；面板不替代 DSH 官方设置页的模型开关与凭据管理。
 - 代理依赖 DSH webserver 的 `auth: "required"` 与浏览器同源 Cookie；脱离 DSH 的静态前端无法直接使用该路由。没有 admin key 时仅依赖网关自身的回环+Origin 校验；管理员密钥不轮换、面板不保存。
 - 用量窗口选项固定为 1/7/30/90 天；`byModel` 只展示网关返回的前 50 个分桶；余额结果沿用网关 60 秒缓存，刷新按钮不绕过缓存。

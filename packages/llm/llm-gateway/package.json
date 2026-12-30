@@ -22,7 +22,6 @@
     "start": "node --import tsx src/cli.ts"
   },
   "dependencies": {
-    "@matter/llm-accounting": "workspace:*",
     "@matter/llm-agent": "workspace:*",
     "@matter/llm-agent-qoder": "workspace:*",
     "@matter/llm-agent-trae": "workspace:*",

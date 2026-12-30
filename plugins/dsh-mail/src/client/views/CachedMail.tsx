@@ -993,11 +993,14 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
           {attachmentPreview}
           {annotationsPanel}
         </div></div>
-        : <div className={styles.readingScroll}><div className={styles.readingInner}>
-          {readingLoading
-            ? <ReadingSkeleton />
-            : <div className={styles.paneEmpty}><Mail size={24} aria-hidden /><span>{tr('mail.read.selectMessage')}</span></div>}
-        </div></div>}
+        : readingLoading
+          ? <div className={styles.readingScroll}><div className={styles.readingInner}><ReadingSkeleton /></div></div>
+          : <div className={styles.readingScroll}><div className={styles.readingEmpty}>
+            <span className={styles.readingEmptyIcon} aria-hidden><Mail size={28} /></span>
+            <h2 className={styles.readingEmptyTitle}>{tr('mail.read.emptyTitle')}</h2>
+            <p className={styles.readingEmptyGuide}>{tr('mail.read.emptyGuide')}</p>
+            <Button variant="secondary" size="sm" icon={<SquarePen size={14} aria-hidden />} disabled={!accounts.length} onClick={() => startCompose('new')}>{tr('mail.action.compose')}</Button>
+          </div></div>}
   </section>
 
   /** Move one message to the server's trash folder, then refresh the list. */
@@ -1104,7 +1107,7 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         onOpenDraft={draft => { setAiOpen(false); startCompose(draft.reply ? 'reply' : 'new', { body: draft.body, ...(draft.subject === undefined ? {} : { subject: draft.subject }) }) }}
       />
       : null}
-    {compose ? <Compose key={composeKey} api={api} seed={compose} locale={locale} onClose={() => setCompose(null)} onBusy={b => onBusy?.(b)} onSentRequest={(requestId) => { setSearch(''); refresh(); if (requestId) setReviewRequest(requestId) }} /> : null}
+    {compose ? <Compose key={composeKey} api={api} accounts={accounts} seed={compose} locale={locale} onClose={() => setCompose(null)} onBusy={b => onBusy?.(b)} onSentRequest={(requestId) => { setSearch(''); refresh(); if (requestId) setReviewRequest(requestId) }} /> : null}
     {reviewRequest !== null ? <Overlay
       open
       onClose={() => { setReviewRequest(null); refresh() }}

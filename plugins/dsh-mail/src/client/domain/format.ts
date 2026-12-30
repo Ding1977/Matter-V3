@@ -108,22 +108,53 @@ export function splitAddressList(value: string): string[] {
   return items.flatMap(item => item.includes('<') || item.startsWith('"') ? [item] : item.split(/[\t ]+/).filter(Boolean))
 }
 
+/** Stable field-level validation detail returned by the host for `invalid_request`. */
+export interface FieldErrorDetail {
+  readonly field: string
+  readonly reason: string
+}
+
+/** Read a field-level validation detail without assuming any particular host error class. */
+export function fieldErrorDetail(e: unknown): FieldErrorDetail | null {
+  if (!e || typeof e !== 'object') return null
+  const record = e as { code?: unknown; detail?: unknown }
+  if (record.code !== 'invalid_request') return null
+  const detail = record.detail
+  if (!detail || typeof detail !== 'object') return null
+  const field = (detail as { field?: unknown }).field
+  if (typeof field !== 'string' || field === '') return null
+  const reason = (detail as { reason?: unknown }).reason
+  return { field, reason: typeof reason === 'string' && reason !== '' ? reason : 'invalid' }
+}
+
 /**
- * Localize known host error codes; a stable `detail.reason` refines the sentence
- * (AI model missing, AI disabled, content too long, pending delivery) so the user
- * gets an actionable next step instead of a generic invalid-request line.
+ * Localize known host error codes; a stable `detail.field`/`reason` refines field
+ * validation failures, and other `detail.reason` values (AI model missing, AI
+ * disabled, content too long, pending delivery) give an actionable next step
+ * instead of a generic invalid-request line.
  */
 export function errorText(e: unknown, tr?: Translate): string {
   const code = e && typeof e === 'object' ? (e as { code?: unknown }).code : undefined
   const message = e instanceof Error ? e.message : copy(e)
   const detail = (e as { detail?: unknown } | null)?.detail
-  const record = detail && typeof detail === 'object' ? detail as { serverCode?: unknown; reason?: unknown } : undefined
+  const record = detail && typeof detail === 'object' ? detail as { serverCode?: unknown; reason?: unknown; field?: unknown } : undefined
   const server = record?.serverCode
   const reason = typeof record?.reason === 'string' ? record.reason : ''
+  const field = typeof record?.field === 'string' ? record.field : ''
   if (tr) {
+    if (field !== '') {
+      const specificKey = `error.field.${field}.${reason === '' ? 'invalid' : reason}`
+      const specific = tr(specificKey, '')
+      if (specific && specific !== specificKey) return specific
+      const fallbackKey = `error.field.${field}.invalid`
+      const fallback = tr(fallbackKey, '')
+      if (fallback && fallback !== fallbackKey) return fallback
+      const generic = tr('error.field.invalid', '')
+      if (generic && generic !== 'error.field.invalid') return generic
+    }
     const reasonKey = reason === 'no_model' ? 'ai.error.noModel'
       : reason === 'ai_disabled' ? 'ai.error.disabled'
-        : reason === 'too_long' ? 'ai.error.tooLong'
+        : reason === 'too_long' && field === '' ? 'ai.error.tooLong'
           : reason === 'pending_delivery' ? 'accounts.error.pendingDelivery'
             : ''
     if (reasonKey !== '') {

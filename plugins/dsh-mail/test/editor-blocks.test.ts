@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Block, InlineNode } from '../src/vendor/blocks/index.ts'
 import {
-  editorBlocksToHost, hostToEditorBlocks, inlineToText, isEditableHostBlocks, textToInline,
+  editorBlocksToHost, hostToEditorBlocks, inlineToText, isEditableHostBlocks, retargetEditorBlock, textToInline, type EditorBlock,
 } from '../src/client/domain/editor-blocks.ts'
 
 test('inline syntax round-trips text marks, links, code and line breaks', () => {
@@ -55,4 +55,30 @@ test('unsupported blocks are detected so the composer falls back to read-only HT
   ]
   assert.equal(isEditableHostBlocks(blocks), false)
   assert.equal(isEditableHostBlocks(blocks.slice(0, 1)), true)
+})
+
+
+test('retargeting a block preserves compatible content and never blanks incompatible rows', () => {
+  const paragraph: EditorBlock = { id: 'p1', rev: 2, type: 'paragraph', text: '保留这段文字' }
+  const heading = retargetEditorBlock(paragraph, 'heading')
+  assert.equal(heading.type, 'heading')
+  assert.equal(heading.type === 'heading' ? heading.text : '', '保留这段文字')
+  const quote = retargetEditorBlock(paragraph, 'quote')
+  assert.equal(quote.type === 'quote' ? quote.text : '', '保留这段文字')
+  const todo = retargetEditorBlock(paragraph, 'todo')
+  assert.equal(todo.type === 'todo' ? todo.text : '', '保留这段文字')
+  const list = retargetEditorBlock(paragraph, 'bulletList')
+  assert.equal(list.type === 'bulletList' ? list.items.join('|') : '', '保留这段文字')
+  const listBack = retargetEditorBlock({ id: 'l1', rev: 1, type: 'bulletList', items: ['one', 'two'] }, 'paragraph')
+  assert.equal(listBack.type === 'paragraph' ? listBack.text : '', 'one\ntwo')
+  const code = retargetEditorBlock(paragraph, 'code')
+  assert.equal(code.type === 'code' ? code.code : '', '保留这段文字')
+  const codeBack = retargetEditorBlock({ id: 'c1', rev: 1, type: 'code', code: 'const x = 1' }, 'paragraph')
+  assert.equal(codeBack.type === 'paragraph' ? codeBack.text : '', 'const x = 1')
+  const image = retargetEditorBlock(paragraph, 'image')
+  assert.equal(image.type === 'image' ? image.caption : '', '保留这段文字')
+  // A content-bearing block is kept instead of becoming an empty divider.
+  assert.deepEqual(retargetEditorBlock(paragraph, 'divider'), paragraph)
+  // Empty content can change to a divider.
+  assert.equal(retargetEditorBlock({ id: 'p2', rev: 1, type: 'paragraph', text: '' }, 'divider').type, 'divider')
 })

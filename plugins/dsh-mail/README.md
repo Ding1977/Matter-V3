@@ -146,7 +146,7 @@ npm ci                     # 干净安装（.npmrc 允许宿主 peer 依赖不�
 npm run build              # esbuild 产出 lib/index.js 与 lib/client.js
 npm run typecheck          # 宿主侧 tsc --noEmit
 npm run typecheck:client   # 客户端 tsc --noEmit -p tsconfig.client.json
-npm run test               # 206 个 node:test 用例：服务、协议、存储、工具、UI、locale 与编辑器
+npm run test               # 231 个 node:test 用例：服务、协议、存储、工具、UI、locale 与编辑器
 npm run check              # 依次跑 typecheck、typecheck:client、build、test
 ```
 

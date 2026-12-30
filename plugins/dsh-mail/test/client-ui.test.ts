@@ -112,6 +112,10 @@ test('first sync selects the inbox and loads its cached rows instead of leaving 
   assert.ok(container.textContent?.includes('Welcome subject'), `list shows the synced message; text: ${container.textContent?.slice(0, 400)}`)
   assert.equal(container.textContent?.includes('Choose a folder.'), false)
   assert.equal(CJK.test(container.textContent ?? ''), false)
+  const reading = container.querySelector('[data-pane="reading"]')
+  assert.ok(reading?.textContent?.includes('No message selected'), 'empty reading pane shows a title')
+  assert.ok(reading?.textContent?.includes('Select a message from the list to read it, or write a new message.'), 'empty reading pane shows one line of guidance')
+  assert.ok([...reading!.querySelectorAll('button')].some(b => b.textContent?.includes('Compose')), 'empty reading pane offers compose')
 })
 
 test('prefixedSubject never stacks reply/forward prefixes', async () => {
@@ -149,9 +153,15 @@ test('Compose opens with a focusable paragraph row, add paragraph increases rows
     await flush()
   })
   const editor = container.querySelector('[data-mail-block-editor]')!
+  assert.equal(container.querySelector('[data-compose-recipient-hint]'), null, 'a new message does not open with a recipient warning')
   assert.equal(editor.querySelectorAll('textarea').length, 1, 'a new compose opens with one editable paragraph row')
   assert.equal(editor.querySelectorAll('[data-block-type="paragraph"]').length, 1)
-  const addParagraph = [...editor.querySelectorAll('button')].find(b => b.textContent?.includes('加段落'))!
+  assert.equal(editor.querySelectorAll('[data-block-type] select').length, 0, 'block tools are not repeated on every row')
+  assert.ok(editor.querySelector('[data-block-toolbar]'), 'one compact toolbar owns block tools')
+  const addTrigger = [...editor.querySelectorAll('button')].find(b => b.textContent?.includes('添加块'))!
+  assert.ok(addTrigger)
+  await act(async () => { (addTrigger as HTMLButtonElement).click(); await flush() })
+  const addParagraph = [...editor.querySelectorAll('[role="menuitem"]')].find(b => b.textContent?.includes('段落'))!
   assert.ok(addParagraph)
   await act(async () => { (addParagraph as HTMLButtonElement).click(); await flush() })
   assert.equal(container.querySelectorAll('[data-mail-block-editor] textarea').length, 2, 'add paragraph adds a row even while blank')
@@ -167,8 +177,11 @@ test('Compose opens with a focusable paragraph row, add paragraph increases rows
   const createCall = calls.find(call => call.method === 'drafts/create')
   assert.ok(createCall, 'autosave created the draft with an empty recipient')
   assert.deepEqual(createCall?.input.to, [])
-  // Closing after a failed save must not trap the window: simulate a failing update and close twice.
-  assert.ok(container.textContent?.includes('还需填写收件人'))
+  // The missing-recipient hint stays off until a blur or submit attempt; submitting shows it here.
+  const submit = [...container.querySelectorAll('footer button')].find(b => b.textContent?.includes('提交审核'))!
+  await act(async () => { (submit as HTMLButtonElement).click(); await flush() })
+  assert.ok(container.textContent?.includes('还需填写收件人'), 'submitting with no recipient shows the To hint')
+  assert.equal(calls.some(call => call.method === 'send/request'), false, 'missing recipient blocks the send request')
 })
 
 test('Compose renders server quote blocks read-only above the user paragraph', async t => {
@@ -401,4 +414,277 @@ test('auto mark-read on open sends a fresh requestId each time so a re-read afte
   assert.ok(updates[2]?.requestId && updates[2]?.requestId !== 'read-m1')
   assert.notEqual(updates[2]?.requestId, updates[0]?.requestId, 'a later open uses a new requestId')
   assert.equal(seen, true)
+})
+
+
+function setFieldValue(element: Element, value: string): void {
+  const proto = element.tagName === 'TEXTAREA'
+    ? dom.window.HTMLTextAreaElement.prototype
+    : dom.window.HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(element, value)
+  element.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+}
+
+test('Compose is a non-modal dialog with initial focus, Tab containment, Escape close and focus restore', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { Compose } = await import('../src/client/views/Compose.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const trigger = document.createElement('button')
+  trigger.textContent = 'Compose'
+  const container = document.createElement('div')
+  document.body.append(trigger, container)
+  const root = createRoot(container)
+  let unmounted = false
+  t.after(() => {
+    if (!unmounted) act(() => { root.unmount() })
+    trigger.remove()
+    container.remove()
+  })
+  let closed = 0
+  trigger.focus()
+  assert.equal(document.activeElement, trigger)
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('zh') }, React.createElement(Compose, {
+      api: (async () => null) as never,
+      seed: { kind: 'new', accountId: 'a1' },
+      onClose: () => { closed += 1 },
+    })))
+    await flush()
+  })
+  const dialog = container.querySelector('[role="dialog"]') as HTMLElement
+  assert.ok(dialog)
+  assert.equal(dialog.getAttribute('aria-modal'), 'false')
+  assert.equal(dialog.getAttribute('data-compose-dialog'), '')
+  const toInput = dialog.querySelector('#mail-compose-to') as HTMLInputElement
+  assert.equal(document.activeElement, toInput, 'new message focuses To')
+  // Tab from the last focusable control wraps back inside the dialog.
+  const focusables = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]')]
+  const first = focusables[0]!
+  const last = focusables.at(-1)!
+  expectFocus(last)
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    await flush()
+  })
+  assert.equal(document.activeElement, first, 'Tab at the end of the dialog cycles to the first control')
+  // Escape closes through the save barrier callback.
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flush()
+  })
+  assert.equal(closed, 1, 'Escape asks the window to close')
+  unmounted = true
+  await act(async () => { root.unmount(); await flush() })
+  assert.equal(document.activeElement, trigger, 'unmounting returns focus to the invoking button')
+})
+
+function expectFocus(element: HTMLElement): void {
+  element.focus()
+  assert.equal(document.activeElement, element)
+}
+
+test('reply compose focuses Subject when To is prefilled', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { Compose } = await import('../src/client/views/Compose.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }); container.remove() })
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('zh') }, React.createElement(Compose, {
+      api: (async () => null) as never,
+      seed: { kind: 'reply', accountId: 'a1', sourceMessageId: 'm1', to: 'bob@example.net', subject: 'Re: Hello' },
+      onClose: () => undefined,
+    })))
+    await flush(4)
+  })
+  assert.equal(document.activeElement, container.querySelector('#mail-compose-subject'), 'reply focuses Subject when To already has a recipient')
+})
+
+test('recipient chips commit on separators, delete with the chip button or Backspace and validate on blur', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { Compose } = await import('../src/client/views/Compose.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }); container.remove() })
+  const calls: string[] = []
+  const api = async (method: string) => {
+    calls.push(method)
+    if (method === 'drafts/create') return { id: 'draft-1', revision: 1, blocks: [], attachments: [] }
+    if (method === 'drafts/update') return { id: 'draft-1', revision: 2, blocks: [], attachments: [] }
+    if (method === 'send/request') return { id: 'req-1' }
+    throw new Error(`unexpected ${method}`)
+  }
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('zh') }, React.createElement(Compose, {
+      api: api as never,
+      seed: { kind: 'new', accountId: 'a1' },
+      onClose: () => undefined,
+    })))
+    await flush()
+  })
+  const to = container.querySelector('#mail-compose-to') as HTMLInputElement
+  assert.equal(container.querySelector('[data-compose-recipient-hint]'), null, 'no recipient warning before blur or submit')
+  // Comma commits a chip immediately.
+  await act(async () => { setFieldValue(to, 'one@example.test,'); await flush() })
+  assert.equal(container.querySelectorAll('[data-recipient-chip]').length, 1)
+  assert.ok(container.querySelector('[data-recipient-chip]')?.textContent?.includes('one@example.test'))
+  assert.equal((to as HTMLInputElement).value, '')
+  // Backspace on an empty input removes the last chip.
+  await act(async () => {
+    to.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }))
+    await flush()
+  })
+  assert.equal(container.querySelectorAll('[data-recipient-chip]').length, 0)
+  // Invalid input becomes a chip on blur and shows the field-level actionable error.
+  await act(async () => {
+    setFieldValue(to, 'not-an-email')
+    await flush()
+    to.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true }))
+    await flush()
+  })
+  assert.equal(container.querySelectorAll('[data-recipient-chip]').length, 1)
+  assert.equal(to.getAttribute('aria-invalid'), 'true')
+  assert.equal(container.querySelector('#mail-compose-to-error')?.textContent, '收件人地址格式不正确，请检查后重试')
+  // Removing the invalid chip clears the error.
+  const remove = container.querySelector('[data-recipient-chip] button') as HTMLButtonElement
+  await act(async () => { remove.click(); await flush() })
+  assert.equal(container.querySelectorAll('[data-recipient-chip]').length, 0)
+  assert.equal(container.querySelector('#mail-compose-to-error'), null)
+  // Enter commits a valid chip, and the empty-recipient hint appears only after blur.
+  await act(async () => {
+    to.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true }))
+    await flush()
+  })
+  assert.ok(container.querySelector('[data-compose-recipient-hint]'), 'blurring an empty To shows the inline hint')
+  await act(async () => {
+    setFieldValue(to, 'bob@example.net')
+    to.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await flush()
+  })
+  assert.equal(container.querySelector('[data-recipient-chip]')?.textContent?.includes('bob@example.net'), true)
+  assert.equal(container.querySelector('[data-compose-recipient-hint]'), null, 'a valid recipient removes the hint')
+})
+
+test('Cc-only recipients satisfy the hint, submission and server contract', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { Compose } = await import('../src/client/views/Compose.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }); container.remove() })
+  const calls: Array<{ method: string; input: any }> = []
+  let sent = ''
+  const api = async (method: string, input: any) => {
+    calls.push({ method, input })
+    if (method === 'drafts/create') return { id: 'draft-1', revision: 1, blocks: input.blocks, attachments: [] }
+    if (method === 'send/request') return { id: 'req-1' }
+    throw new Error(`unexpected ${method}`)
+  }
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('zh') }, React.createElement(Compose, {
+      api: api as never,
+      seed: { kind: 'new', accountId: 'a1' },
+      onClose: () => undefined,
+      onSentRequest: id => { sent = id },
+    })))
+    await flush()
+  })
+  const toggle = [...container.querySelectorAll('button')].find(b => b.textContent === '抄送') as HTMLButtonElement
+  await act(async () => { toggle.click(); await flush() })
+  const cc = container.querySelector('#mail-compose-cc') as HTMLInputElement
+  await act(async () => {
+    setFieldValue(cc, 'carol@example.net,')
+    await flush()
+  })
+  assert.equal(container.querySelector('[data-compose-recipient-hint]'), null, 'Cc-only has a valid recipient')
+  const submit = [...container.querySelectorAll('footer button')].find(b => b.textContent?.includes('提交审核')) as HTMLButtonElement
+  await act(async () => { submit.click(); await flush(12) })
+  const create = calls.find(call => call.method === 'drafts/create')
+  assert.deepEqual(create?.input.to, [])
+  assert.deepEqual(create?.input.cc, ['carol@example.net'])
+  assert.ok(calls.some(call => call.method === 'send/request'), 'Cc-only can be submitted for review')
+  assert.equal(sent, 'req-1')
+})
+
+test('Compose shows the From account and routes server field errors next to the affected field', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { Compose } = await import('../src/client/views/Compose.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }); container.remove() })
+  const api = async (method: string) => {
+    if (method === 'drafts/create') {
+      throw Object.assign(new Error('email address is invalid'), { code: 'invalid_request', detail: { field: 'to', reason: 'format' } })
+    }
+    throw new Error(`unexpected ${method}`)
+  }
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('zh') }, React.createElement(Compose, {
+      api: api as never,
+      seed: { kind: 'new', accountId: 'a1' },
+      accounts: [{ id: 'a1', email: 'owner@example.test', displayName: 'Owner' }],
+      onClose: () => undefined,
+    })))
+    await flush()
+  })
+  const from = container.querySelector('[data-compose-from]')
+  assert.ok(from?.textContent?.includes('Owner <owner@example.test>'), 'From shows the current account read-only')
+  const area = container.querySelector('[data-mail-block-editor] textarea') as HTMLTextAreaElement
+  await act(async () => {
+    setFieldValue(area, 'A body that triggers the autosave attempt')
+    await flush()
+  })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1200)); await flush(12) })
+  assert.equal(container.querySelector('#mail-compose-to-error')?.textContent, '收件人地址格式不正确，请检查后重试')
+  // The generic invalid-request sentence is not shown in place of the field error.
+  assert.equal([...container.querySelectorAll('[role="alert"]')].some(node => node.textContent === '请求内容无效。'), false)
+})
+
+test('BlockEditor toolbar changes the active block type without clearing text', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { BlockEditor } = await import('../src/client/views/BlockEditor.tsx')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(() => { act(() => { root.unmount() }); container.remove() })
+  let latest: unknown = null
+  await act(async () => {
+    root.render(React.createElement(BlockEditor, {
+      blocks: [{ id: 'p1', rev: 1, type: 'paragraph', inline: [{ type: 'text', text: '保留这段文字' }] }],
+      onChange: next => { latest = next },
+      editable: true,
+      ariaLabel: 'Body',
+      tr: (key: string) => key,
+    }))
+    await flush()
+  })
+  const area = container.querySelector('textarea') as HTMLTextAreaElement
+  await act(async () => {
+    area.focus()
+    setFieldValue(area, '保留这段文字')
+    await flush()
+  })
+  const typeSelect = container.querySelector('[data-block-toolbar] select') as HTMLSelectElement
+  await act(async () => {
+    typeSelect.value = 'heading'
+    typeSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    await flush()
+  })
+  const heading = container.querySelector('textarea') as HTMLTextAreaElement
+  assert.equal(container.querySelector('[data-block-type="heading"]') !== null, true)
+  assert.equal(heading.value, '保留这段文字', 'changing type keeps the typed text')
+  assert.ok(Array.isArray(latest))
 })

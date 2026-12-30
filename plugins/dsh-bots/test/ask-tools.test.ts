@@ -154,7 +154,7 @@ test('ask_owner validates args, enforces Bot Home ownership, and writes bots/sta
     assert.equal(stateRow.item.actorId, 'dsh:session-home-bot_1')
     const askRow = rows.find(row => row.item.eventType === 'bots/ask')
     assert.ok(askRow)
-    assert.equal(askRow.uid, 'bots:ask:a-1')
+    assert.equal(askRow.uid, `bots:ask:a-1:${at}:1`)
     assert.deepEqual(askRow.payload, {
       askId: 'a-1',
       question: '周四还是周五发版？',
@@ -247,10 +247,33 @@ test('read_answer returns the bots/answer after the latest ask for one askId', a
     assert.equal(back.text, 'go')
     assert.equal(typeof back.at, 'number')
 
-    // A different askId is independent; the same askId stays idempotent on its requestId.
+    // A different askId is independent.
     await askOwner.execute({ issueId: issue.id, askId: 'a-2', question: 'Next?' }, home)
     assert.deepEqual(await callRead({ issueId: issue.id, askId: 'a-2' }), { answered: false })
     assert.equal((await callRead({ issueId: issue.id, askId: 'a-1' })).answered, true)
+
+    // Reusing the same askId after an answer starts a new ask occurrence: a
+    // second bots/ask row with a fresh uid/requestId, and read_answer sees the
+    // answer that follows the new ask rather than the old one.
+    env.clock.value += 100
+    const firstAskRows = fake.timelineRows.filter(row => row.issueId === issue.id && row.item.eventType === 'bots/ask' && row.payload.askId === 'a-1')
+    assert.equal(firstAskRows.length, 1)
+    await askOwner.execute({ issueId: issue.id, askId: 'a-1', question: 'Ship v2?', options: [{ key: 'yes', label: 'Yes' }] }, home)
+    const askRows = fake.timelineRows.filter(row => row.issueId === issue.id && row.item.eventType === 'bots/ask' && row.payload.askId === 'a-1')
+    assert.equal(askRows.length, 2)
+    assert.equal(askRows[0]?.uid, firstAskRows[0]?.uid)
+    assert.notEqual(askRows[1]?.uid, askRows[0]?.uid)
+    assert.equal(askRows[1]?.payload.question, 'Ship v2?')
+    // The old answer belongs before the new ask and no longer counts.
+    assert.deepEqual(await callRead({ issueId: issue.id, askId: 'a-1' }), { answered: false })
+    const answeredAgain = await env.matter.answerAsk({
+      requestId: 'ans-2', issueId: issue.id, askId: 'a-1', choices: ['yes'], text: 'v2 go',
+    })
+    assert.equal(answeredAgain.ok, true)
+    const backAgain = await callRead({ issueId: issue.id, askId: 'a-1' })
+    assert.equal(backAgain.answered, true)
+    assert.deepEqual(backAgain.choices, ['yes'])
+    assert.equal(backAgain.text, 'v2 go')
 
     // A different issue is refused rather than reading cross-issue activity.
     const other = fake.createIssueDirect('Other', 'todo')

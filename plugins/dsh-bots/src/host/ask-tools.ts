@@ -217,10 +217,10 @@ export function createAskTools(deps: AskToolDeps): BotToolDefinition[] {
           payload: { state: 'needs_you', by: bot.id, since: at },
         })
         await matter.appendBotTimeline({
-          requestId: `ask:${args.issueId}:${askId}`,
+          requestId: `ask:${args.issueId}:${askId}:${at}:${seq}`,
           issueId: args.issueId,
           sourceKind: 'dsh-bot-ask',
-          sourceId: askId,
+          sourceId: `${askId}:${at}:${seq}`,
           event: 'bots/ask',
           actorId: `dsh:${caller.sessionId}`,
           at,

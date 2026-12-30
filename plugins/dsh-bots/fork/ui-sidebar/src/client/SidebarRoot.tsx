@@ -390,17 +390,31 @@ export function SidebarRoot({
     </>
   )
   const moreMenu = hasEntryActions ? (
-    <PanelMoreMenu
-      label={t('panels.more')}
-      wide={railWide}
-      open={moreOpen}
-      entries={moreEntries}
-      onOpenChange={setMoreOpen}
-      onOpen={openPanel}
-      onPinnedChange={(id, pinned) => { setPinned(id, pinned) }}
-      renderSlot={renderSlot}
-    />
+    <div className={css.moreSlot} data-rail-more="">
+      <PanelMoreMenu
+        label={t('panels.more')}
+        wide={railWide}
+        open={moreOpen}
+        entries={moreEntries}
+        onOpenChange={setMoreOpen}
+        onOpen={openPanel}
+        onPinnedChange={(id, pinned) => { setPinned(id, pinned) }}
+        renderSlot={renderSlot}
+      />
+    </div>
   ) : null
+  // Rail footer: additive footer actions and the account/settings launcher (official
+  // `sidebar.settings` collapsed form: 36×36 avatar button, menu carries the name).
+  const railFoot = (
+    <div className={css.railFoot} data-rail-foot="">
+      <div className={css.footerActions}>
+        {renderSlot('sidebar.footer.action', { wide: false })}
+      </div>
+      <div className={css.settingsArea}>
+        {renderSlot('sidebar.settings', { wide: false })}
+      </div>
+    </div>
+  )
 
   const newSessionButton = (buttonWide: boolean) => renderSlot('sidebar.session.action', { wide: buttonWide }, {
     children: (
@@ -462,25 +476,19 @@ export function SidebarRoot({
         <div className={css.railOnly} data-two-column-rail="" data-two-column-rail-only="">
           {!(darwinDesktop && wide && !railOnly) && toggle}
           {railButtons}
+          {moreMenu}
           {(activeIsConversation || railOnly) && canStartSession && <div className={css.railNewSession}>{newSessionButton(false)}</div>}
           <div className={css.railSpacer} />
-          {moreMenu}
-          <div className={css.railFoot}>
-            <div className={css.footerActions}>
-              {renderSlot('sidebar.footer.action', { wide: false })}
-            </div>
-            <div className={css.settingsArea}>
-              {renderSlot('sidebar.settings', { wide: false })}
-            </div>
-          </div>
+          {railFoot}
         </div>
       ) : wide ? (
         <div className={css.body} data-two-column-body="">
           <nav className={css.rail} aria-label={t('rail.label')} data-two-column-rail="">
             {!darwinDesktop && toggle}
             {railButtons}
-            <div className={css.railSpacer} />
             {moreMenu}
+            <div className={css.railSpacer} />
+            {railFoot}
           </nav>
           <div className={css.listCol} data-two-column-list="">
             {activeIsConversation && (
@@ -529,14 +537,6 @@ export function SidebarRoot({
                 )}
               </div>
               <span className={css.scrollFade} aria-hidden="true" />
-            </div>
-            <div className={css.footArea}>
-              <div className={css.footerActions}>
-                {renderSlot('sidebar.footer.action', { wide })}
-              </div>
-              <div className={css.settingsArea}>
-                {renderSlot('sidebar.settings', { wide })}
-              </div>
             </div>
           </div>
         </div>

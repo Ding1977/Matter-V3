@@ -237,3 +237,66 @@ export function editorBlocksToHost(rows: readonly EditorBlock[], previous: reado
     }
   })
 }
+
+function plainTextOf(row: EditorBlock): string {
+  switch (row.type) {
+    case 'paragraph':
+    case 'heading':
+    case 'quote':
+    case 'todo':
+      return row.text
+    case 'bulletList':
+    case 'orderedList':
+      return row.items.join('\n')
+    case 'code':
+      return row.code
+    case 'image':
+      return row.caption && row.url ? `${row.caption}\n${row.url}` : (row.caption || row.url)
+    case 'divider':
+      return ''
+  }
+}
+
+function listItemsOf(row: EditorBlock): string[] {
+  if (row.type === 'bulletList' || row.type === 'orderedList') {
+    return row.items.length > 0 ? [...row.items] : ['']
+  }
+  const text = plainTextOf(row)
+  return text === '' ? [''] : text.split('\n')
+}
+
+function codeTextOf(row: EditorBlock): string {
+  return row.type === 'code' ? row.code : plainTextOf(row)
+}
+
+/**
+ * Retarget one editor row without discarding what the user typed.
+ *
+ * Text-bearing blocks (paragraph, heading, quote, todo), lists and code migrate
+ * their content in both directions. Image keeps the previous text as its caption
+ * instead of clearing it, and a content-bearing row is never replaced by an
+ * empty divider: incompatible targets keep the original row.
+ * @param current - row being changed.
+ * @param type - requested block type.
+ * @returns one replacement row, or the original row when the change would lose content.
+ */
+export function retargetEditorBlock(current: EditorBlock, type: EditorBlock['type']): EditorBlock {
+  if (current.type === type) return current
+  const base = { id: current.id, rev: current.rev }
+  const text = plainTextOf(current)
+  switch (type) {
+    case 'paragraph': return { ...base, type: 'paragraph', text }
+    case 'heading': return { ...base, type: 'heading', level: 1, text }
+    case 'quote': return { ...base, type: 'quote', text }
+    case 'todo': return { ...base, type: 'todo', checked: false, text }
+    case 'bulletList': return { ...base, type: 'bulletList', items: listItemsOf(current) }
+    case 'orderedList': return { ...base, type: 'orderedList', start: 1, items: listItemsOf(current) }
+    case 'code': return { ...base, type: 'code', code: codeTextOf(current) }
+    case 'image':
+      return text === ''
+        ? { ...base, type: 'image', url: '', caption: '' }
+        : { ...base, type: 'image', url: '', caption: text }
+    case 'divider':
+      return text === '' ? { ...base, type: 'divider' } : current
+  }
+}

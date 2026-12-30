@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addresses, splitAddressList, who } from '../src/client/domain/format.ts'
-import { parseAddress, parseAddresses } from '../src/domain/validate.ts'
+import { parseAddress, parseAddresses, parseSubject } from '../src/domain/validate.ts'
 import { MailError } from '../src/domain/errors.ts'
 import { MailService } from '../src/service/mail-service.ts'
 import { MailStore, PrivateBlobStore } from '../src/storage/sqlite.ts'
@@ -72,4 +72,20 @@ test('real draft creation and save preserve the display name after passing throu
   assert.deepEqual(stored.to, examples)
   assert.deepEqual(stored.cc, updated.cc)
   assert.equal(stored.subject, '编辑后保存')
+})
+
+
+test('address and subject validation carry structured field detail for the UI', () => {
+  assert.throws(
+    () => parseAddresses(['not-an-email'], 'to'),
+    (error: unknown) => error instanceof MailError && error.code === 'invalid_request' && JSON.stringify(error.detail) === JSON.stringify({ field: 'to', reason: 'format' }),
+  )
+  assert.throws(
+    () => parseAddresses([`${'a'.repeat(330)}@example.test`], 'cc'),
+    (error: unknown) => error instanceof MailError && JSON.stringify(error.detail) === JSON.stringify({ field: 'cc', reason: 'too_long' }),
+  )
+  assert.throws(
+    () => parseSubject('x'.repeat(999)),
+    (error: unknown) => error instanceof MailError && JSON.stringify(error.detail) === JSON.stringify({ field: 'subject', reason: 'too_long' }),
+  )
 })

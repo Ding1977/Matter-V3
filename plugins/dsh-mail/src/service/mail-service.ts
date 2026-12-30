@@ -5,7 +5,7 @@ import { blocksToBody, preserveQuotedBlocks, resolveDraftBlocks, validateDraftBl
 import { draftBodyPreview } from '../domain/preview.ts'
 import { appendPlainTextBlocks } from '../domain/plain-blocks.ts'
 import {
-  LIMITS, inferRole, invalid, isDraftKind, parseAddresses, parseAnchor, parseGrant, parseHost, parsePort, requireInteger as parseIntegerRule, requireBoolean, requireText as requireTextRule,
+  LIMITS, inferRole, invalid, isDraftKind, parseAddresses, parseAnchor, parseGrant, parseHost, parsePort, parseSubject, requireInteger as parseIntegerRule, requireBoolean, requireText as requireTextRule,
 } from '../domain/validate.ts'
 import type {
   Account, AccountInput, AccountSecrets, AccountView, Actor, Annotation, AnnotationInput, AttachmentMeta, Change, DeliveryJob,
@@ -810,7 +810,7 @@ export class MailService {
     let to = parseAddresses(input.to, 'to')
     let cc = parseAddresses(input.cc, 'cc')
     let bcc = parseAddresses(input.bcc, 'bcc')
-    let subject = input.subject === undefined ? undefined : requireText(input.subject, 'subject', LIMITS.subject)
+    let subject = input.subject === undefined ? undefined : parseSubject(input.subject)
     const inputBlocks = input.blocks === undefined ? undefined : validateDraftBlocks(input.blocks)
     let bodyPrefix = inputBlocks !== undefined
       ? blocksToBody(inputBlocks)
@@ -919,7 +919,7 @@ export class MailService {
     if (input.to !== undefined) patch.to_json = JSON.stringify(parseAddresses(input.to, 'to'))
     if (input.cc !== undefined) patch.cc_json = JSON.stringify(parseAddresses(input.cc, 'cc'))
     if (input.bcc !== undefined) patch.bcc_json = JSON.stringify(parseAddresses(input.bcc, 'bcc'))
-    if (input.subject !== undefined) patch.subject = requireText(input.subject, 'subject', LIMITS.subject)
+    if (input.subject !== undefined) patch.subject = parseSubject(input.subject)
     if (input.blocks !== undefined) {
       const incoming = validateDraftBlocks(input.blocks)
       const blocks = currentRow.kind === 'new'
@@ -1139,7 +1139,7 @@ export class MailService {
       if (latest.revision !== expected) throw new MailError('revision_conflict', 'The draft has changed since it was loaded.', this.draft(draftId))
       if (!this.ownsDraft(latest, caller)) throw new MailError('forbidden', 'This draft belongs to another user.')
       const draft = this.draft(draftId)
-      if (draft.to.length + draft.cc.length + draft.bcc.length === 0) invalid('At least one recipient is required')
+      if (draft.to.length + draft.cc.length + draft.bcc.length === 0) invalid('At least one recipient is required', { field: 'to', reason: 'required' })
       if (draft.to.length + draft.cc.length + draft.bcc.length > LIMITS.recipients) invalid('too many recipients')
       if (draft.attachments.length > LIMITS.attachmentsPerDraft) invalid('too many attachments')
       const attachments = this.store.draftAttachments(draftId)

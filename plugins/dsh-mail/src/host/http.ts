@@ -198,7 +198,12 @@ export async function dispatchMail(request: Request, resources: HostResources, o
     if (input === undefined && typeof raw! === 'string') return fail(new MailError('invalid_request', 'The request body is not valid UTF-8.'), false)
     if (!input || typeof input !== 'object' || Array.isArray(input)) return fail(new MailError('invalid_request', 'A JSON object is required.'), false)
     const parsed = route!.schema!.safeParse(input)
-    if (!parsed.success) return fail(new MailError('invalid_request', 'The request fields are invalid.'), false)
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      const field = typeof issue?.path?.[0] === 'string' ? issue.path[0] : ''
+      const reason = issue?.code === 'too_big' ? 'too_long' : 'format'
+      return fail(new MailError('invalid_request', 'The request fields are invalid.', field === '' ? undefined : { field, reason }), false)
+    }
     const safe = parsed.data
     const response = await resources.invoke(async (service, shutdownSignal) => {
       const caller = resources.ownerActor()

@@ -80,7 +80,9 @@
   font: var(--dsw-font-xxs-strong-12);
 }
 
-.rowInput {
+/* Subject field reuses the official Input wrapper; only its inline compose
+   geometry (borderless until hover/focus) overrides the default hairline. */
+.rowInput.rowInput {
   box-sizing: border-box;
   flex: 1 1 auto;
   min-width: 0;
@@ -89,33 +91,21 @@
   border: 0.5px solid transparent;
   border-radius: var(--dsw-radius-md);
   background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-xs-13);
 }
 
 @media (hover: hover) {
-  .rowInput:hover:not(:disabled) {
+  .rowInput.rowInput:hover:not(:has(input:disabled)) {
     border-color: var(--dsw-alias-border-l1);
   }
 }
 
-.rowInput::placeholder {
-  color: var(--dsw-alias-label-tertiary);
-  opacity: 1;
-}
-
-.rowInput:focus {
-  outline: none;
-}
-
-.rowInput:focus-visible {
+.rowInput.rowInput:has(input:focus-visible) {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-state-business-primary);
   outline-offset: 1px;
   border-color: var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-md);
 }
 
-.rowInput:disabled {
+.rowInput.rowInput:has(input:disabled) {
   opacity: 0.55;
 }
 
@@ -143,28 +133,25 @@
   border: 1px solid var(--dsw-alias-state-error-primary);
 }
 
-.recipientInput {
+/* Chip entry keeps the official Input inside the recipient box; the box owns
+   the border and focus ring, so the wrapper stays transparent and borderless. */
+.recipientInput.recipientInput {
   box-sizing: border-box;
   flex: 1 1 80px;
   min-width: 60px;
   height: 26px;
   padding: 0 4px;
   border: 0;
+  border-radius: 0;
   background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-xs-13);
 }
 
-.recipientInput::placeholder {
-  color: var(--dsw-alias-label-tertiary);
-  opacity: 1;
+.recipientInput.recipientInput:focus-within {
+  border: 0;
+  background: transparent;
 }
 
-.recipientInput:focus {
-  outline: none;
-}
-
-.recipientInput:disabled {
+.recipientInput.recipientInput:has(input:disabled) {
   opacity: 0.55;
 }
 
@@ -327,12 +314,6 @@
   background: var(--dsw-alias-bg-base);
 }
 
-@media (pointer: coarse) {
-  .rowInput,
-  .recipientInput {
-    font-size: 16px;
-  }
-}
 
 .aiCheck {
   display: flex;

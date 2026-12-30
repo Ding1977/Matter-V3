@@ -228,8 +228,8 @@ export function Accounts({ api, onMutate, active = true, onBusy }: { api: MailAp
               <Field label={tr('accounts.field.smtpPassword')} hint={tr('accounts.hint.separatePassword')}><Input type="password" value={form.smtpPassword} onChange={e => input('smtpPassword')(e.currentTarget.value)} autoComplete="off" /></Field>
             </div>
             <div className={styles.checkRow}>
-              <Checkbox checked={form.imapSecure} onChange={e => input('imapSecure')(e.currentTarget.checked)} label={tr('accounts.field.imapSecure')} />
-              <Checkbox checked={form.smtpSecure} onChange={e => input('smtpSecure')(e.currentTarget.checked)} label={tr('accounts.field.smtpSecure')} />
+              <Checkbox checked={form.imapSecure} onChange={value => input('imapSecure')(value)} label={tr('accounts.field.imapSecure')} />
+              <Checkbox checked={form.smtpSecure} onChange={value => input('smtpSecure')(value)} label={tr('accounts.field.smtpSecure')} />
             </div>
           </div>
         </details>

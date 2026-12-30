@@ -18,7 +18,7 @@ import { draftPreview } from '../../domain/preview.ts'
 import type { MailLocale } from '../domain/locale.ts'
 import { useMailTranslator } from '../domain/i18n.tsx'
 import { addresses, base64ToBlob, bytes, copy, decodePreview, errorText, prefixedSubject, rid, safeFileName, shortStamp, stamp } from '../domain/format.ts'
-import { Button, CountBadge, EmptyState, Field, InlineNote, Notify, ProgressBar, Select, Submit, TextArea, IconButton, useBusyReport } from './ui.tsx'
+import { Button, CountBadge, EmptyState, Field, InlineNote, Input, Notify, ProgressBar, Select, Submit, TextArea, IconButton, useBusyReport } from './ui.tsx'
 import ui from './ui.module.css'
 import styles from './CachedMail.module.css'
 
@@ -1120,8 +1120,15 @@ export function CachedMail({ api, accounts, accountsReady = true, locale, onBusy
         <Button variant="primary" size="md" icon={<SquarePen size={16} aria-hidden />} onClick={() => startCompose('new')} disabled={!accounts.length}>{tr('mail.action.compose')}</Button>
       </div>
       <div className={styles.searchWrap}>
-        <Search size={15} aria-hidden className={styles.searchIcon} />
-        <input type="search" className={styles.search} value={search} onChange={e => setSearch(e.currentTarget.value)} placeholder={tr('mail.search.placeholder')} aria-label={tr('mail.search.aria')} />
+        <Input
+          className={styles.searchField}
+          type="search"
+          icon={<Search size={15} aria-hidden />}
+          value={search}
+          onChange={e => setSearch(e.currentTarget.value)}
+          placeholder={tr('mail.search.placeholder')}
+          aria-label={tr('mail.search.aria')}
+        />
       </div>
       <IconButton className={styles.headIcon} label={tr('mail.action.review')} onClick={() => { setAiOpen(false); setReviewRequest('') }}><ListChecks size={16} aria-hidden /></IconButton>
       <IconButton className={styles.headIcon} label={tr('common.settings')} onClick={() => { setAiOpen(false); setSettingsOpen(true) }}><Settings size={16} aria-hidden /></IconButton>

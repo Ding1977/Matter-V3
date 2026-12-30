@@ -10,11 +10,12 @@
  * the injected translator so the editor follows the host language.
  */
 import { useEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Block } from '../../vendor/blocks/index.ts'
 import {
   editorBlocksToHost, hostToEditorBlocks, retargetEditorBlock, type EditorBlock,
 } from '../domain/editor-blocks.ts'
-import { Button, IconButton, Select, TextArea } from './ui.tsx'
+import { Button, Checkbox, IconButton, Input, Select, TextArea } from './ui.tsx'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import styles from './BlockEditor.module.css'
 
@@ -56,7 +57,6 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
   const rootRef = useRef<HTMLDivElement>(null)
   const toolbarRef = useRef<HTMLDivElement>(null)
   const toolbarFocusRef = useRef<HTMLElement | null>(null)
-  const menuWrapRef = useRef<HTMLDivElement>(null)
   const [rows, setRows] = useState<EditorBlock[]>(() => hostToEditorBlocks(blocks))
   const [activeIndex, setActiveIndex] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -86,21 +86,6 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
     const target = section?.querySelector<HTMLElement>('textarea, input')
     target?.focus()
   }, [rows])
-
-  // Close the add-block menu on an outside pointer press, and move keyboard focus
-  // into the menu when it opens so Escape closes the menu before the compose dialog.
-  useEffect(() => {
-    if (!menuOpen) return
-    const doc = rootRef.current?.ownerDocument ?? document
-    const outside = (event: Event): void => {
-      const target = event.target as Node | null
-      if (target !== null && menuWrapRef.current?.contains(target)) return
-      setMenuOpen(false)
-    }
-    doc.addEventListener('pointerdown', outside, true)
-    menuWrapRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-    return () => doc.removeEventListener('pointerdown', outside, true)
-  }, [menuOpen])
 
   const commit = (next: EditorBlock[]): void => {
     setRows(next)
@@ -153,10 +138,6 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
   const activeHostBlock = activeRow === undefined ? undefined : latestBlocks.current.find(block => block.id === activeRow.id)
   const activeLocked = activeHostBlock !== undefined && readOnlyBlock !== undefined && readOnlyBlock(activeHostBlock)
   const activeWritable = editable && activeRow !== undefined && !activeLocked
-  const menuItems = (): HTMLElement[] => {
-    const doc = rootRef.current?.ownerDocument ?? document
-    return [...doc.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(item => menuWrapRef.current?.contains(item))
-  }
   const toolbarItems = (): HTMLElement[] => {
     const root = toolbarRef.current
     if (!root) return []
@@ -195,24 +176,6 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
     syncToolbarTabStop(target)
     target.focus()
   }
-  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      setMenuOpen(false)
-      menuWrapRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
-      return
-    }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    event.preventDefault()
-    const items = menuItems()
-    if (items.length === 0) return
-    const currentIndex = items.indexOf(event.target as HTMLElement)
-    const delta = event.key === 'ArrowDown' ? 1 : -1
-    const next = (currentIndex + delta + items.length) % items.length
-    items[next]?.focus()
-  }
-
   return <div ref={rootRef} className={styles.editor} aria-label={ariaLabel} role="group" data-mail-block-editor>
     {editable ? <div ref={toolbarRef} className={styles.toolbar} role="toolbar" aria-label={tr('compose.editorToolbar')} data-block-toolbar
       onFocusCapture={onToolbarFocus} onKeyDown={onToolbarKeyDown}>
@@ -234,21 +197,24 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
       >
         {[1, 2, 3, 4, 5, 6].map(level => <option key={level} value={level}>H{level}</option>)}
       </Select> : null}
-      {activeRow?.type === 'todo' ? <label className={styles.check}>
-        <input
-          type="checkbox"
-          checked={activeRow.checked}
-          disabled={!activeWritable}
-          onChange={event => { if (safeIndex >= 0) patchRow(safeIndex, { checked: event.currentTarget.checked } as Partial<EditorBlock>) }}
-        />
-        <span>{tr('compose.todoChecked')}</span>
-      </label> : null}
+      {activeRow?.type === 'todo' ? <Checkbox
+        className={styles.check}
+        checked={activeRow.checked}
+        disabled={!activeWritable}
+        label={tr('compose.todoChecked')}
+        onChange={checked => { if (safeIndex >= 0) patchRow(safeIndex, { checked } as Partial<EditorBlock>) }}
+      /> : null}
       <span className={styles.spacer} />
       <IconButton size="sm" label={tr('compose.moveUp')} disabled={!activeWritable || safeIndex <= 0} onClick={() => { if (safeIndex >= 0) move(safeIndex, -1) }}><ArrowUp size={14} aria-hidden /></IconButton>
       <IconButton size="sm" label={tr('compose.moveDown')} disabled={!activeWritable || safeIndex < 0 || safeIndex >= rows.length - 1} onClick={() => { if (safeIndex >= 0) move(safeIndex, 1) }}><ArrowDown size={14} aria-hidden /></IconButton>
       <IconButton size="sm" variant="danger" label={tr('compose.removeBlock')} disabled={!activeWritable || safeIndex < 0} onClick={() => { if (safeIndex >= 0) remove(safeIndex) }}><Trash2 size={14} aria-hidden /></IconButton>
-      <div ref={menuWrapRef} className={styles.addWrap}>
-        <Button
+      <Menu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        autoFocus
+        items={ADD_TYPES.map(type => ({ id: type, label: tr(`compose.block.${type}`) }))}
+        onSelect={id => { add(id as EditorBlock['type']); setMenuOpen(false) }}
+        anchor={<Button
           variant="ghost"
           size="sm"
           icon={<Plus size={14} aria-hidden />}
@@ -256,17 +222,8 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
           aria-expanded={menuOpen}
           disabled={!editable}
           onClick={() => setMenuOpen(open => !open)}
-        >{tr('compose.addBlock')}</Button>
-        {menuOpen ? <div className={styles.addMenu} role="menu" aria-label={tr('compose.addBlock')} onKeyDown={onMenuKeyDown}>
-          {ADD_TYPES.map(type => <button
-            key={type}
-            type="button"
-            role="menuitem"
-            className={styles.addMenuItem}
-            onClick={() => add(type)}
-          >{tr(`compose.block.${type}`)}</button>)}
-        </div> : null}
-      </div>
+        >{tr('compose.addBlock')}</Button>}
+      />
     </div> : null}
     <div className={styles.rows}>
       {rows.map((row, index) => {
@@ -328,8 +285,7 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
             aria-readonly={!writable || undefined}
             onChange={event => patchRow(index, { code: event.currentTarget.value } as Partial<EditorBlock>)}
           />
-          <input
-            className={styles.language}
+          <Input
             value={row.language ?? ''}
             disabled={!writable}
             aria-label={tr('compose.codeLanguage')}
@@ -339,8 +295,7 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
           />
         </div> : null}
         {row.type === 'image' ? <div className={styles.imageRow}>
-          <input
-            className={styles.url}
+          <Input
             value={row.url}
             disabled={!writable}
             aria-label={tr('compose.imageUrl')}
@@ -348,8 +303,7 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
             placeholder="https://…"
             onChange={event => patchRow(index, { url: event.currentTarget.value } as Partial<EditorBlock>)}
           />
-          <input
-            className={styles.caption}
+          <Input
             value={row.caption ?? ''}
             disabled={!writable}
             aria-label={tr('compose.imageCaption')}

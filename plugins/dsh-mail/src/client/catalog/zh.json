@@ -222,7 +222,6 @@
   "compose.optional": "可选",
   "compose.previewTitle": "正文渲染预览",
   "compose.removeBlock": "删除块",
-  "compose.requiredRecipient": "请至少填写一位有效的收件人",
   "compose.reviseFirst": "建议先修改",
   "compose.saveFailed": "保存失败",
   "compose.saved": "已保存草稿",
@@ -395,7 +394,6 @@
   "mail.read.close": "关闭阅读区",
   "mail.read.closeDraft": "关闭草稿",
   "mail.read.loadingBody": "正在加载正文…",
-  "mail.read.selectMessage": "从列表选择一封邮件。",
   "mail.read.title": "阅读",
   "mail.read.to": "收件人：{to}",
   "mail.remote.blocked": "已阻止 {count} 个远程图片，不会自动加载外部资源。",
@@ -560,5 +558,7 @@
   "error.field.bcc.too_long": "密送地址过长，请缩短后重试",
   "error.field.subject.too_long": "主题过长，请控制在 998 个字符以内",
   "mail.read.emptyTitle": "未选择邮件",
-  "mail.read.emptyGuide": "从列表选择一封邮件阅读，或写一封新邮件"
+  "mail.read.emptyGuide": "从列表选择一封邮件阅读，或写一封新邮件",
+  "mail.folders.emptyGuide": "检查邮箱账户是否可用，或在设置中重新添加账户后刷新。",
+  "mail.list.clearSearch": "清除搜索"
 }

@@ -14,6 +14,17 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* The shell owns the inline-size container query so fixed overlays and the
+   floating compose window stay outside layout containment. */
+.shell {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+
 .toolbar {
   flex: none;
   display: flex;
@@ -93,13 +104,16 @@
   }
 }
 
-.threePane {
+.panes {
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(180px, 232px) minmax(280px, 360px) minmax(0, 1fr);
   overflow: hidden;
+}
+
+.threePane {
+  grid-template-columns: minmax(180px, 232px) minmax(280px, 360px) minmax(0, 1fr);
 }
 
 /* Two-column sidebar fork active: the rail list column owns the folder tree, so
@@ -185,7 +199,9 @@
 }
 
 .paneScroll {
+  display: flex;
   flex: 1 1 0;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
 }
@@ -224,6 +240,7 @@
 
 .folderTree {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 2px;
   padding: 6px;
@@ -257,10 +274,6 @@
   font: var(--dsw-font-xs-strong-13);
 }
 
-.folderItem:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
 
 .folderIcon {
   flex: none;
@@ -280,17 +293,6 @@
   font: var(--dsw-font-xs-strong-13);
 }
 
-.folderCount {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
-  font-variant-numeric: tabular-nums;
-}
-
-.folderCountUnread {
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-xxs-strong-12);
-}
 
 .folderSep {
   height: 0;
@@ -298,29 +300,17 @@
   border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
 
-.paneEmpty {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 140px;
-  padding: 24px 18px;
-  color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-xs-13);
-  line-height: 1.65;
-  text-align: center;
-}
-
 .listScroll {
+  display: flex;
   flex: 1 1 0;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
 }
 
 .rows {
   display: flex;
+  flex: none;
   flex-direction: column;
   margin: 0;
   padding: 0;
@@ -359,6 +349,12 @@
 .rowItem:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+.rowSpinner {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
 }
 
 .rowTop {
@@ -468,42 +464,8 @@
   margin: 0 auto;
 }
 
-.readingEmpty {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
+.readingEmptyState {
   min-height: 0;
-  padding: 24px 18px;
-  text-align: center;
-}
-
-.readingEmptyIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.readingEmptyTitle {
-  margin: 0;
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-s-strong-14);
-}
-
-.readingEmptyGuide {
-  margin: 0;
-  max-width: 320px;
-  color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-xs-13);
-  line-height: 1.65;
 }
 
 .subject {
@@ -1014,44 +976,66 @@
 }
 
 @media (hover: hover) {
-  .folderItem:hover:not(:disabled) {
+  .folderItem:hover:not(:disabled):not([aria-current='true']) {
     background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
 
-  .rowItem:hover:not(:disabled) {
+  .rowItem:hover:not(:disabled):not([aria-current='true']) {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
 
-@media (max-width: 900px) {
-  .threePane,
-  .twoPane {
+/* Breakpoints follow the mailbox container, not the viewport, so the two-column
+   sidebar rail does not squeeze the reading pane into ~240px. */
+@container (max-width: 860px) {
+  [data-mail-shell='three-pane'] .mobileOnly {
+    display: inline-flex;
+  }
+
+  .threePane {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .pane {
+  .threePane .pane {
     grid-area: 1 / 1;
     display: none;
     border-left: 0;
   }
 
   .threePane[data-mobile-pane='folders'] .folderPane,
-  .twoPane[data-mobile-pane='folders'] .folderPane,
   .threePane[data-mobile-pane='list'] .listPane,
   .threePane[data-mobile-pane='reading'] .readingPane {
     display: flex;
   }
 
-  .mobileOnly {
+  .threePane .readingScroll {
+    padding: 14px 14px 24px;
+  }
+}
+
+@container (max-width: 720px) {
+  [data-mail-shell='two-pane'] .mobileOnly {
     display: inline-flex;
   }
 
-  .readingPane {
-    overflow: hidden;
+  .twoPane {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .readingScroll {
+  .twoPane .pane {
+    grid-area: 1 / 1;
+    display: none;
+    border-left: 0;
+  }
+
+  .twoPane[data-mobile-pane='folders'] .folderPane,
+  .twoPane[data-mobile-pane='list'] .listPane,
+  .twoPane[data-mobile-pane='reading'] .readingPane {
+    display: flex;
+  }
+
+  .twoPane .readingScroll {
     padding: 14px 14px 24px;
   }
 }

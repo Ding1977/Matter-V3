@@ -13,6 +13,7 @@ import { Archive, FilePenLine, Folder, Inbox, ListChecks, RefreshCw, Send, Shiel
 import { createApi, type MailApi } from '../contract/api.ts'
 import { useMailTranslator } from '../domain/i18n.tsx'
 import { errorText } from '../domain/format.ts'
+import { CountBadge } from './ui.tsx'
 import {
   bumpRailRefresh, publishRailAccount, publishRailSelection, railServerSnapshot, railSnapshot,
   requestRailReview, setRailListMounted, subscribeRail,
@@ -164,11 +165,12 @@ export function MailRailList({ api: injected }: { api?: MailApi }) {
         aria-current={active ? 'true' : undefined}
         data-rail-folder={folder.id}
         data-rail-role={folder.role ?? 'custom'}
+        title={folderLabel(folder)}
         onClick={() => { selectFolder(folder) }}
       >
-        <Icon size={15} aria-hidden className={styles.icon} />
+        <Icon size={16} aria-hidden className={styles.icon} />
         <span className={styles.label}>{folderLabel(folder)}</span>
-        {unread > 0 ? <span className={styles.countUnread} aria-label={tr('mail.rail.unread', undefined, { count: unread })}>{unread}</span> : null}
+        {unread > 0 ? <CountBadge unread count={unread} label={tr('mail.rail.unread', undefined, { count: unread })} /> : null}
       </button>
     </li>
   }
@@ -206,9 +208,9 @@ export function MailRailList({ api: injected }: { api?: MailApi }) {
                     data-rail-role="drafts-entry"
                     onClick={() => { publishRailSelection({ kind: 'drafts', label: tr('mail.folder.drafts') }) }}
                   >
-                    <FilePenLine size={15} aria-hidden className={styles.icon} />
+                    <FilePenLine size={16} aria-hidden className={styles.icon} />
                     <span className={styles.label}>{tr('mail.folder.drafts')}</span>
-                    {draftCount > 0 ? <span className={styles.count} aria-label={tr('mail.rail.draftCount', undefined, { count: draftCount })}>{draftCount}</span> : null}
+                    {draftCount > 0 ? <CountBadge count={draftCount} label={tr('mail.rail.draftCount', undefined, { count: draftCount })} /> : null}
                   </button>
                 </li>
                 {systemFolders.filter(entry => entry.role !== 'inbox').map(entry => folderRow(entry.folder))}
@@ -218,9 +220,9 @@ export function MailRailList({ api: injected }: { api?: MailApi }) {
             </nav>
             <div className={styles.footer}>
               <button type="button" className={styles.reviewRow} data-rail-review="" onClick={() => { requestRailReview() }}>
-                <ListChecks size={15} aria-hidden className={styles.icon} />
+                <ListChecks size={16} aria-hidden className={styles.icon} />
                 <span className={styles.label}>{tr('mail.action.review')}</span>
-                {pendingCount > 0 ? <span className={styles.count} aria-label={tr('mail.rail.pendingCount', undefined, { count: pendingCount })}>{pendingCount}</span> : null}
+                {pendingCount > 0 ? <CountBadge count={pendingCount} label={tr('mail.rail.pendingCount', undefined, { count: pendingCount })} /> : null}
               </button>
             </div>
             {folders.length === 0 ? <p className={styles.emptyHint}>{tr('mail.folders.empty')}</p> : null}

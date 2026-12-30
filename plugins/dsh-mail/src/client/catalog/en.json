@@ -222,7 +222,6 @@
   "compose.optional": "Optional",
   "compose.previewTitle": "Rendered body preview",
   "compose.removeBlock": "Delete block",
-  "compose.requiredRecipient": "Enter at least one valid recipient",
   "compose.reviseFirst": "Revise first",
   "compose.saveFailed": "Save failed",
   "compose.saved": "Draft saved",
@@ -395,7 +394,6 @@
   "mail.read.close": "Close reading pane",
   "mail.read.closeDraft": "Close draft",
   "mail.read.loadingBody": "Loading body…",
-  "mail.read.selectMessage": "Select a message from the list.",
   "mail.read.title": "Read",
   "mail.read.to": "To: {to}",
   "mail.remote.blocked": "Blocked {count} remote image(s); external resources are not loaded automatically.",
@@ -560,5 +558,7 @@
   "error.field.bcc.too_long": "A Bcc address is too long; shorten it and try again.",
   "error.field.subject.too_long": "The subject is too long; keep it within 998 characters.",
   "mail.read.emptyTitle": "No message selected",
-  "mail.read.emptyGuide": "Select a message from the list to read it, or write a new message."
+  "mail.read.emptyGuide": "Select a message from the list to read it, or write a new message.",
+  "mail.folders.emptyGuide": "Check the mailbox account, or add it again in settings and refresh.",
+  "mail.list.clearSearch": "Clear search"
 }

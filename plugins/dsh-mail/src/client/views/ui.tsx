@@ -1,8 +1,9 @@
 import clsx from 'clsx'
 import {
-  useEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes,
-  type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties,
+  type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { CircleAlert, CircleCheck, CircleX, X } from 'lucide-react'
 import { copy, stateLabel, stateTone, type Tone } from '../domain/format.ts'
 import { useMailTranslator } from '../domain/i18n.tsx'
@@ -50,11 +51,57 @@ export function Submit({
   return <Button {...rest} type="submit" variant="primary" busy={busy} icon={icon} className={className}>{children}</Button>
 }
 
-/** Host-like tooltip without portals or body writes; opens on hover/focus within the inline wrapper. */
+/**
+ * Action tooltip for icon controls. The bubble portals to document.body as a
+ * fixed layer so pane `overflow: hidden` cannot clip it, flips below when it
+ * would cross the top edge, and clamps inside the viewport; touch-only devices
+ * hide it through `@media (hover: none)`.
+ */
 export function Tooltip({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
-  return <span className={clsx(styles.tooltipWrap, className)}>
+  const wrapRef = useRef<HTMLSpanElement>(null)
+  const bubbleRef = useRef<HTMLSpanElement>(null)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const open = hovered || focused
+  const place = useCallback(() => {
+    const wrap = wrapRef.current
+    const bubble = bubbleRef.current
+    if (!wrap || !bubble) return
+    const anchor = wrap.getBoundingClientRect()
+    const rect = bubble.getBoundingClientRect()
+    const margin = 8
+    const maxLeft = Math.max(margin, window.innerWidth - margin - rect.width)
+    const left = Math.min(Math.max(margin, anchor.left + anchor.width / 2 - rect.width / 2), maxLeft)
+    let top = anchor.top - rect.height - 6
+    let side = 'top'
+    if (top < margin) { top = anchor.bottom + 6; side = 'bottom' }
+    bubble.style.left = `${Math.round(left)}px`
+    bubble.style.top = `${Math.round(top)}px`
+    bubble.dataset.side = side
+    bubble.style.visibility = 'visible'
+  }, [])
+  useLayoutEffect(() => {
+    if (!open) return
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open, place, label])
+  return <span
+    ref={wrapRef}
+    className={clsx(styles.tooltipWrap, className)}
+    onMouseEnter={() => setHovered(true)}
+    onMouseLeave={() => setHovered(false)}
+    onFocus={() => setFocused(true)}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false) }}
+  >
     {children}
-    <span role="tooltip" className={styles.tooltipBubble}>{label}</span>
+    {open && typeof document !== 'undefined'
+      ? createPortal(<span ref={bubbleRef} role="tooltip" className={styles.tooltipBubble} data-tooltip-portal="">{label}</span>, document.body)
+      : null}
   </span>
 }
 
@@ -186,6 +233,35 @@ export function Spinner({ label }: { label?: string }) {
 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className={styles.empty}>{children}</p>
+}
+
+/** Shared centered empty state for list, folder, draft and reading surfaces. */
+export function EmptyState({ icon, title, description, action, className }: {
+  icon?: ReactNode
+  title?: ReactNode
+  description?: ReactNode
+  action?: ReactNode
+  className?: string
+}) {
+  return <div className={clsx(styles.emptyCenter, className)} data-empty-state="">
+    {icon ? <span className={styles.emptyIcon} aria-hidden>{icon}</span> : null}
+    {title ? <h3 className={styles.emptyTitle}>{title}</h3> : null}
+    {description ? <p className={styles.emptyDescription}>{description}</p> : null}
+    {action ? <div className={styles.emptyAction}>{action}</div> : null}
+  </div>
+}
+
+/** Shared unread/count pill so rail and mailbox folder trees match. */
+export function CountBadge({ count, unread, label, className }: {
+  count: number
+  unread?: boolean
+  label?: string
+  className?: string
+}) {
+  return <span
+    className={clsx(styles.countBadge, unread && styles.countBadgeUnread, className)}
+    aria-label={label}
+  >{count}</span>
 }
 
 export function InlineNote({ children, tone = 'warning' }: { children: ReactNode; tone?: 'warning' | 'error' | 'info' | 'success' }) {

@@ -269,6 +269,16 @@ function codeTextOf(row: EditorBlock): string {
   return row.type === 'code' ? row.code : plainTextOf(row)
 }
 
+/** Recover an image URL from text produced by `plainTextOf(image)`: `caption\nurl` or `url`. */
+function imageFieldsOf(text: string): { url: string; caption: string } {
+  const lines = text.split('\n')
+  const candidate = lines.at(-1)?.trim() ?? ''
+  if (/^https?:\/\/\S+$/i.test(candidate)) {
+    return { url: candidate, caption: lines.slice(0, -1).join('\n') }
+  }
+  return { url: '', caption: text }
+}
+
 /**
  * Retarget one editor row without discarding what the user typed.
  *
@@ -293,9 +303,8 @@ export function retargetEditorBlock(current: EditorBlock, type: EditorBlock['typ
     case 'orderedList': return { ...base, type: 'orderedList', start: 1, items: listItemsOf(current) }
     case 'code': return { ...base, type: 'code', code: codeTextOf(current) }
     case 'image':
-      return text === ''
-        ? { ...base, type: 'image', url: '', caption: '' }
-        : { ...base, type: 'image', url: '', caption: text }
+      if (text === '') return { ...base, type: 'image', url: '', caption: '' }
+      return { ...base, type: 'image', ...imageFieldsOf(text) }
     case 'divider':
       return text === '' ? { ...base, type: 'divider' } : current
   }

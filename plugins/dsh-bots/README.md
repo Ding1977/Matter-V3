@@ -139,7 +139,7 @@ npm run typecheck                         # tsc --noEmit -p tsconfig.test.json�
 npm test                                  # node --import tsx --import ./test/client-hooks.mjs --test test/*.test.ts test/*.test.tsx
 ```
 
-- 测试文件位于 `test/`（当前 231 个 `node:test` 用例：host 服务、Worker/Dispatch、Matter 桥与 Timeline 投影、Automation/清理、迁移脚本、domain 兼容、客户端 store/model/jsdom 组件/两列槽位/pin 持久化/构建产物）。
+- 测试文件位于 `test/`（当前 296 个 `node:test` 用例：host 服务、Worker/Dispatch、Matter 桥与 Timeline 投影、Automation/清理、迁移脚本、domain 兼容、客户端 store/model/jsdom 组件/两列槽位/pin 持久化/构建产物）。
 - UI 门禁：`PACKAGES_ROOT=plugins pnpm exec tsx scripts/verify-client-ui-i18n.ts`、`scripts/verify-css-selectors.ts`、`scripts/verify-theme-attributes.ts`（对 `plugins/dsh-bots` 保持零违规）。
 - 文档门禁：`pnpm run check:docs`（`verify-md-wrap`/`verify-md-links`/`verify-doc-budgets`/`verify-doc-refs` 等）；`git diff --check`。
 - 隔离真实环境验收（隔离 `HOME`/`DSH_HOME`/profile/loopback fake + headless Chrome）的复现入口在各证据目录 `audit-evidence-*/scripts/`；#186 的 domain 旧目录与迁移 dry-run 复现见 `audit-evidence-2026-12-28-186/scripts/verify-domain-legacy-dirs.mjs`。

@@ -1,6 +1,7 @@
 /** Bot settings view (root + subpages, immediate saves, gap rows) jsdom tests. */
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { useState } from 'react'
 import { act } from './client-dom.ts'
 import { mountWorkspace, type WorkspaceMount } from './workspace-dom.tsx'
@@ -725,4 +726,142 @@ test('English copy renders without CJK text across root and subpages', async () 
     assert.equal(/[\u3400-\u9fff]/.test(text), false, `CJK in ${page}: ${text}`)
     await h.click(h.q('[data-settings-back]')!)
   }
+})
+
+// ---------------------------------------------------------------- screenshot fix round
+
+test('avatar color picks a readable foreground, and every settings row reserves the icon slot', async () => {
+  const { mount: h } = await mountBot({ patch: { avatarColor: '#e0e7ff' } })
+  const avatar = h.q('[data-bot-avatar]')!
+  assert.match(avatar.getAttribute('style') ?? '', /--dsw-static-neutral-bluish-1000/)
+  assert.match(avatar.getAttribute('style') ?? '', /rgb\(224, 231, 255\)/)
+
+  const rows = h.qa('[data-settings-row]')
+  assert.ok(rows.length >= 14)
+  assert.equal(rows.every(row => row.querySelector('.settingsRowIcon') !== null), true)
+  // The Active row and notification rows now carry real icons instead of a missing slot.
+  assert.ok(h.q('[data-bot-paused-switch]')?.closest('[data-settings-row]')?.querySelector('.settingsRowIcon svg') !== null)
+  const notificationRows = h.qa('[data-settings-gap="notifications"]')
+  assert.equal(notificationRows.every(row => row.querySelector('.settingsRowIcon svg') !== null), true)
+})
+
+test('archive row is a danger drill-in with chevron and the confirm button uses the error fill', async () => {
+  const { mount: h } = await mountBot()
+  const archive = h.q<HTMLButtonElement>('[data-bot-archive]')!
+  assert.equal(archive.tagName, 'BUTTON')
+  assert.equal(archive.classList.contains('settingsRowDanger'), true)
+  assert.equal(h.q('[data-settings-group="危险区"]')?.getAttribute('data-settings-tone'), 'danger')
+  assert.ok(archive.querySelector('.settingsRowChevron') !== null)
+  assert.match(archive.textContent ?? '', /归档 Bot…/)
+  assert.match(h.q('[data-settings-gap="delete"]')?.textContent ?? '', /删除 Bot…/)
+
+  await h.click(archive)
+  const confirm = h.q<HTMLButtonElement>('[data-bot-archive-confirm]')!
+  assert.equal(confirm.classList.contains('buttonDangerFilled'), true)
+  assert.equal(confirm.classList.contains('buttonPrimary'), false)
+  const cancel = h.q<HTMLButtonElement>('[data-bot-archive-cancel]')!
+  assert.equal(cancel.classList.contains('button'), true)
+  assert.equal(cancel.classList.contains('buttonDangerFilled'), false)
+})
+
+test('conflict notice renders at the top of the settings screen, not below the fold', async () => {
+  let loads = 0
+  const { mount: h } = await mountBot({
+    loadBotDetail: async () => {
+      loads += 1
+      return ok(loads === 1 ? detail() : detail({ rev: 5, paused: true }))
+    },
+    saveBot: async () => fail('bots/conflict'),
+  })
+  await h.click(h.q('[data-bot-paused-switch] [role="switch"]')!)
+  await flush()
+  const screen = h.q('[data-settings-screen]')!
+  assert.equal(screen.firstElementChild?.getAttribute('data-bot-action-error'), 'bots/conflict')
+  assert.equal(screen.firstElementChild?.getAttribute('role'), 'status')
+  assert.match(screen.firstElementChild?.textContent ?? '', /版本冲突，已重新读取/)
+  assert.equal(h.q<HTMLButtonElement>('[data-bot-paused-switch] [role="switch"]')?.getAttribute('aria-checked'), 'false')
+})
+
+test('soul renders headings, paragraphs, and lists, and template placeholders show the empty state', async () => {
+  const rich = [
+    '# 灵魂',
+    '',
+    '你是 Aurora，负责整理发版清单。',
+    '',
+    '## 做事方式',
+    '- 先给结论，再给依据。',
+    '- 拿不准就提问。',
+  ].join('\n')
+  const first = await mountBot({ patch: { soulPreview: rich } })
+  await first.mount.click(first.mount.q('[data-settings-page="soul"]')!)
+  const preview = first.mount.q('[data-bot-soul-preview]')!
+  assert.equal(preview.querySelectorAll('h3').length, 2)
+  assert.equal(preview.querySelector('h3')?.textContent, '灵魂')
+  assert.equal(preview.querySelectorAll('ul li').length, 2)
+  assert.equal((preview.textContent ?? '').includes('#'), false)
+  assert.equal(first.mount.q('[data-settings-empty="soul"]'), null)
+
+})
+
+test('soul template placeholder # Soul shows the empty state', async () => {
+  const { mount: h } = await mountBot({ patch: { soulPreview: '# Soul\n\n—' } })
+  await h.click(h.q('[data-settings-page="soul"]')!)
+  assert.equal(h.q('[data-bot-soul-preview]'), null)
+  assert.match(h.q('[data-settings-empty="soul"]')?.textContent ?? '', /还没有灵魂/)
+})
+
+test('who-can-ask and skills share the same aligned list row structure', async () => {
+  const { mount: h } = await mountBot()
+  await h.click(h.q('[data-settings-page="who-can-ask"]')!)
+  const entries = h.qa('[data-who-can-ask]')
+  assert.equal(entries.length, 2)
+  assert.equal(entries[0]?.querySelector('.detailListName')?.textContent, 'Alice')
+  assert.equal(entries[0]?.querySelector('.detailListMeta')?.textContent, 'member · matter')
+  assert.equal(entries[1]?.querySelector('.detailListMeta')?.textContent, 'channel-member')
+  await h.click(h.q('[data-settings-back]')!)
+  await h.click(h.q('[data-settings-page="skills"]')!)
+  for (const item of h.qa('[data-skill]')) {
+    assert.ok(item.querySelector('.detailListName') !== null)
+    assert.ok(item.querySelector('.detailListMeta') !== null)
+  }
+})
+
+test('computer page uses distinct icons for homeDir vs folder, a larger copy icon, and primary/outline actions', async () => {
+  const { mount: h } = await mountBot({ patch: { folder: 'alpha-bot' } })
+  await h.click(h.q('[data-settings-page="computer"]')!)
+  const rows = h.qa('[data-settings-row]')
+  const homeRow = rows.find(row => row.textContent?.includes('家目录'))!
+  const folderRow = rows.find(row => row.textContent?.includes('目录名'))!
+  assert.notEqual(
+    homeRow.querySelector('.settingsRowIcon')?.innerHTML,
+    folderRow.querySelector('.settingsRowIcon')?.innerHTML,
+  )
+  assert.match(h.q('[data-bot-copy-home-dir]')?.innerHTML ?? '', /width="16"|width="16"/)
+  assert.equal(h.q('[data-bot-open-home]')?.classList.contains('buttonPrimary'), true)
+  assert.equal(h.q('[data-bot-ensure-home]')?.classList.contains('buttonPrimary'), false)
+  assert.equal(h.q('[data-bot-ensure-home]')?.classList.contains('button'), true)
+})
+
+test('settings stylesheet uses readable contrast tokens and unclipped values', () => {
+  const cssSource = readFileSync(new URL('../src/client/workspace/BotsWorkspace.module.css', import.meta.url), 'utf8')
+  const block = (selector: string): string => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const match = new RegExp(`^${escaped}[^{}]*\\{[^{}]*\\}`, 'm').exec(cssSource)
+    assert.ok(match !== null, `missing ${selector}`)
+    return match[0]
+  }
+  assert.equal(/\bopacity\s*:/.test(block('.settingsRowGap')), false)
+  assert.match(block('.settingsRowGap .settingsRowTitle'), /--dsw-alias-label-secondary/)
+  assert.match(block('.settingsGroupTitle'), /--dsw-alias-label-secondary/)
+  assert.match(block(".settingsGroup[data-settings-tone='danger'] .settingsGroupTitle"), /--dsw-alias-state-error-primary/)
+  assert.match(block('.settingsRowValue'), /min-width/)
+  assert.equal(/text-overflow:\s*ellipsis/.test(block('.settingsRowValue')), false)
+  assert.match(block('.button'), /border:\s*1px solid var\(--dsw-alias-label-tertiary\)/)
+  assert.match(block('.buttonDangerFilled'), /--dsw-alias-state-error-primary/)
+  assert.match(block('.settingsRowDanger .settingsRowTitle'), /--dsw-alias-state-error-primary/)
+  assert.match(block('.settingsRowGap [role=\'switch\'][aria-checked=\'false\']:disabled'), /box-shadow:\s*inset 0 0 0 1px var\(--dsw-alias-label-tertiary\)/)
+  assert.match(block('.settingsMemoryCount'), /font-size:\s*14px/)
+  assert.match(block('.settingsPadding .settingsNotice'), /padding:\s*0/)
+  assert.match(block('.iconBtn:disabled'), /--dsw-alias-label-tertiary/)
+  assert.equal(/opacity:\s*0\.38/.test(block('.iconBtn:disabled')), false)
 })

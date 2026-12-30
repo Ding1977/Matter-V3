@@ -3,10 +3,11 @@
  *
  * Mirrors Orca's settings-view rows with Matter CSS Modules and `--dsw-*`
  * tokens: a muted 12px group heading above a rounded card of 44px rows with
- * hairline dividers, an optional 16px leading icon, a title + optional detail
- * line, a right-aligned muted value, and either a chevron (drill-in rows) or
- * an end control (Switch, button, select). Gap rows (`data-settings-gap`) are
- * visibly disabled and never pretend to be interactive.
+ * hairline dividers, a reserved 16px leading icon slot (so every title starts
+ * on the same column), a title + optional detail line, a right-aligned value,
+ * and either a chevron (drill-in rows) or an end control (Switch, button,
+ * select). Gap rows (`data-settings-gap`) are visibly disabled placeholders
+ * that keep readable text contrast and never pretend to be interactive.
  */
 import type { ReactNode } from 'react'
 import { IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -17,13 +18,20 @@ export function SettingsGroup({
   title,
   children,
   foot,
+  tone,
 }: {
   readonly title?: string
   readonly children: ReactNode
   readonly foot?: string
+  /** Danger tone: the Danger zone heading uses the error semantic color. */
+  readonly tone?: 'danger'
 }) {
   return (
-    <section className={css.settingsGroup} data-settings-group={title ?? 'none'}>
+    <section
+      className={css.settingsGroup}
+      data-settings-group={title ?? 'none'}
+      {...(tone === undefined ? {} : { 'data-settings-tone': tone })}
+    >
       {title !== undefined && <h3 className={css.settingsGroupTitle}>{title}</h3>}
       <div className={css.settingsCard}>{children}</div>
       {foot !== undefined && <p className={css.settingsFoot}>{foot}</p>}
@@ -42,7 +50,7 @@ interface RowTextProps {
 function RowText({ icon, title, detail, value, valueTitle }: RowTextProps) {
   return (
     <>
-      {icon !== undefined && <span className={css.settingsRowIcon} aria-hidden="true">{icon}</span>}
+      <span className={css.settingsRowIcon} aria-hidden="true">{icon}</span>
       <span className={css.settingsRowMain}>
         <span className={css.settingsRowTitle}>{title}</span>
         {detail !== undefined && <span className={css.settingsRowDetail}>{detail}</span>}
@@ -72,19 +80,21 @@ export interface SettingsRowProps {
   readonly wrapEnd?: boolean
   /** Extra `data-*` marker attribute value for the root action button (e.g. `data-bot-archive`). */
   readonly actionAttr?: string
+  /** Danger tone for destructive actions (Archive Bot…): error-colored title + chevron. */
+  readonly tone?: 'danger'
 }
 
 /** One settings row: drill-in button, static control row, or disabled gap row. */
-export function SettingsRow({ icon, title, detail, value, valueTitle, onOpen, page, end, gap, wrapEnd, actionAttr }: SettingsRowProps) {
+export function SettingsRow({ icon, title, detail, value, valueTitle, onOpen, page, end, gap, wrapEnd, actionAttr, tone }: SettingsRowProps) {
   const rowClass = [
     css.settingsRow,
     wrapEnd === true ? css.settingsRowWrap : '',
     gap !== undefined ? css.settingsRowGap : '',
+    tone === 'danger' ? css.settingsRowDanger : '',
   ].filter(Boolean).join(' ')
-  const iconAttr = icon !== undefined ? '' : undefined
   if (gap !== undefined) {
     return (
-      <div className={rowClass} data-settings-row="" data-settings-gap={gap} data-row-icon={iconAttr} aria-disabled="true">
+      <div className={rowClass} data-settings-row="" data-settings-gap={gap} aria-disabled="true">
         <RowText icon={icon} title={title} detail={detail} value={value} valueTitle={valueTitle} />
         {end !== undefined && <span className={css.settingsRowEnd}>{end}</span>}
       </div>
@@ -97,19 +107,16 @@ export function SettingsRow({ icon, title, detail, value, valueTitle, onOpen, pa
         className={rowClass}
         data-settings-row=""
         data-settings-page={page}
-        data-row-icon={iconAttr}
         {...(actionAttr === undefined ? {} : { [actionAttr]: '' })}
         onClick={onOpen}
       >
         <RowText icon={icon} title={title} detail={detail} value={value} valueTitle={valueTitle} />
-        {page !== undefined && (
-          <IconChevronRightOutlineRegular size={14} className={css.settingsRowChevron} aria-hidden="true" />
-        )}
+        <IconChevronRightOutlineRegular size={14} className={css.settingsRowChevron} aria-hidden="true" />
       </button>
     )
   }
   return (
-    <div className={rowClass} data-settings-row="" data-settings-page={onOpen !== undefined ? page : undefined} data-row-icon={iconAttr}>
+    <div className={rowClass} data-settings-row="" data-settings-page={onOpen !== undefined ? page : undefined}>
       {onOpen !== undefined ? (
         <button type="button" className={css.settingsRowOpen} onClick={onOpen}>
           <RowText icon={icon} title={title} detail={detail} value={value} valueTitle={valueTitle} />

@@ -311,8 +311,13 @@
 }
 
 .iconBtn:disabled {
-  opacity: 0.38;
+  opacity: 1;
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
   cursor: default;
+}
+
+.iconBtnStrong {
+  color: var(--dsw-alias-label-primary);
 }
 
 /* ----------------------------------------------------------- states */
@@ -386,7 +391,7 @@
 .button {
   height: 30px;
   padding: 0 10px;
-  border: 1px solid var(--dsw-alias-border-l3);
+  border: 1px solid var(--dsw-alias-label-tertiary);
   border-radius: 7px;
   background: var(--dsw-alias-button-elevated-fill);
   color: var(--dsw-alias-label-primary);
@@ -401,9 +406,31 @@
   color: var(--dsw-alias-label-primary-inverted);
 }
 
+.buttonDangerFilled {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
 .button:disabled {
-  opacity: 0.6;
+  opacity: 1;
+  border-color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
   cursor: default;
+}
+
+.buttonPrimary:disabled,
+.buttonDangerFilled:disabled {
+  border-color: transparent;
+  background: var(--dsw-alias-button-ghost-active-fill);
+  color: var(--dsw-alias-label-secondary);
+}
+
+@media (hover: hover) {
+  .buttonDangerFilled:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 74%, var(--dsw-alias-label-primary));
+  }
 }
 
 .headBtn {
@@ -564,7 +591,7 @@
 }
 
 .fieldLabel {
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
   font-size: 12px;
   line-height: 16px;
 }
@@ -707,7 +734,7 @@
 
 .settingsTopHint {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
   font-size: 12px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -744,10 +771,14 @@
 .settingsGroupTitle {
   margin: 0;
   padding: 0 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   font-weight: 500;
   line-height: 20px;
+}
+
+.settingsGroup[data-settings-tone='danger'] .settingsGroupTitle {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
 }
 
 .settingsCard {
@@ -762,7 +793,7 @@
 .settingsFoot {
   margin: 0;
   padding: 0 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
   font-size: 12px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -806,20 +837,16 @@ button.settingsRow:focus-visible,
   }
 }
 
-/* Hairline between rows starts at the text; under an icon only when both rows have one. */
+/* Hairline between rows starts at the title column (every row reserves the icon slot). */
 .settingsRow + .settingsRow::before {
   content: '';
   position: absolute;
   top: 0;
   right: 0;
-  left: 12px;
+  left: 38px;
   height: 0.5px;
   background: var(--dsw-alias-border-l2);
   pointer-events: none;
-}
-
-.settingsRow[data-row-icon] + .settingsRow[data-row-icon]::before {
-  left: 38px;
 }
 
 .settingsRowIcon {
@@ -866,7 +893,7 @@ button.settingsRow:focus-visible,
 
 .settingsRowDetail {
   display: block;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
   font-size: 12px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -874,13 +901,12 @@ button.settingsRow:focus-visible,
 
 .settingsRowValue {
   flex: 0 1 auto;
-  min-width: 0;
-  max-width: 60%;
+  min-width: 3.5em;
+  max-width: 50%;
   margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--dsw-alias-label-tertiary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
   font-size: 12px;
   line-height: 16px;
   text-align: right;
@@ -891,6 +917,12 @@ button.settingsRow:focus-visible,
   color: var(--dsw-alias-label-tertiary);
 }
 
+.settingsRowDanger .settingsRowTitle,
+.settingsRowDanger .settingsRowChevron,
+.settingsRowDanger .settingsRowIcon {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+}
+
 .settingsRowEnd {
   flex: none;
   display: inline-flex;
@@ -899,8 +931,22 @@ button.settingsRow:focus-visible,
 }
 
 .settingsRowGap {
-  opacity: 0.55;
   cursor: default;
+}
+
+.settingsRowGap .settingsRowTitle {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* Disabled gap Switch: keep a visible outline and a gray thumb, distinct from the enabled-off fill. */
+.settingsRowGap [role='switch'][aria-checked='false']:disabled {
+  opacity: 1;
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-label-tertiary);
+}
+
+.settingsRowGap [role='switch'][aria-checked='false']:disabled > * {
+  background: var(--dsw-alias-label-tertiary);
 }
 
 .settingsRowWrap .settingsRowEnd {
@@ -936,7 +982,7 @@ button.settingsRow:focus-visible,
 }
 
 .settingsSelect:disabled {
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
 }
 
 .settingsField {
@@ -977,6 +1023,10 @@ button.settingsRow:focus-visible,
   line-height: 16px;
 }
 
+.settingsModelField {
+  padding-top: 14px;
+}
+
 .settingsValue {
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
@@ -987,7 +1037,7 @@ button.settingsRow:focus-visible,
 .settingsEmpty {
   margin: 0;
   padding: 10px 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
   font-size: 12px;
   line-height: 17px;
 }
@@ -999,11 +1049,47 @@ button.settingsRow:focus-visible,
   padding: 10px 12px;
   box-sizing: border-box;
   color: var(--dsw-alias-label-secondary);
-  font-family: var(--ds-font-family-code);
-  font-size: 12px;
-  line-height: 18px;
-  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 20px;
   overflow-wrap: anywhere;
+}
+
+.soulPreview > * {
+  margin: 0;
+}
+
+.soulPreview > * + * {
+  margin-top: 6px;
+}
+
+.soulHeading1 {
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.soulHeading2 {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.soulHeading3 {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.soulParagraph {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.soulList {
+  padding-left: 18px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .settingsOptions {
@@ -1043,28 +1129,57 @@ button.settingsRow:focus-visible,
 .detailList {
   list-style: none;
   margin: 0;
-  padding: 0 12px 10px;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
   min-width: 0;
 }
 
-.detailList li {
+.detailListItem {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
-  color: var(--dsw-alias-label-secondary);
+  padding: 8px 12px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.detailListItem + .detailListItem {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.detailListName {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.detailListMeta {
+  min-width: 0;
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
   font-size: 12px;
-  line-height: 17px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
 }
 
 .settingsNotice {
   margin: 0;
   padding: 0 12px 10px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
+  font-size: 12px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.settingsBanner {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-label-primary);
   font-size: 12px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -1101,11 +1216,16 @@ button.settingsRow:focus-visible,
   padding: 10px 12px;
 }
 
+/* Gap notes nested in padded blocks keep the same 12px text column as labels. */
+.settingsPadding .settingsNotice {
+  padding: 0;
+}
+
 .settingsMemoryCount {
   color: var(--dsw-alias-label-primary);
-  font-size: 20px;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 26px;
+  line-height: 20px;
 }
 
 .buttonDisabled {
@@ -1114,7 +1234,7 @@ button.settingsRow:focus-visible,
   height: 30px;
   padding: 0 10px;
   border-radius: 7px;
-  color: var(--dsw-alias-label-tertiary);
+  color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 80%, var(--dsw-alias-label-primary));
   font-size: 12px;
 }
 

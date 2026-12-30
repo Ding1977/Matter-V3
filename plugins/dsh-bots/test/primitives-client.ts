@@ -22,12 +22,14 @@ export { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/src/client
 export { FishLogo } from '@deepseek-ai/dsh-client-ui-primitives/src/client/FishLogo.tsx'
 export {
   IconAgentPresetOutlineRegular, IconAgentsOutlineRegular, IconAlarmClockOutlineRegular, IconAppsAddOutlineRegular,
-  IconArchiveOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular,
+  IconArchiveOutlineRegular, IconCheckCircleOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular,
   IconChevronRightOutlineRegular, IconClockOutlineRegular, IconCloseOutlineRegular, IconCopyOutlineRegular,
   IconDatabaseOutlineRegular, IconEllipsisOutlineRegular, IconFolderOpenRegular, IconGlobeOutlineRegular, IconLayersOutlineRegular,
   IconLinkOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular,
-  IconPersonalizationOutlineRegular, IconPinFillRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular,
+  IconPersonalizationOutlineRegular, IconPinFillRegular, IconPlayOutlineRegular, IconPlusOutlineRegular,
+  IconQuestionOutlineRegular, IconRefreshOutlineRegular,
   IconSearchOutlineRegular, IconSettingsOutlineRegular, IconShareOutlineRegular, IconSparkleRegular, IconShieldOutlineRegular,
-  IconSkillOutlineRegular, IconSlidersTwoOutlineRegular, IconSpeakerOutlineRegular, IconTrashOutlineRegular,
-  IconUnarchiveOutlineRegular, IconUsersOutlineRegular, IconWarningOutlineRegular, IconWindowOutlineRegular,
+  IconSkillOutlineRegular, IconSlidersTwoOutlineRegular, IconSpeakerOutlineRegular, IconTerminalOutlineRegular,
+  IconTrashOutlineRegular, IconUnarchiveOutlineRegular, IconUsersOutlineRegular, IconWarningOutlineRegular,
+  IconWarningTriangleOutlineRegular, IconWindowOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/src/client/icons/index.tsx'

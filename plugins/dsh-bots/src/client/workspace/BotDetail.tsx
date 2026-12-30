@@ -25,21 +25,24 @@ import {
   agentModelLabel,
   avatarImageSrc,
   avatarInitial,
+  avatarPaint,
   avatarTone,
   computerLabel,
+  parseSoulPreview,
   permissionModeLabel,
-  safeCssColor,
   truncateText,
+  type SoulBlock,
   type Translate,
 } from '../model.ts'
 import {
   IconAgentPresetOutlineRegular, IconAlarmClockOutlineRegular, IconArchiveOutlineRegular,
-  IconChevronLeftOutlineRegular, IconClockOutlineRegular, IconCloseOutlineRegular, IconCopyOutlineRegular,
-  IconDatabaseOutlineRegular, IconFolderOpenRegular, IconGlobeOutlineRegular, IconLinkOutlineRegular, IconRefreshOutlineRegular,
+  IconCheckCircleOutlineRegular, IconChevronLeftOutlineRegular, IconClockOutlineRegular, IconCloseOutlineRegular,
+  IconCopyOutlineRegular, IconDatabaseOutlineRegular, IconFolderOpenRegular, IconGlobeOutlineRegular,
+  IconLinkOutlineRegular, IconPlayOutlineRegular, IconQuestionOutlineRegular, IconRefreshOutlineRegular,
   IconShareOutlineRegular, IconShieldOutlineRegular,
   IconSkillOutlineRegular, IconSlidersTwoOutlineRegular, IconSparkleRegular, IconSpeakerOutlineRegular,
-  IconTrashOutlineRegular, IconUnarchiveOutlineRegular, IconUsersOutlineRegular,
-  IconWarningOutlineRegular, IconWindowOutlineRegular,
+  IconTerminalOutlineRegular, IconTrashOutlineRegular, IconUnarchiveOutlineRegular, IconUsersOutlineRegular,
+  IconWarningOutlineRegular, IconWarningTriangleOutlineRegular, IconWindowOutlineRegular,
   Modal, Switch, Tooltip, focusWithoutRing, useModalLayer, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SettingsGroup, SettingsRow } from './BotSettingsRows.tsx'
@@ -174,19 +177,46 @@ function JsonValue({ value }: { readonly value: unknown }) {
   return <code className={css.settingsJson} title={text}>{truncateText(text, 160) ?? text}</code>
 }
 
+const SOUL_PREVIEW_LIMIT = 600
+
+/** Truncate a raw preview while preserving line breaks for the block parser. */
+function truncateSoulPreview(raw: string): string {
+  const chars = Array.from(raw)
+  if (chars.length <= SOUL_PREVIEW_LIMIT) return raw
+  return `${chars.slice(0, SOUL_PREVIEW_LIMIT - 1).join('')}…`
+}
+
+function SoulBlockView({ block }: { readonly block: SoulBlock }) {
+  if (block.kind === 'heading') {
+    let className = css.soulHeading3
+    if (block.level === 1) className = css.soulHeading1
+    else if (block.level === 2) className = css.soulHeading2
+    return <h3 className={className}>{block.text}</h3>
+  }
+  if (block.kind === 'paragraph') return <p className={css.soulParagraph}>{block.text}</p>
+  if (block.ordered) {
+    return (
+      <ol className={css.soulList}>
+        {block.items.map((item, index) => <li key={`${index}:${item}`}>{item}</li>)}
+      </ol>
+    )
+  }
+  return (
+    <ul className={css.soulList}>
+      {block.items.map((item, index) => <li key={`${index}:${item}`}>{item}</li>)}
+    </ul>
+  )
+}
+
 function BotAvatar({ detail }: { readonly detail: BotDetailDto }) {
   const image = avatarImageSrc(detail.avatar)
-  const color = safeCssColor(detail.avatarColor)
+  const paint = image === undefined ? avatarPaint(detail.avatarColor) : undefined
   const tone = avatarTone(detail.name)
   return (
     <span
       className={css.settingsTopAvatar}
       data-bot-avatar=""
-      style={color === undefined && image === undefined
-        ? undefined
-        : color !== undefined
-          ? { backgroundColor: color, color: 'var(--dsw-alias-label-on-color)' }
-          : undefined}
+      style={paint}
       aria-hidden="true"
       data-avatar-tone={tone}
     >
@@ -421,9 +451,14 @@ export function BotDetailDialog({
     setPending(null)
   }
 
+  const showProblemBanner = (next: ProblemState): void => {
+    setProblem(next)
+    if (next.kind === 'conflict' && screenRef.current !== null) screenRef.current.scrollTop = 0
+  }
+
   const reportPatchProblem = (scope: string, result: Extract<PatchResult, { ok: false }>): void => {
     const next: ProblemState = { scope, kind: result.kind, code: result.code }
-    setProblem(next)
+    showProblemBanner(next)
     if (result.kind === 'conflict') {
       onToast?.(t('bots.settings.conflict'), 'warning')
       return
@@ -480,6 +515,7 @@ export function BotDetailDialog({
     }
     if (result.kind === 'conflict') {
       const next: ProblemState = { scope: 'name', kind: 'conflict', code: result.code }
+      showProblemBanner(next)
       setNameError(next)
       onToast?.(t('bots.settings.conflict'), 'warning')
       return
@@ -534,7 +570,9 @@ export function BotDetailDialog({
       return
     }
     if (result.kind === 'conflict') {
-      setModelError({ scope: 'model', kind: 'conflict', code: result.code })
+      const next: ProblemState = { scope: 'model', kind: 'conflict', code: result.code }
+      showProblemBanner(next)
+      setModelError(next)
       onToast?.(t('bots.settings.conflict'), 'warning')
       return
     }
@@ -637,7 +675,7 @@ export function BotDetailDialog({
   const problemBlock = problem !== undefined
     ? (
         <p
-          className={problem.kind === 'conflict' ? css.settingsNotice : css.settingsError}
+          className={problem.kind === 'conflict' ? css.settingsBanner : css.settingsError}
           role={problem.kind === 'conflict' ? 'status' : 'alert'}
           data-bot-action-error={problem.code}
           data-settings-problem={problem.scope}
@@ -750,6 +788,7 @@ export function BotDetailDialog({
             onOpen={() => { openPage('computer') }}
           />
           <SettingsRow
+            icon={<IconPlayOutlineRegular size={16} />}
             title={t('bots.settings.row.active')}
             end={(
               <span data-bot-paused-switch="">
@@ -880,18 +919,21 @@ export function BotDetailDialog({
             end={<Switch checked={false} onChange={() => {}} disabled label={t('bots.settings.row.mute')} />}
           />
           <SettingsRow
+            icon={<IconQuestionOutlineRegular size={16} />}
             title={t('bots.settings.row.needsPermission')}
             detail={t('bots.settings.needsPermissionDesc')}
             gap="notifications"
             end={<Switch checked={false} onChange={() => {}} disabled label={t('bots.settings.row.needsPermission')} />}
           />
           <SettingsRow
+            icon={<IconCheckCircleOutlineRegular size={16} />}
             title={t('bots.settings.row.taskComplete')}
             detail={t('bots.settings.taskCompleteDesc')}
             gap="notifications"
             end={<Switch checked={false} onChange={() => {}} disabled label={t('bots.settings.row.taskComplete')} />}
           />
           <SettingsRow
+            icon={<IconWarningTriangleOutlineRegular size={16} />}
             title={t('bots.settings.row.couldNotFinish')}
             detail={t('bots.settings.couldNotFinishDesc')}
             gap="notifications"
@@ -899,7 +941,7 @@ export function BotDetailDialog({
           />
         </SettingsGroup>
 
-        <SettingsGroup title={t('bots.settings.group.danger')}>
+        <SettingsGroup title={t('bots.settings.group.danger')} tone="danger">
           {bot.archivedAt !== undefined ? (
             <SettingsRow
               icon={<IconUnarchiveOutlineRegular size={16} />}
@@ -917,6 +959,7 @@ export function BotDetailDialog({
               title={t('bots.settings.archive')}
               detail={t('bots.settings.archiveConfirmDesc')}
               actionAttr="data-bot-archive"
+              tone="danger"
               onOpen={() => { setDangerError(undefined); setArchiveConfirmOpen(true) }}
             />
           ) : null}
@@ -932,7 +975,6 @@ export function BotDetailDialog({
             </p>
           )}
         </SettingsGroup>
-        {problemBlock}
       </>
     )
   }
@@ -958,7 +1000,7 @@ export function BotDetailDialog({
             <p className={css.settingsEmpty} data-settings-empty="agent">{t('bots.settings.agentDefaultHint')}</p>
           )}
           {showModel && (
-            <div className={css.settingsPadding} data-settings-readonly="model">
+            <div className={`${css.settingsPadding} ${css.settingsModelField}`} data-settings-readonly="model">
               <label className={css.fieldLabel} htmlFor={modelInputId}>{t('bots.settings.model')}</label>
               <div className={css.settingsInlineRow}>
                 <input
@@ -988,7 +1030,7 @@ export function BotDetailDialog({
                 />
                 <button
                   type="button"
-                  className={css.button}
+                  className={`${css.button} ${css.buttonPrimary}`}
                   data-bot-model-save=""
                   disabled={busy}
                   onClick={() => { void commitModel() }}
@@ -1022,7 +1064,6 @@ export function BotDetailDialog({
             </div>
           )}
         </SettingsGroup>
-        {problemBlock}
       </>
     )
   }
@@ -1068,13 +1109,13 @@ export function BotDetailDialog({
               end={(
                 <button
                   type="button"
-                  className={css.iconBtn}
+                  className={`${css.iconBtn} ${css.iconBtnStrong}`}
                   data-bot-copy-home-dir=""
                   aria-label={t('bots.settings.copyPath')}
                   title={t('bots.settings.copyPath')}
                   onClick={() => { void copyHomeDir() }}
                 >
-                  <IconCopyOutlineRegular size={14} />
+                  <IconCopyOutlineRegular size={16} />
                 </button>
               )}
             />
@@ -1086,7 +1127,7 @@ export function BotDetailDialog({
           )}
           {bot.folder !== undefined && (
             <SettingsRow
-              icon={<IconFolderOpenRegular size={16} />}
+              icon={<IconTerminalOutlineRegular size={16} />}
               title={t('bots.settings.folder')}
               value={bot.folder}
             />
@@ -1111,7 +1152,7 @@ export function BotDetailDialog({
           <div className={css.settingsActionsRow}>
             <button
               type="button"
-              className={css.button}
+              className={`${css.button} ${css.buttonPrimary}`}
               data-bot-open-home=""
               disabled={bot.homeSessionId === undefined || onOpenSession === undefined}
               onClick={() => { if (bot.homeSessionId !== undefined) onOpenSession?.(bot.homeSessionId) }}
@@ -1183,14 +1224,15 @@ export function BotDetailDialog({
   }
 
   const renderSoul = (bot: BotDetailDto) => {
-    const preview = bot.soulPreview === undefined
-      ? undefined
-      : truncateText(bot.soulPreview, 600) ?? bot.soulPreview
+    const preview = bot.soulPreview === undefined ? undefined : truncateSoulPreview(bot.soulPreview)
+    const blocks = parseSoulPreview(preview)
     return (
       <>
         <SettingsGroup>
-          {preview !== undefined ? (
-            <pre className={css.soulPreview} data-bot-soul-preview="" title={bot.soulPreview}>{preview}</pre>
+          {blocks !== undefined ? (
+            <div className={css.soulPreview} data-bot-soul-preview="" title={bot.soulPreview}>
+              {blocks.map((block, index) => <SoulBlockView key={`${block.kind}:${index}`} block={block} />)}
+            </div>
           ) : (
             <p className={css.settingsEmpty} data-settings-empty="soul">{t('bots.settings.soulEmpty')}</p>
           )}
@@ -1231,13 +1273,17 @@ export function BotDetailDialog({
         <SettingsGroup>
           {entries.length > 0 ? (
             <ul className={css.detailList}>
-              {entries.map((entry, index) => (
-                <li key={`${entry.kind}:${entry.name}:${index}`} data-who-can-ask={entry.kind}>
-                  <span className={css.chip}>{entry.kind}</span>
-                  <span>{truncateText(entry.name, 120) ?? entry.name}</span>
-                  {entry.source !== undefined && <span className={css.muted}>{entry.source}</span>}
-                </li>
-              ))}
+              {entries.map((entry, index) => {
+                const meta = [entry.kind, entry.source]
+                  .filter((part): part is string => part !== undefined && part !== '')
+                  .join(' · ')
+                return (
+                  <li key={`${entry.kind}:${entry.name}:${index}`} data-who-can-ask={entry.kind} className={css.detailListItem}>
+                    <span className={css.detailListName}>{truncateText(entry.name, 120) ?? entry.name}</span>
+                    <span className={css.detailListMeta}>{meta}</span>
+                  </li>
+                )
+              })}
             </ul>
           ) : (
             <p className={css.settingsEmpty} data-settings-empty="who-can-ask">{t('bots.settings.whoCanAskEmpty')}</p>
@@ -1258,9 +1304,9 @@ export function BotDetailDialog({
           {skills.length > 0 ? (
             <ul className={css.detailList}>
               {skills.map((skill, index) => (
-                <li key={`${skill.name}:${index}`} data-skill={skill.name}>
-                  <span>{truncateText(skill.name, 120) ?? skill.name}</span>
-                  <span className={css.muted}>{truncateText(skill.source, 120) ?? skill.source}</span>
+                <li key={`${skill.name}:${index}`} data-skill={skill.name} className={css.detailListItem}>
+                  <span className={css.detailListName}>{truncateText(skill.name, 120) ?? skill.name}</span>
+                  <span className={css.detailListMeta}>{truncateText(skill.source, 120) ?? skill.source}</span>
                 </li>
               ))}
             </ul>
@@ -1334,7 +1380,7 @@ export function BotDetailDialog({
               </button>
               <button
                 type="button"
-                className={`${css.button} ${css.buttonPrimary}`}
+                className={`${css.button} ${css.buttonDangerFilled}`}
                 data-bot-archive-confirm=""
                 disabled={homeBusy}
                 onClick={() => { void confirmArchive() }}
@@ -1392,6 +1438,7 @@ export function BotDetailDialog({
           }}
         >
           {subhead}
+          {problemBlock}
           {renderScreen(detail)}
         </div>
       ) : null}

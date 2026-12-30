@@ -107,6 +107,194 @@ export function avatarTone(name: string): number {
   return hash % 5
 }
 
+/** Parsed sRGB triplet used for avatar contrast decisions. */
+type Rgb = readonly [number, number, number]
+
+const AVATAR_LIGHT_TEXT = 'var(--dsw-static-neutral-bluish-00)'
+const AVATAR_DARK_TEXT = 'var(--dsw-static-neutral-bluish-1000)'
+const AVATAR_INK: Rgb = [15, 17, 21]
+const AVATAR_WHITE: Rgb = [255, 255, 255]
+
+function clampChannel(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)))
+}
+
+function relativeLuminance(rgb: Rgb): number {
+  const linear = (channel: number): number => {
+    const value = channel / 255
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
+}
+
+function contrastRatio(left: Rgb, right: Rgb): number {
+  const a = relativeLuminance(left)
+  const b = relativeLuminance(right)
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}
+
+function mixRgb(from: Rgb, to: Rgb, ratio: number): Rgb {
+  return [
+    clampChannel(from[0] + (to[0] - from[0]) * ratio),
+    clampChannel(from[1] + (to[1] - from[1]) * ratio),
+    clampChannel(from[2] + (to[2] - from[2]) * ratio),
+  ]
+}
+
+function hslToRgb(hue: number, saturation: number, lightness: number): Rgb {
+  const channel = (offset: number): number => {
+    const k = (offset + hue / 30) % 12
+    const a = saturation * Math.min(lightness, 1 - lightness)
+    return clampChannel((lightness - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255)
+  }
+  return [channel(0), channel(8), channel(4)]
+}
+
+function parseCssRgb(value: string): Rgb | undefined {
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(value.trim())?.[1]
+  if (hex !== undefined) {
+    const expanded = hex.length <= 4
+      ? Array.from(hex).map(char => `${char}${char}`).join('')
+      : hex
+    return [
+      parseInt(expanded.slice(0, 2), 16),
+      parseInt(expanded.slice(2, 4), 16),
+      parseInt(expanded.slice(4, 6), 16),
+    ]
+  }
+  const rgb = /^rgba?\(\s*([\d.]+%?)[\s,]+([\d.]+%?)[\s,]+([\d.]+%?)/i.exec(value.trim())
+  if (rgb !== null) {
+    const channel = (part: string | undefined): number => {
+      if (part === undefined) return 0
+      return part.endsWith('%') ? (Number(part.slice(0, -1)) * 255) / 100 : Number(part)
+    }
+    const parsed: Rgb = [clampChannel(channel(rgb[1])), clampChannel(channel(rgb[2])), clampChannel(channel(rgb[3]))]
+    return parsed.some(Number.isNaN) ? undefined : parsed
+  }
+  const hsl = /^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/i.exec(value.trim())
+  if (hsl !== null) {
+    const hue = Number(hsl[1])
+    const saturation = Number(hsl[2]) / 100
+    const lightness = Number(hsl[3]) / 100
+    if ([hue, saturation, lightness].some(Number.isNaN)) return undefined
+    return hslToRgb(hue, saturation, lightness)
+  }
+  return undefined
+}
+
+/** Inline paint for an explicit Bot avatar color: legible foreground plus an adjusted fill. */
+export interface AvatarPaint {
+  readonly backgroundColor: string
+  readonly color: string
+}
+
+/**
+ * Pick a readable foreground for an explicit avatar color and nudge the fill when
+ * neither white nor ink reaches the 4.5:1 contrast floor (light and dark themes
+ * share these static tokens, so the choice does not flip with the theme).
+ * @param avatarColor - Host-supplied CSS color (validated through `safeCssColor`).
+ * @returns inline style values, or undefined when the color cannot be parsed.
+ */
+export function avatarPaint(avatarColor: string | undefined): AvatarPaint | undefined {
+  const safe = safeCssColor(avatarColor)
+  if (safe === undefined) return undefined
+  const parsed = parseCssRgb(safe)
+  if (parsed === undefined) return undefined
+  const useLightText = relativeLuminance(parsed) <= 0.179
+  const foreground: Rgb = useLightText ? AVATAR_WHITE : AVATAR_INK
+  let background = parsed
+  if (contrastRatio(foreground, background) < 4.5) {
+    const target: Rgb = useLightText ? [0, 0, 0] : [255, 255, 255]
+    for (let step = 1; step <= 100; step += 1) {
+      background = mixRgb(parsed, target, step / 100)
+      if (contrastRatio(foreground, background) >= 4.5) break
+    }
+  }
+  return {
+    backgroundColor: `rgb(${background[0]}, ${background[1]}, ${background[2]})`,
+    color: useLightText ? AVATAR_LIGHT_TEXT : AVATAR_DARK_TEXT,
+  }
+}
+
+/** One lightweight read-only block rendered from a SOUL.md preview. */
+export type SoulBlock =
+  | { readonly kind: 'heading'; readonly level: 1 | 2 | 3; readonly text: string }
+  | { readonly kind: 'paragraph'; readonly text: string }
+  | { readonly kind: 'list'; readonly ordered: boolean; readonly items: readonly string[] }
+
+const SOUL_PLACEHOLDER_HEADINGS = new Set(['soul', '灵魂'])
+
+/**
+ * Parse a SOUL.md preview into headings, paragraphs, and lists without exposing
+ * raw Markdown. Template placeholders (`# Soul`, `# 灵魂`, separators) yield
+ * undefined so the page shows its empty state.
+ * @param raw - bounded SOUL.md preview from the Host DTO.
+ * @returns display blocks, or undefined when the soul is only a template placeholder.
+ */
+export function parseSoulPreview(raw: string | undefined): readonly SoulBlock[] | undefined {
+  if (typeof raw !== 'string') return undefined
+  const lines = raw.replace(/\r\n/g, '\n').split('\n')
+  const blocks: SoulBlock[] = []
+  let paragraph: string[] = []
+  let list: { ordered: boolean; items: string[] } | undefined
+  const flushParagraph = (): void => {
+    if (paragraph.length === 0) return
+    blocks.push({ kind: 'paragraph', text: paragraph.join(' ') })
+    paragraph = []
+  }
+  const flushList = (): void => {
+    if (list === undefined || list.items.length === 0) {
+      list = undefined
+      return
+    }
+    blocks.push({ kind: 'list', ordered: list.ordered, items: list.items })
+    list = undefined
+  }
+  for (const rawLine of lines) {
+    const line = rawLine.trim()
+    if (line === '') {
+      flushParagraph()
+      flushList()
+      continue
+    }
+    if (/^(?:[-*_]\s*){3,}$/.test(line) || /^[—–-]+$/.test(line)) {
+      flushParagraph()
+      flushList()
+      continue
+    }
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line)
+    if (heading !== null) {
+      flushParagraph()
+      flushList()
+      const level = Math.min(3, Math.max(1, heading[1]?.length ?? 1)) as 1 | 2 | 3
+      blocks.push({ kind: 'heading', level, text: heading[2]?.trim() ?? '' })
+      continue
+    }
+    const bullet = /^[-*•]\s+(.+)$/.exec(line)
+    const numbered = /^\d+[.)]\s+(.+)$/.exec(line)
+    if (bullet !== null || numbered !== null) {
+      flushParagraph()
+      const ordered = numbered !== null
+      if (list === undefined || list.ordered !== ordered) {
+        flushList()
+        list = { ordered, items: [] }
+      }
+      list.items.push((ordered ? numbered?.[1] : bullet?.[1])?.trim() ?? '')
+      continue
+    }
+    flushList()
+    paragraph.push(line)
+  }
+  flushParagraph()
+  flushList()
+  const meaningful = blocks.filter(block => block.kind === 'list' ? block.items.length > 0 : block.text !== '')
+  if (meaningful.length === 0) return undefined
+  const onlyPlaceholder = meaningful.every(block =>
+    block.kind === 'heading' && SOUL_PLACEHOLDER_HEADINGS.has(block.text.trim().toLowerCase()),
+  )
+  return onlyPlaceholder ? undefined : meaningful
+}
+
 /** The latest message or activity timestamp for a Bot's top-level row. */
 export function botRowTime(bot: BotSummaryDto): number | undefined {
   if (validTimestamp(bot.lastMessageAt)) return bot.lastMessageAt

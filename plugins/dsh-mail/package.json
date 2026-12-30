@@ -80,6 +80,7 @@
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "@deepseek-ai/cordis": "4.3.0",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-rc.1",
     "@deepseek-ai/dsh-credentials": "0.4.0-rc.1",
     "@deepseek-ai/dsh-home-paths": "0.4.0-rc.1",
     "@deepseek-ai/dsh-llm": "0.4.0-rc.1",

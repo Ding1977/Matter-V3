@@ -56,6 +56,23 @@ test('manifest is portable: no repo-local file/workspace dependencies, host pack
   assert.match(lockText, /@deepseek-ai\/dsh-tools[\s\S]{0,120}0\.4\.0-rc\.1/)
 })
 
+test('client bundle externalizes only the official ui-primitives client entry and React', () => {
+  const client = readFileSync(join(project, manifest.exports['./client']), 'utf8')
+  const requires = [...new Set([...client.matchAll(/require\("([^"]+)"\)/g)].map(match => match[1]))].sort()
+  assert.deepEqual(requires, ['@deepseek-ai/dsh-client-ui-primitives/client', 'react', 'react/jsx-runtime'])
+  assert.ok(client.includes('@deepseek-ai/dsh-client-ui-primitives/client'))
+})
+
+test('plugin style overrides repeat their class to outrank later-loaded official primitive rules', () => {
+  const client = readFileSync(join(project, manifest.exports['./client']), 'utf8')
+  for (const selector of [
+    '.ui_danger.ui_danger', '.ui_iconButton.ui_iconButton', '.ui_countBadge.ui_countBadge[data-tone=info]',
+    '.CachedMail_mobileOnly.CachedMail_mobileOnly', '.BlockEditor_check.BlockEditor_check',
+  ]) {
+    assert.ok(client.includes(selector), `expected higher-specificity override ${selector}`)
+  }
+})
+
 test('locale detail documents are localized single-image guides and the client bundle stays lightweight', () => {
   const en = JSON.parse(readFileSync(join(project, 'locale/en.json'), 'utf8'))
   const zh = JSON.parse(readFileSync(join(project, 'locale/zh.json'), 'utf8'))

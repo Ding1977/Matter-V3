@@ -6,7 +6,7 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 
 在 DSH 的「插件 → 添加插件」中输入本包的绝对路径（例如你本机仓库里的 `<repo>/plugins/dsh-mail`），然后安装并启用。安装通过官方插件管理完成，不需要手改宿主配置。
 
-本包要求 DSH `^0.4.0-alpha.1`（`engines.dsh`）与 Node `>=24.13.1`。源码检出后先运行 `npm ci && npm run build` 生成 `lib/index.js` 与 `lib/client.js`；`lib/` 不纳入版本库。修改源码后需重新构建并由宿主重新加载插件。`.npmrc` 设置 `legacy-peer-deps=true`：DSH 宿主包在本包中以 `peerDependencies` 声明、开发依赖仅用于类型检查与测试（`@deepseek-ai/cordis` 开发依赖固定 4.2.1，因为 4.2.2-alpha.3 未发布到当前镜像；`peerDependencies` 接受 `>=4.2.1 <5`，运行时由宿主提供 0.4 的 Cordis 与 DSH 包）。`@deepseek-ai/dsh-tools` 保持宿主侧并由构建保留为 external，不进入客户端或宿主 bundle。发布包包含 `lib/`、`locale/`、`docs/`、`icon.svg`、`cordis.patch.yml`、`LICENSE`、`README.md` 与 `.npmrc`，React 与 React DOM 由宿主加载器提供。
+本包要求 DSH `^0.4.0-alpha.1`（`engines.dsh`）与 Node `>=24.13.1`。源码检出后先运行 `npm ci && npm run build` 生成 `lib/index.js` 与 `lib/client.js`；`lib/` 不纳入版本库。修改源码后需重新构建并由宿主重新加载插件。`.npmrc` 设置 `legacy-peer-deps=true`：DSH 宿主包在本包中以 `peerDependencies` 声明、开发依赖仅用于类型检查与测试（`@deepseek-ai/cordis` 开发依赖固定 4.2.1，因为 4.2.2-alpha.3 未发布到当前镜像；`peerDependencies` 接受 `>=4.2.1 <5`，运行时由宿主提供 0.4 的 Cordis 与 DSH 包）。`@deepseek-ai/dsh-tools` 保持宿主侧并由构建保留为 external，不进入客户端或宿主 bundle。`@deepseek-ai/dsh-client-ui-primitives` 固定开发依赖 `0.4.0-rc.1`，客户端构建只把它的 `./client` 设为 external（运行由宿主模块表提供），其余 `@deepseek-ai/*` 客户端模块被构建拒绝。发布包包含 `lib/`、`locale/`、`docs/`、`icon.svg`、`cordis.patch.yml`、`LICENSE`、`README.md` 与 `.npmrc`，React 与 React DOM 由宿主加载器提供。
 
 ## 使用与数据
 
@@ -31,7 +31,7 @@ DSH 的邮件插件。它在侧栏提供「邮件」入口和邮件工作台：�
 - 不支持 POP3、OAuth 登录、Exchange 本地部署、多账号统一收件箱与移动端原生应用。
 - AI 辅助依赖 DSH 当前配置的 LLM 服务；没有可用模型或插件设置关闭 AI 时，邮件页显示明确错误，不会发起请求。模型输出只作为建议展示，不自动改草稿、批注、旗标或发送队列。
 - 部分后端能力尚无完整界面：草稿删除、邮件搜索、标记与移动、线程视图、操作变更增量列表。`Drafts.tsx` 提供独立草稿编辑、草稿附件增删与复制草稿的源码，但当前未挂入主界面；已保存的回复草稿可在草稿阅读区「继续编辑」回到撰写浮窗。账号的新建/修改表单支持分开填写 IMAP 与 SMTP 密码。
-- 界面遵循 DSH Web styling：语义令牌、CSS Modules、无障碍状态与窄屏布局。撰写正文使用插件自有的轻量块编辑器（纯 React + CSS Modules，无全局样式注入、无组件外 DOM 写入、跟随宿主主题与语言）；草稿、审核与草稿阅读的正文预览用带严格 CSP 与远程图片占位的 `sandbox=""` iframe（`default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'`），预览不会发起外部网络请求。页面提供 `role="progressbar"` 进度条、`role="switch"` 开关和挂到 body 固定层的 Tooltip（窄屏不被窗格裁剪、触屏不显示）；确认框使用与 DSH 0.4.0-alpha.1 对齐的模态焦点原语。
+- 界面遵循 DSH Web styling：语义令牌、CSS Modules、无障碍状态与窄屏布局；复用官方 `@deepseek-ai/dsh-client-ui-primitives/client`（Button/Tooltip/Switch/Input/Checkbox/Tag/Menu/Modal 与 useModalLayer），官方未导出的 TextArea/Select 按官方 Input 规范自绘。撰写正文使用插件自有的轻量块编辑器（纯 React + CSS Modules，无第三方组件库、跟随宿主主题与语言；添加块菜单用官方 Menu）；草稿、审核与草稿阅读的正文预览用带严格 CSP 与远程图片占位的 `sandbox=""` iframe（`default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'`），预览不会发起外部网络请求。页面提供 `role="progressbar"` 进度条、`role="switch"` 开关和官方 Tooltip（portal 到 body、视口夹紧与换行、触屏不显示）；确认框与宽设置弹窗使用官方 `Modal` 的模态焦点原语。
 - 界面文案全部通过 `ctx.locale` 的 `mail` 命名空间字典（`src/client/catalog/{zh,en}.json`），中英文齐全；服务端错误由稳定 `code` 映射为本地化文案。`locale/{en,zh}.json` 的 `meta.title/description/detail` 与 `docs/DETAIL.md`/`docs/DETAIL.zh.md` 单图本地化符合 DSH 插件展示约定。
 - 宿主界面 CRUD 当前通过 `connection.fetch.register` 的 owner-only exact route（`/api/mail/*`）提供；未迁移到 DSH Remote/Typert。全部路由由宿主 `createSharedFetchHandler` 的 owner 门禁与插件可选 Bearer 校验保护，exact route 仅服务本插件 Web UI；迁移 Remote/Typert 列为后续架构改造（见 Agent Note 与修复报告）。
 
@@ -118,7 +118,7 @@ client/apply ──► contract + domain + views
 - `domain/` 不 import `host/`、`storage/`、`protocol/`、`service/`。
 - `service/` 只依赖 `storage/port.ts` 的接口，不 import `storage/sqlite.ts`，也不写 SQL；SQL 与 `node:sqlite` 只在 `storage/sqlite.ts` 出现。
 - `ai/` 的提示词与输出校验不依赖宿主或存储；`ai/provider.ts` 是领域无关的 provider 接缝，`ai/llm-provider.ts` 只做 DSH LLM 的流式适配。
-- `client/contract/` 零依赖；`client/domain/` 只依赖 `contract/` 与插件内纯函数；`client/views/` 不 import `@matter/ui-matter` 或任何 Harness Client 包，也不使用组件库；编辑器与预览只依赖插件内 vendor 块树。宿主侧与浏览器侧共用 `src/vendor/blocks/`。
+- `client/contract/` 零依赖；`client/domain/` 只依赖 `contract/` 与插件内纯函数；`client/views/` 不 import `@matter/ui-matter` 或除 `@deepseek-ai/dsh-client-ui-primitives/client` 之外的 Harness Client 包，也不使用第三方组件库；编辑器与预览只依赖插件内 vendor 块树。宿主侧与浏览器侧共用 `src/vendor/blocks/`。
 
 ### 接缝
 
@@ -137,7 +137,7 @@ client/apply ──► contract + domain + views
 
 以上都在 `apply` 内用 `ctx.effect` / `ctx.inject` 注册并返回清理。插件总是激活；缺少 `connection`/`tools`/`credentials`/`llm`/`storageDomain` 等可选服务时对应能力不可用或降级（例如没有 `connection` 不挂界面路由，没有 `storageDomain` 设置回退 SQLite，没有 `credentials` 时账号操作报缺失凭据服务），不会让整个插件抛错。
 
-导航入口、两列侧栏右列与页面主体共用同一个 panel id：两列侧栏 fork 用 `sidebar.rail.list` 右列放文件夹树（主区随之改为列表 + 阅读两栏），没有该槽位时邮件保留自带文件夹列的三栏布局；主区域负责渲染页面，邮件因此住在应用框架里而不是盖在上面。界面只用 DSH 语义令牌与 CSS Modules；所有可见文案来自 `ctx.locale`。确认框的浮层复制并核对了 DSH 0.4.0-alpha.1 的 `useModalLayer`/焦点/键盘合成原语（非 portal 部分留在插件主题壳内），只有最上层处理 Escape 与 Tab。为什么这样选，见 [.agents/notes](.agents/notes/README.md) 与 [2026-12-25 审查修复决策](.agents/notes/implemented/architecture/2026-12-25-audit-remediation.md)。
+导航入口、两列侧栏右列与页面主体共用同一个 panel id：两列侧栏 fork 用 `sidebar.rail.list` 右列放文件夹树（主区随之改为列表 + 阅读两栏），没有该槽位时邮件保留自带文件夹列的三栏布局；主区域负责渲染页面，邮件因此住在应用框架里而不是盖在上面。界面只用 DSH 语义令牌与 CSS Modules；所有可见文案来自 `ctx.locale`。对话框与焦点层复用官方 `Modal`/`useModalLayer`（portal 到 body，同一层栈只让最上层处理 Escape 与 Tab，关闭归还焦点），确认框与宽设置弹窗共用该外壳。为什么这样选，见 [.agents/notes](.agents/notes/README.md) 与 [2026-12-25 审查修复决策](.agents/notes/implemented/architecture/2026-12-25-audit-remediation.md)。
 
 ## 开发验证
 
@@ -146,7 +146,7 @@ npm ci                     # 干净安装（.npmrc 允许宿主 peer 依赖不�
 npm run build              # esbuild 产出 lib/index.js 与 lib/client.js
 npm run typecheck          # 宿主侧 tsc --noEmit
 npm run typecheck:client   # 客户端 tsc --noEmit -p tsconfig.client.json
-npm run test               # 233 个 node:test 用例：服务、协议、存储、工具、UI、locale 与编辑器
+npm run test               # 237 个 node:test 用例：服务、协议、存储、工具、UI、locale 与编辑器
 npm run check              # 依次跑 typecheck、typecheck:client、build、test
 ```
 

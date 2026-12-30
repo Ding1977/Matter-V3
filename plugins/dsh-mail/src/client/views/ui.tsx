@@ -1,9 +1,12 @@
 import clsx from 'clsx'
 import {
-  useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties,
-  type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  forwardRef, useEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes,
+  type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react'
-import { createPortal } from 'react-dom'
+import {
+  Button as OfficialButton, Checkbox as OfficialCheckbox, Input as OfficialInput, Switch as OfficialSwitch,
+  Tag, Tooltip as OfficialTooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { CircleAlert, CircleCheck, CircleX, X } from 'lucide-react'
 import { copy, stateLabel, stateTone, type Tone } from '../domain/format.ts'
 import { useMailTranslator } from '../domain/i18n.tsx'
@@ -24,26 +27,30 @@ export function useBusyReport(onBusy: ((busy: boolean) => void) | undefined, wri
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerGhost'
 type ButtonSize = 'sm' | 'md'
 
-export function Button({
-  variant = 'secondary', size = 'md', busy, icon, children, className, disabled, type = 'button', ...rest
-}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
+/** Official Button has no danger family; keep its base geometry and overlay the error tokens. */
+export const Button = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
   variant?: ButtonVariant
   size?: ButtonSize
   busy?: boolean
   icon?: ReactNode
   children: ReactNode
-}) {
-  return <button
+}>(function Button({
+  variant = 'secondary', size = 'md', busy, icon, children, className, disabled, type = 'button', ...rest
+}, ref) {
+  const officialVariant = variant === 'primary' ? 'primary' : variant === 'secondary' ? 'outline' : 'ghost'
+  const dangerClass = variant === 'danger' ? styles.danger : variant === 'dangerGhost' ? styles.dangerGhost : undefined
+  return <OfficialButton
     {...rest}
+    ref={ref}
     type={type}
-    className={clsx(styles.button, styles[variant], styles[size], className)}
+    variant={officialVariant}
+    size={size}
+    icon={busy ? <span className={clsx(styles.spinner, styles.sm)} aria-hidden /> : icon}
+    className={clsx(dangerClass, className)}
     disabled={disabled || busy}
     aria-busy={busy || undefined}
-  >
-    {busy ? <span className={clsx(styles.spinner, styles.sm)} aria-hidden /> : icon}
-    {children}
-  </button>
-}
+  >{children}</OfficialButton>
+})
 
 export function Submit({
   busy, icon, children, className, ...rest
@@ -52,84 +59,42 @@ export function Submit({
 }
 
 /**
- * Action tooltip for icon controls. The bubble portals to document.body as a
- * fixed layer so pane `overflow: hidden` cannot clip it, flips below when it
- * would cross the top edge, and clamps inside the viewport; touch-only devices
- * hide it through `@media (hover: none)`.
+ * Action tooltip for icon controls. Delegates to the official Tooltip: its
+ * body portal escapes pane clipping, placement is viewport-bounded and wraps
+ * long labels, and touch pointers never raise a hover bubble.
  */
-export function Tooltip({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
-  const wrapRef = useRef<HTMLSpanElement>(null)
-  const bubbleRef = useRef<HTMLSpanElement>(null)
-  const [hovered, setHovered] = useState(false)
-  const [focused, setFocused] = useState(false)
-  const open = hovered || focused
-  const place = useCallback(() => {
-    const wrap = wrapRef.current
-    const bubble = bubbleRef.current
-    if (!wrap || !bubble) return
-    const anchor = wrap.getBoundingClientRect()
-    const rect = bubble.getBoundingClientRect()
-    const margin = 8
-    const maxLeft = Math.max(margin, window.innerWidth - margin - rect.width)
-    const left = Math.min(Math.max(margin, anchor.left + anchor.width / 2 - rect.width / 2), maxLeft)
-    let top = anchor.top - rect.height - 6
-    let side = 'top'
-    if (top < margin) { top = anchor.bottom + 6; side = 'bottom' }
-    bubble.style.left = `${Math.round(left)}px`
-    bubble.style.top = `${Math.round(top)}px`
-    bubble.dataset.side = side
-    bubble.style.visibility = 'visible'
-  }, [])
-  useLayoutEffect(() => {
-    if (!open) return
-    place()
-    window.addEventListener('resize', place)
-    window.addEventListener('scroll', place, true)
-    return () => {
-      window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', place, true)
-    }
-  }, [open, place, label])
-  return <span
-    ref={wrapRef}
-    className={clsx(styles.tooltipWrap, className)}
-    onMouseEnter={() => setHovered(true)}
-    onMouseLeave={() => setHovered(false)}
-    onFocus={() => setFocused(true)}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false) }}
-  >
-    {children}
-    {open && typeof document !== 'undefined'
-      ? createPortal(<span ref={bubbleRef} role="tooltip" className={styles.tooltipBubble} data-tooltip-portal="">{label}</span>, document.body)
-      : null}
+export function Tooltip({ label, children, className }: { label: string; children: ReactElement<any>; className?: string }) {
+  return <span className={clsx(styles.tooltipWrap, className)}>
+    <OfficialTooltip label={label} portal side="top" maxWidth={220}>{children}</OfficialTooltip>
   </span>
 }
 
-export function IconButton({
-  label, busy, variant = 'ghost', size = 'md', className, children, disabled, type = 'button', ...rest
-}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'title'> & {
+export const IconButton = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'title'> & {
   label: string
   busy?: boolean
   variant?: 'ghost' | 'primary' | 'danger'
   size?: 'sm' | 'md'
   children: ReactNode
-}) {
-  const button = <button
+}>(function IconButton({
+  label, busy, variant = 'ghost', size = 'md', className, children, disabled, type = 'button', ...rest
+}, ref) {
+  const button = <OfficialButton
     {...rest}
+    ref={ref}
     type={type}
-    className={clsx(styles.iconButton, styles[variant], size === 'sm' && styles.sm)}
+    variant="ghost"
+    size={size}
     aria-label={label}
+    className={clsx(styles.iconButton, size === 'sm' && styles.iconButtonSm, variant === 'primary' && styles.iconButtonPrimary, variant === 'danger' && styles.iconButtonDanger, className)}
     disabled={disabled || busy}
     aria-busy={busy || undefined}
-  >
-    {busy ? <span className={clsx(styles.spinner, styles.sm)} aria-hidden /> : children}
-  </button>
-  return <Tooltip label={label} className={className}>{button}</Tooltip>
-}
+  >{busy ? <span className={clsx(styles.spinner, styles.sm)} aria-hidden /> : children}</OfficialButton>
+  return <Tooltip label={label}>{button}</Tooltip>
+})
 
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...rest} className={clsx(styles.input, className)} />
-}
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { icon?: ReactNode }>(function Input({ className, icon, ...rest }, ref) {
+  return <OfficialInput ref={ref} {...rest} icon={icon} className={clsx(styles.input, className)} />
+})
 
 export function TextArea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea {...rest} className={clsx(styles.textarea, className)} />
@@ -139,14 +104,17 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
   return <select {...rest} className={clsx(styles.select, className)}>{children}</select>
 }
 
-export function Checkbox({ label, className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { label: ReactNode }) {
-  return <label className={clsx(styles.checkbox, className)}>
-    <input {...rest} type="checkbox" />
-    <span>{label}</span>
-  </label>
+export function Checkbox({ label, checked, onChange, disabled, className }: {
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  disabled?: boolean
+  className?: string
+}) {
+  return <OfficialCheckbox checked={checked} onChange={onChange} label={label} disabled={disabled} className={className} />
 }
 
-/** Switch control with `role="switch"` and `aria-checked`, matching DSH host controls. */
+/** Switch wrapper: official switch owns the control; the visible label stays beside it unless hidden. */
 export function Switch({ label, checked, onChange, disabled, className, hideLabel }: {
   label: ReactNode
   checked: boolean
@@ -155,18 +123,9 @@ export function Switch({ label, checked, onChange, disabled, className, hideLabe
   className?: string
   hideLabel?: boolean
 }) {
+  const accessibleLabel = typeof label === 'string' ? label : ''
   return <label className={clsx(styles.switchRow, className)}>
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={typeof label === 'string' ? label : undefined}
-      className={clsx(styles.switch, checked && styles.switchOn)}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-    >
-      <span className={styles.switchThumb} aria-hidden />
-    </button>
+    <OfficialSwitch checked={checked} onChange={onChange} label={accessibleLabel} disabled={disabled} />
     {hideLabel ? null : <span className={styles.switchLabel}>{label}</span>}
   </label>
 }
@@ -258,10 +217,8 @@ export function CountBadge({ count, unread, label, className }: {
   label?: string
   className?: string
 }) {
-  return <span
-    className={clsx(styles.countBadge, unread && styles.countBadgeUnread, className)}
-    aria-label={label}
-  >{count}</span>
+  const tag = <Tag tone={unread ? 'info' : 'neutral'} className={clsx(styles.countBadge, className)}>{count}</Tag>
+  return label === undefined ? tag : <span className={styles.countBadgeWrap} aria-label={label}>{tag}</span>
 }
 
 export function InlineNote({ children, tone = 'warning' }: { children: ReactNode; tone?: 'warning' | 'error' | 'info' | 'success' }) {

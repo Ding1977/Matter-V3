@@ -6,7 +6,16 @@ import { registerHooks } from 'node:module'
 import { staticMailLocale } from '../src/client/domain/i18n.tsx'
 
 // tsx does not load CSS Modules; component tests only need class-name keys.
+// The official primitives client entry is a DSH module-loader bundle, so map
+// it to the same package's source face for jsdom.
+const PRIMITIVES_SHIM = new URL('./primitives-client.ts', import.meta.url).href
 registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client') {
+      return { url: PRIMITIVES_SHIM, shortCircuit: true }
+    }
+    return nextResolve(specifier, context)
+  },
   load(url, context, nextLoad) {
     if (url.endsWith('.css')) {
       return { format: 'module', source: 'export default new Proxy({}, { get: (_t, key) => String(key) });', shortCircuit: true }
@@ -23,7 +32,28 @@ Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, co
 ;(globalThis as any).Node = dom.window.Node
 ;(globalThis as any).Event = dom.window.Event
 ;(globalThis as any).MouseEvent = dom.window.MouseEvent
+for (const key of ['Element', 'KeyboardEvent', 'FocusEvent', 'PointerEvent', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLAnchorElement']) {
+  Object.defineProperty(globalThis, key, { value: (dom.window as any)[key], configurable: true })
+}
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+// jsdom has no layout observers; the official Tooltip measures its bubble with ResizeObserver when visible.
+class FakeResizeObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+;(globalThis as any).ResizeObserver = FakeResizeObserver
+if (typeof dom.window.matchMedia !== 'function') {
+  Object.defineProperty(dom.window, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => ({
+      matches: false, media: query, onchange: null,
+      addListener: () => undefined, removeListener: () => undefined,
+      addEventListener: () => undefined, removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    }),
+  })
+}
 ;(globalThis as any).React = React
 
 async function flush(rounds = 8): Promise<void> {
@@ -782,4 +812,86 @@ test('BlockEditor toolbar is a single roving Tab stop and ArrowRight moves betwe
   assert.notEqual(moved, first, 'ArrowRight moves focus to the next toolbar control')
   assert.equal(stops().length, 1, 'roving tabindex still exposes one Tab stop after moving')
   assert.equal(stops()[0], moved)
+})
+
+test('shared primitives render through the official ui-primitives client (Button, Tooltip, Switch, Checkbox, Tag)', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { Button, Checkbox, CountBadge, IconButton, Input, Switch } = await import('../src/client/views/ui.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  let toggled = false
+  let checked = false
+  t.after(() => { act(() => { root.unmount() }); container.remove() })
+  await act(async () => {
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('en') },
+      React.createElement('div', null,
+        React.createElement(Button, { variant: 'secondary' }, 'Secondary'),
+        React.createElement(Button, { variant: 'danger' }, 'Danger'),
+        React.createElement(IconButton, { label: 'Refresh list', onClick: () => undefined }, React.createElement('span', null, 'R')),
+        React.createElement(Switch, { checked: false, label: 'AI enabled', onChange: next => { toggled = next } }),
+        React.createElement(Checkbox, { checked: false, label: 'Secure', onChange: next => { checked = next } }),
+        React.createElement(Input, { value: '', onChange: () => undefined, 'aria-label': 'Search mail' }),
+        React.createElement(CountBadge, { unread: true, count: 3, label: 'Unread: 3' }),
+      )))
+    await flush()
+  })
+  const buttons = [...container.querySelectorAll('button')] as HTMLButtonElement[]
+  const secondary = buttons.find(button => button.textContent === 'Secondary')!
+  assert.ok(secondary.className.includes('outline'), 'secondary maps to the official outline button variant')
+  const danger = buttons.find(button => button.textContent === 'Danger')!
+  assert.ok(danger.className.includes('danger'), 'danger keeps the plugin token override on the official button base')
+  const toggle = container.querySelector('[role="switch"]') as HTMLButtonElement
+  assert.equal(toggle.getAttribute('aria-label'), 'AI enabled')
+  assert.equal(container.textContent?.includes('AI enabled'), true, 'the visible switch label stays beside the official control')
+  const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement
+  assert.ok(checkbox.closest('label')?.textContent?.includes('Secure'), 'the official checkbox owns its visible label')
+  const searchInput = container.querySelector('input[aria-label="Search mail"]') as HTMLInputElement
+  assert.ok(searchInput.parentElement?.className.includes('wrap'), 'inputs use the official Input wrapper')
+  await act(async () => {
+    toggle.click()
+    checkbox.click()
+    await flush()
+  })
+  assert.equal(toggled, true)
+  assert.equal(checked, true)
+  const tag = container.querySelector('[data-tone="info"]') as HTMLElement
+  assert.equal(tag?.textContent, '3')
+  assert.ok(tag?.className.includes('tag'), 'count badges render through the official Tag')
+  assert.equal(container.querySelector('[aria-label="Unread: 3"]') !== null, true)
+  // Tooltip uses the official portaled bubble on keyboard focus.
+  document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+  const refresh = buttons.find(button => button.getAttribute('aria-label') === 'Refresh list') as HTMLButtonElement
+  await act(async () => { refresh.focus(); await flush() })
+  const tooltip = [...document.body.querySelectorAll('[role="tooltip"]')].find(node => node.textContent === 'Refresh list')
+  assert.ok(tooltip, 'the official Tooltip portals the action label to document.body')
+})
+
+test('ConfirmDialog uses the official Modal shell with initial focus and Escape dismissal', async t => {
+  const { createRoot } = await import('react-dom/client')
+  const act = React.act
+  const { ConfirmDialog } = await import('../src/client/views/ui.tsx')
+  const { MailLocaleProvider } = await import('../src/client/domain/i18n.tsx')
+  let cancelled = 0
+  const state = { title: 'Remove account', body: 'This removes the local account.', label: 'Remove', danger: true, run: async () => undefined }
+  await act(async () => {
+    const root = createRoot(document.getElementById('root')!)
+    root.render(React.createElement(MailLocaleProvider, { locale: staticMailLocale('en') },
+      React.createElement(ConfirmDialog, { state, onCancel: () => { cancelled += 1 } })))
+    t.after(() => { act(() => { root.unmount() }) })
+    await flush()
+  })
+  const dialog = document.querySelector('[role="dialog"][aria-modal="true"]') as HTMLElement
+  assert.ok(dialog)
+  assert.equal(dialog.getAttribute('aria-label'), 'Remove account')
+  assert.equal(document.body.contains(dialog), true, 'the official Modal portals the dialog to document.body')
+  const confirm = dialog.querySelector('[data-modal-autofocus]') as HTMLButtonElement
+  assert.equal(document.activeElement, confirm, 'the modal layer focuses the marked confirm control')
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flush()
+  })
+  assert.equal(cancelled, 1)
 })

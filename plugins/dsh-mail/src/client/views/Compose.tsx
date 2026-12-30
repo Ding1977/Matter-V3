@@ -26,7 +26,7 @@ import { plainTextToBlocks } from '../../domain/plain-blocks.ts'
 import { DraftSaver, flushDraft, type DraftFields as Fields } from '../domain/draft-save.ts'
 import { bytes, errorText, fieldErrorDetail, fileToBase64, splitAddressList } from '../domain/format.ts'
 import { addressProblem, firstAddressProblem, hasValidRecipient, recipientTokens } from '../domain/recipients.ts'
-import { Button, IconButton } from './ui.tsx'
+import { Button, IconButton, Input } from './ui.tsx'
 import styles from './Compose.module.css'
 
 /** What the window should be pre-filled with. */
@@ -544,7 +544,7 @@ export function Compose({ api, seed, accounts, onClose, onBusy, onSentRequest }:
               onClick={() => removeRecipient(name, index)}
             ><X size={12} aria-hidden /></button>
           </span>)}
-          <input
+          <Input
             ref={element => { fieldInputRefs.current[name] = element }}
             id={id}
             className={styles.recipientInput}
@@ -600,7 +600,7 @@ export function Compose({ api, seed, accounts, onClose, onBusy, onSentRequest }:
       <div className={styles.fieldGroup}>
         <div className={styles.row}>
           <label className={styles.rowLabel} htmlFor="mail-compose-subject">{tr('compose.subject')}</label>
-          <input
+          <Input
             ref={subjectInputRef}
             id="mail-compose-subject"
             className={styles.rowInput}

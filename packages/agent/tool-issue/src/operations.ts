@@ -171,6 +171,9 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
       const query = optionalText(args, "query")?.trim().toLowerCase()
       const status = optionalText(args, "status")
       const limit = optionalNumber(args, "limit")
+      const rawIds = optionalStrings(args, "ids")
+      const ids = rawIds === undefined ? undefined : new Set(rawIds)
+      const assigneeId = optionalText(args, "assigneeId")
       const rawProject = args["projectId"]
       const rawMilestone = args["milestoneId"]
       const projectId = typeof rawProject === "string" && rawProject !== "" ? rawProject : undefined
@@ -180,7 +183,9 @@ export function runIssueAction(context: IssueOperationContext, action: string, a
         ...(milestoneId === undefined ? {} : { milestoneId }),
       })
         .filter((issue) => context.canView === undefined || context.canView(issue))
+        .filter((issue) => ids === undefined || ids.has(issue.id))
         .filter((issue) => status === undefined || issue.status === status)
+        .filter((issue) => assigneeId === undefined || db.read(tx => tx.issues.assignees(issue.id)).includes(assigneeId))
         .filter((issue) => query === undefined || query === ""
           || issue.id.toLowerCase().includes(query)
           || issue.title.toLowerCase().includes(query))

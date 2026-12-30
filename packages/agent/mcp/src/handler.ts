@@ -33,7 +33,7 @@ import {
 import { createEventStream, listTimeline, type MatterEvent } from "@matter/events"
 import { createIdentityService } from "@matter/identity"
 import { documentVisible as teamDocumentVisible, entityTeamVisible, teamScopeVisible } from "@matter/team"
-import { getIssue } from "@matter/issue"
+import { appendBotTimeline, getIssue } from "@matter/issue"
 import {
   archiveProject,
   createProject,
@@ -689,6 +689,32 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         })
       }
       case "matter_timeline": {
+        if (action === "append") {
+          const payload = args["payload"]
+          if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+            throw new Error("matter_timeline/append needs object payload")
+          }
+          const issueId = text("issueId")
+          const issue = getIssue(db, workspaceId, issueId).issue
+          if (!teamVisible(issue.teamId)) throw new Error("issue not found")
+          const result = appendBotTimeline(db, caller.actor, {
+            requestId: text("requestId"),
+            issueId,
+            sourceKind: text("sourceKind") as never,
+            sourceId: text("sourceId"),
+            event: text("event") as never,
+            payload: payload as Readonly<Record<string, unknown>>,
+          }, { now })
+          return {
+            issueId,
+            seq: result.row.seq,
+            event: result.row.event,
+            actorId: result.row.actorId,
+            at: result.row.at,
+            payload: result.row.payload,
+            duplicate: result.duplicate,
+          }
+        }
         return listTimeline(db, {
           subjectKind: text("subjectKind"),
           subjectId: text("subjectId"),

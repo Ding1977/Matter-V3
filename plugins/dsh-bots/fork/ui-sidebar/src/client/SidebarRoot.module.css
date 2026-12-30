@@ -155,6 +155,15 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.railOnlyRoot .railOnly
   min-height: 8px;
 }
 
+/* More sits directly after the last rail icon (same 12px rail gap); the wrapper
+   keeps the 36×36 button centered like a rail item. */
+.moreSlot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .railFoot {
   flex: none;
   display: flex;
@@ -697,12 +706,6 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.railOnlyRoot .railOnly
   height: 24px;
   background: linear-gradient(to bottom, transparent, var(--dsw-specific-sidebar-fill));
   pointer-events: none;
-}
-
-.footArea {
-  flex: none;
-  display: flex;
-  flex-direction: column;
 }
 
 .settingsArea,

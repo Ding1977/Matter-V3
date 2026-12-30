@@ -109,7 +109,7 @@ async function mountFork(options: {
         </div>
       )
     }
-    if (key === 'sidebar.footer.action') return null
+    if (key === 'sidebar.footer.action') return <button type="button" data-testid="footer-action-slot" data-wide={String(owner.wide)}>footer</button>
     if (key === 'sidebar.toggle.badge') return null
     return null
   }
@@ -189,7 +189,26 @@ test('two-column shell renders 56px rail, list column with workspaces pane, bran
   assert.equal(h.q('[data-testid="workspaces-slot"]')?.getAttribute('data-collapsed'), 'false')
   assert.equal(found(h.q('[data-testid="brand-mark"]')), true)
   assert.equal(found(h.q('[data-testid="brand-name"]')), true)
-  assert.equal(h.q('[data-testid="settings-slot"]')?.getAttribute('data-wide'), 'true')
+  // Account/settings launcher lives in the rail footer (collapsed 36×36 avatar form), never in the list column.
+  const rail = h.q('[data-two-column-rail]')!
+  const list = h.q('[data-two-column-list]')!
+  assert.equal(h.qa('[data-testid="settings-slot"]').length, 1)
+  assert.equal(h.q('[data-testid="settings-slot"]')?.getAttribute('data-wide'), 'false')
+  assert.equal(rail.querySelector('[data-testid="settings-slot"]') !== null, true)
+  assert.equal(list.querySelector('[data-testid="settings-slot"]'), null)
+  const settingsArea = h.q('[data-testid="settings-slot"]')!.parentElement!
+  assert.equal(settingsArea.closest('[data-rail-foot]') !== null, true)
+  assert.equal(settingsArea.closest('[data-two-column-list]'), null)
+  // Footer actions share the rail footer above settings (wide:false).
+  assert.equal(h.qa('[data-testid="footer-action-slot"]').length, 1)
+  assert.equal(h.q('[data-testid="footer-action-slot"]')?.getAttribute('data-wide'), 'false')
+  assert.equal(rail.querySelector('[data-testid="footer-action-slot"]') !== null, true)
+  assert.equal(list.querySelector('[data-testid="footer-action-slot"]'), null)
+  const footerAction = h.q('[data-testid="footer-action-slot"]')!
+  assert.equal(footerAction.closest('[data-rail-foot]') !== null, true)
+  assert.equal(footerAction.compareDocumentPosition(settingsArea) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
+  // The list column no longer renders a footer area at all.
+  assert.equal(found(list.querySelector('[data-rail-foot]')), false)
   assert.equal(h.q('[data-conversation-pane]')?.hasAttribute('hidden'), false)
 
   // Clicking the Bots rail entry selects the main panel and shows the keyed rail list.
@@ -326,14 +345,50 @@ test('a pinned id whose panel is no longer registered stays stored but leaves th
   assert.equal(found(h.q('[data-rail-panel-button="ghost-panel"]')), false)
 })
 
+test('rail places More directly after the last rail icon and the account footer at the bottom', async () => {
+  const h = track(await mountFork({ withEntryActions: true }))
+  const entries = h.qa('[data-two-column-rail] [data-rail-entry]')
+  const lastEntry = entries.at(-1)!
+  const more = h.q('[data-two-column-rail] [data-rail-more]')!
+  const moreButton = h.q('[data-two-column-rail] [data-rail-more-button]')!
+  const foot = h.q('[data-two-column-rail] [data-rail-foot]')!
+  const spacer = more.nextElementSibling!
+  assert.ok(more !== null && foot !== null)
+  // More follows the last icon in DOM order (and precedes the flex spacer and footer).
+  const follows = (first: Element, second: Element): boolean =>
+    (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  assert.equal(follows(lastEntry, more), true)
+  assert.equal(follows(more, foot), true)
+  assert.equal(follows(spacer, foot), true)
+  assert.equal(more.querySelector('[data-rail-more-button]') !== null, true)
+  assert.equal(spacer.contains(moreButton), false)
+  // Nothing sits between the last rail entry and More.
+  assert.equal(lastEntry.nextElementSibling, more)
+  // Footer holds footer actions then the account launcher, both above no list-column copy.
+  const footChildren = [...foot.children]
+  assert.equal(footChildren[0]?.querySelector('[data-testid="footer-action-slot"]') !== null, true)
+  assert.equal(footChildren[1]?.querySelector('[data-testid="settings-slot"]') !== null, true)
+  assert.equal(h.qa('[data-testid="settings-slot"]').length, 1)
+  assert.equal(h.qa('[data-testid="footer-action-slot"]').length, 1)
+  await h.openMore()
+  assert.equal(h.q('[data-rail-more-button]')?.getAttribute('aria-expanded'), 'true')
+})
+
 test('two-column shell collapse keeps only the 56px rail and footer seats; drawer keeps two columns', async () => {
-  const collapsed = track(await mountFork({ collapsed: true, pinned: ['matter-docs'] }))
+  const collapsed = track(await mountFork({ collapsed: true, pinned: ['matter-docs'], withEntryActions: true }))
   assert.ok(collapsed.q('[data-two-column-rail-only]') !== null)
   assert.equal(found(collapsed.q('[data-two-column-list]')), false)
   assert.equal(found(collapsed.q('[data-testid="workspaces-slot"]')), false)
   const railIds = collapsed.qa('[data-two-column-rail] [data-rail-entry]').map(el => el.getAttribute('data-rail-entry'))
   assert.deepEqual(railIds, [CONVERSATION_ENTRY_ID, ...RAIL_ENTRY_IDS, 'matter-docs'])
+  assert.equal(collapsed.qa('[data-testid="settings-slot"]').length, 1)
   assert.equal(collapsed.q('[data-testid="settings-slot"]')?.getAttribute('data-wide'), 'false')
+  assert.equal(collapsed.q('[data-two-column-rail] [data-rail-foot] [data-testid="settings-slot"]') !== null, true)
+  // Collapsed rail keeps More glued to the last entry (New Session must not sit between them).
+  const collapsedLast = collapsed.qa('[data-two-column-rail] [data-rail-entry]').at(-1)!
+  const collapsedMore = collapsed.q('[data-two-column-rail] [data-rail-more]')!
+  assert.equal(collapsedLast.nextElementSibling, collapsedMore)
+  assert.ok(collapsedMore.nextElementSibling?.querySelector('[data-testid="session-action"]') !== null)
   await collapsed.click(collapsed.q('[data-sidebar-toggle]'))
   assert.equal(collapsed.calls.toggle, 1)
 
@@ -428,6 +483,17 @@ test('railOnly renders only the 56px rail: root marker, no list column, no empty
   assert.equal(found(h.q('[data-rail-more-button]')), true)
   assert.equal(h.q('[data-testid="settings-slot"]')?.getAttribute('data-wide'), 'false')
   assert.equal(h.q('[data-testid="session-action"]')?.getAttribute('data-wide'), 'false')
+  // Rail-only: More stays glued to the last rail icon; New Session follows More, then the spacer and footer.
+  const lastRailEntry = h.qa('[data-two-column-rail] [data-rail-entry]').at(-1)!
+  const railOnlyMore = h.q('[data-two-column-rail] [data-rail-more]')!
+  const railOnlyFoot = h.q('[data-two-column-rail] [data-rail-foot]')!
+  assert.equal(lastRailEntry.nextElementSibling, railOnlyMore)
+  assert.equal(railOnlyMore.nextElementSibling?.querySelector('[data-testid="session-action"]') !== null, true)
+  assert.equal(h.qa('[data-testid="settings-slot"]').length, 1)
+  assert.equal(railOnlyFoot.querySelector('[data-testid="settings-slot"]') !== null, true)
+  assert.equal(railOnlyFoot.querySelector('[data-testid="footer-action-slot"]') !== null, true)
+  assert.equal(railOnlyFoot.nextElementSibling, null)
+  assert.equal(railOnlyMore.compareDocumentPosition(railOnlyFoot) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
   // The toggle switches to the open-sidebar affordance because rail-only is expanded (not collapsed).
   assert.equal(h.q('[data-two-column-rail-only] [data-sidebar-toggle]')?.getAttribute('aria-label'), '收起侧边栏')
   // More works in rail-only: the menu opens with unpinned panel rows and its action still runs.

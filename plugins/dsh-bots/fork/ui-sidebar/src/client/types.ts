@@ -90,6 +90,8 @@ export interface SidebarOwnerProps {
   readonly width: number
   readonly drawer: boolean
   readonly animating: boolean
+  /** The active entry has no secondary list: the frame sized the column to the 56px rail only. */
+  readonly railOnly?: boolean
 }
 
 /** Full props of the two-column sidebar shell occupant. */

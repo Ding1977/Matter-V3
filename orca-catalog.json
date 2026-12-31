@@ -1,0 +1,78 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-catalog.v2.schema.json",
+  "catalogVersion": 2,
+  "name": "Matter V3 Plugins",
+  "owner": "ding1977",
+  "plugins": [
+    {
+      "id": "ding1977.matter-v3",
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/Ding1977/Matter-V3.git",
+        "ref": "main",
+        "path": "plugins/orca-matter-panel"
+      },
+      "description": "在 Orca 内置浏览器中启动并打开完整的 DSH + Matter v3 应用（工单、项目、文档、代码评审、日历、邮件等）。",
+      "categories": [
+        "productivity"
+      ],
+      "releases": [
+        {
+          "version": "0.3.0",
+          "commit": "00e8a8694dd9f599245a8b7ad349550f6a5ecb08",
+          "contentHash": "53bddc68559471278f0b8619f2d9b0e856c7de43ad0fe587b8018e41b28e946e",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.300",
+          "name": "Matter v3",
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "Matter v3"
+            },
+            {
+              "kind": "commands",
+              "name": "打开 Matter v3"
+            },
+            {
+              "kind": "events",
+              "name": "workspace.changed"
+            },
+            {
+              "kind": "keybindings",
+              "name": "Mod+Alt+M",
+              "detail": "matter.open"
+            },
+            {
+              "kind": "statusBarItems",
+              "name": "Matter v3"
+            }
+          ],
+          "capabilities": [
+            "workspace:read",
+            "settings:own",
+            "storage:own",
+            "secrets:own"
+          ],
+          "images": {
+            "icon": {
+              "path": "plugins/orca-matter-panel/assets/icon.png",
+              "alt": "Matter v3",
+              "sha256": "ada9034dbf16f44bf937155826930b59fe3a4326540ca98eeb94d7b4a6e3e7f4",
+              "width": 128,
+              "height": 128
+            },
+            "screenshots": [
+              {
+                "path": "plugins/orca-matter-panel/assets/screenshot-panel.png",
+                "alt": "Orca 右侧栏中的 Matter v3 启动器面板，显示目标工作区、DSH Web 状态与打开按钮",
+                "sha256": "623fe901124d5d085571d42fb3e3186fbc71ec741d6837776ab03c3f4da121d4",
+                "width": 1600,
+                "height": 1000
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

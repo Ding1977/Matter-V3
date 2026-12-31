@@ -10,7 +10,7 @@
 
 - **独立服务**：`@matter/matter-server`，独占 SQLite，提供 HTTP/SSE/MCP/Agent/auth。
 - **DSH 客户端**：profile 挂载 `ui-matter`、`client-data`、`ui-appearance`、`ui-workspace-hub`（依赖 `ui-right-rail`）、`ui-gateway`；web 另挂 `ui-agent-channel`。
-- **插件**：DSH `dsh-bots`/`dsh-calendar`/`dsh-mail`；OpenCode `oc-dsh-web`/`oc-model-gateway`；Orca dev `orca-matter-panel`。
+- **插件**：DSH `dsh-bots`/`dsh-calendar`/`dsh-mail`；OpenCode `oc-dsh-web`/`oc-model-gateway`；Orca `ding1977.matter-v3`（本地 dev 为 `local.matter-v3`，目录 `orca-matter-panel`）。
 - **模型网关**：`@matter/llm-gateway`（`packages/llm/llm-gateway`）独立进程常驻 `127.0.0.1:4320`，聚合七家标准供应商与三家私有 Agent 上游；DSH/OpenCode/Pi 用 `matter-gateway` provider。
 
 ## 3. 现役核心包与依赖方向
@@ -59,7 +59,7 @@
 
 - **DSH 插件**：[`dsh-bots`](../plugins/dsh-bots/README.md) Bot 会话层（Home、Worker 调度、BotWake、Matter 写桥与 Timeline；见 [`bots.md`](subsystems/bots.md)）；[`dsh-calendar`](../plugins/dsh-calendar/README.md) 本地日程与只读本机日历/提醒；[`dsh-mail`](../plugins/dsh-mail/README.md) 本地邮件（IMAP/SMTP、SQLite+blobs、草稿/审核、`mail_*` 工具）。
 - **OpenCode 插件**：[`oc-dsh-web`](../plugins/oc-dsh-web/README.md)（`@matter/matter-v3`）启动 DSH Web、同步 profile 并打开内置浏览器；[`oc-model-gateway`](../plugins/oc-model-gateway/README.md) 从外部 gateway `/v1/models` 注册 `matter-gateway` provider。
-- **Orca 插件**：[`orca-matter-panel`](../plugins/orca-matter-panel/README.md)（`local.matter-v3`）启动 DSH Web，经 Orca CLI 在固定工作区打开/复用标签；不直连数据、无业务 PAT；见 [`orca-interop.md`](subsystems/orca-interop.md)。
+- **Orca 插件**：[`orca-matter-panel`](../plugins/orca-matter-panel/README.md)（`ding1977.matter-v3`，catalog `orca-catalog.json`）启动 DSH Web，经 Orca CLI 在当前聚焦或设置固定的目标工作区打开/复用标签；不直连数据、无业务 PAT；见 [`orca-interop.md`](subsystems/orca-interop.md)。
 - **Matter 客户端（DSH profile）**：`ui-matter` 五面板；`client-data` 缓存 `matterData`；`ui-appearance` 主题/标题；`ui-gateway` 外部网关管理面板与代理；`ui-agent-channel`（web）Agent Channel 面板；`ui-workspace-hub` 主页与 `ui-right-rail` 共享右栏。
 
 ## 8. 退役清单

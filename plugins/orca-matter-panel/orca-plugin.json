@@ -1,9 +1,24 @@
 {
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
   "manifestVersion": 2,
   "id": "matter-v3",
   "name": "Matter v3",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "在 Orca 内置浏览器中启动并打开完整的 DSH + Matter v3 应用（工单、项目、文档、代码评审、日历、邮件等）。",
+  "author": {
+    "name": "Dylan",
+    "url": "https://github.com/Ding1977"
+  },
+  "repository": "https://github.com/Ding1977/Matter-V3",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "screenshots": [
+    {
+      "path": "assets/screenshot-panel.png",
+      "alt": "Orca 右侧栏中的 Matter v3 启动器面板，显示目标工作区、DSH Web 状态与打开按钮",
+      "caption": "Matter v3 启动器：跟随当前聚焦工作区或使用设置中的固定目标"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.300"
   },
@@ -27,13 +42,18 @@
         "when": "global"
       }
     ],
+    "events": [
+      {
+        "on": "workspace.changed"
+      }
+    ],
     "statusBarItems": [
       {
         "id": "matter-v3",
         "text": "Matter v3",
         "icon": "globe",
         "tone": "neutral",
-        "tooltip": "打开 Matter v3（固定开在设置的固定工作区，默认 Matter team）",
+        "tooltip": "打开 Matter v3（默认在当前聚焦工作区；可在插件设置固定目标工作区）",
         "alignment": "left",
         "command": "matter.open"
       }
@@ -49,22 +69,15 @@
       {
         "key": "worktree",
         "title": "固定目标工作区",
-        "description": "打开 Matter v3 标签页时固定使用的 Orca 工作区选择器（如 folder:<id>、id:<repo>::<path>、path:<abs>）。留空时回退为自动发现 bot Home Chat 工作区或当前聚焦工作区。",
+        "description": "留空时跟随当前聚焦工作区。要固定打开位置，填入 Orca 工作区选择器（identity:<id>、folder:<id>、id:<repo>::<path>、path:<abs>），或使用面板里的「把当前工作区设为固定目标」。",
         "type": "string",
-        "default": "folder:c7a869ef-7d44-4371-84f0-c95966918fce",
-        "placeholder": "folder:<id> / id:<repo>::<path> / path:<abs>"
-      },
-      {
-        "key": "bot",
-        "title": "自动发现用的 bot 名",
-        "description": "仅当「固定目标工作区」留空时，用该 bot 的 Home Chat 工作区作为目标；默认 linmo。",
-        "type": "string",
-        "default": "linmo"
+        "default": "",
+        "placeholder": "留空 = 当前聚焦工作区；或 identity:<id> / folder:<id> / id:<repo>::<path> / path:<abs>"
       },
       {
         "key": "dshApp",
         "title": "DSH 应用可执行路径",
-        "description": "启动 DSH Web 所用的 DSH 应用可执行文件；留空时使用内置默认路径（$HOME/AItools/apps/DeepSeek Harness.app/...）。",
+        "description": "启动 DSH Web 所用的 DSH 应用可执行文件；留空时使用默认路径（$HOME/AItools/apps/DeepSeek Harness.app/...）。",
         "type": "string",
         "default": "",
         "placeholder": "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness"
@@ -80,17 +93,25 @@
       {
         "key": "dshHome",
         "title": "DSH_HOME",
-        "description": "覆盖 DSH_HOME；留空时为 $HOME/.dsh。",
+        "description": "DSH 数据目录（profile 同步与 DSH Web 子进程的 DSH_HOME）；留空时为 $HOME/.dsh。",
         "type": "string",
         "default": "",
         "placeholder": "$HOME/.dsh"
       },
       {
+        "key": "tokenFile",
+        "title": "Matter 令牌文件路径（可选）",
+        "description": "权限为 0600 的令牌文件路径；优先级低于面板保存到 secrets:own 的 MATTER_TOKEN。留空时仅在 macOS 上回退 launchctl getenv MATTER_TOKEN。",
+        "type": "string",
+        "default": "",
+        "placeholder": "/path/to/matter.token（仅属主可读写 0600）"
+      },
+      {
         "key": "syncProfile",
-        "title": "启动前同步 profile",
-        "description": "启动 DSH Web 前是否把桌面 profile 白名单同步到插件自己的 Web profile 目录。",
+        "title": "启动前同步 DSH Web profile（显式开启）",
+        "description": "默认关闭；开启后会把桌面 profile 白名单同步写入 $DSH_HOME/profiles/web（覆盖该目录，保留 .bak-matter-v3 占位跳过）。仅在明确需要时开启。",
         "type": "boolean",
-        "default": true
+        "default": false
       }
     ]
   },
@@ -100,6 +121,12 @@
     },
     {
       "kind": "settings:own"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "secrets:own"
     }
   ]
 }

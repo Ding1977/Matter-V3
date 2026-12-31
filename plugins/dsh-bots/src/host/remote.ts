@@ -384,9 +384,13 @@ export class BotAdminService extends TypertRemoteService {
 
   /**
    * Answer one open `bots/ask` as the local owner through Matter's `answerAsk`.
-   * On a first successful answer the owning Bot is woken with a bounded
-   * `question-answered` digest (idempotency key `answer:<issueId>:<askId>`);
-   * wake failures never fail the answer. A duplicate answer returns Matter's
+   * On a successful answer the owning Bot is woken with a bounded
+   * `question-answered` digest keyed by answer occurrence
+   * (`answer:<issueId>:<askId>:<answeredAt>`, falling back to the pre-answer
+   * ask's `askedAt`, then `answer:<issueId>:<askId>`): a same-`requestId`
+   * replay or an already-answered rejection keeps the key stable, while a new
+   * answer to a re-asked `askId` gets a new key and a new wake. Wake failures
+   * never fail the answer. A duplicate answer returns Matter's
    * `{ok:false, code:'ask-already-answered', answeredAt}` unchanged.
    * @param request - requestId, issue, ask, choices and/or text.
    * @returns Matter's answer outcome mapped onto the wire DTO.
@@ -404,13 +408,14 @@ export class BotAdminService extends TypertRemoteService {
     if (request.text !== undefined && typeof request.text !== 'string') invalidField('text', 'must-be-string')
     // Read the pre-answer state so the Bot fallback still sees `ask.askedBy`
     // (Matter drops an answered ask from `listBotStates`) and the state actor.
-    let wakeHint: { readonly actorId?: string; readonly askedBy?: string } = {}
+    let wakeHint: { readonly actorId?: string; readonly askedBy?: string; readonly askedAt?: number } = {}
     try {
       const before = await this.readIssueStates().catch(() => [])
       const state = before.find(item => item.issueId === request.issueId)
       wakeHint = {
         ...(state?.actorId === undefined ? {} : { actorId: state.actorId }),
         ...(state?.ask?.askedBy === undefined ? {} : { askedBy: state.ask.askedBy }),
+        ...(state?.ask?.askedAt === undefined ? {} : { askedAt: state.ask.askedAt }),
       }
     } catch {
       // Pre-answer lookup is advisory; wake falls back to worker_runs.
@@ -423,7 +428,7 @@ export class BotAdminService extends TypertRemoteService {
       ...(request.text === undefined ? {} : { text: request.text }),
     })
     if (result.ok) {
-      await this.wakeAnsweredBot(request.issueId, request.askId, request.choices, request.text, wakeHint)
+      await this.wakeAnsweredBot(request.issueId, request.askId, request.choices, request.text, wakeHint, result.answeredAt)
     }
     return {
       ok: result.ok,
@@ -554,18 +559,22 @@ export class BotAdminService extends TypertRemoteService {
   }
 
   /**
-   * Wake the Bot that owns one issue after a first successful ask answer. The
-   * owning Bot resolves through the same fallback as `listIssueStates`
-   * (`actorId` from the issue's Matter state, latest `worker_runs`, then
-   * `ask.askedBy`); an unknown Bot skips the wake, and an enqueue failure is
-   * logged without failing the answer.
+   * Wake the Bot that owns one issue after a successful ask answer. The owning
+   * Bot resolves through the same fallback as `listIssueStates` (`actorId` from
+   * the issue's Matter state, latest `worker_runs`, then `ask.askedBy`); an
+   * unknown Bot skips the wake, and an enqueue failure is logged without
+   * failing the answer. The idempotency key identifies this answer occurrence
+   * by `answeredAt` (or the pre-answer ask's `askedAt` when Matter omits it),
+   * so the outbox's permanent key dedupe suppresses replays and duplicate
+   * answers without dropping a second answer to a re-asked `askId`.
    */
   private async wakeAnsweredBot(
     issueId: string,
     askId: string,
     choices: readonly string[] | undefined,
     text: string | undefined,
-    hint: { readonly actorId?: string; readonly askedBy?: string },
+    hint: { readonly actorId?: string; readonly askedBy?: string; readonly askedAt?: number },
+    answeredAt?: number,
   ): Promise<void> {
     try {
       const domain = await this.openDomain()
@@ -583,11 +592,12 @@ export class BotAdminService extends TypertRemoteService {
         ...(text === undefined ? [] : [`文字=${text}`]),
       ].join('；')
       const fact = truncateSummaryBytes(`老板已回答：${summary.length === 0 ? '（无内容）' : summary}`, 280)
+      const occurrence = answeredAt ?? hint.askedAt
       await this.wake.enqueue({
         botId,
         issueId,
         kind: 'question-answered',
-        idempotencyKey: `answer:${issueId}:${askId}`,
+        idempotencyKey: occurrence === undefined ? `answer:${issueId}:${askId}` : `answer:${issueId}:${askId}:${occurrence}`,
         digestItem: {
           issueId,
           kind: 'bots/answer',

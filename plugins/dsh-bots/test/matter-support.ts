@@ -157,6 +157,8 @@ export class FakeMatterServer {
   readonly answerAskRequests: Array<{ requestId: string; issueId: string; askId: string; choices?: readonly string[]; text?: string }> = []
   readonly failNextApi = new Set<string>()
   private activitySeq = 0
+  private answerSeq = 0
+  private readonly answerRequests = new Map<string, Record<string, unknown>>()
   private started = false
   baseUrl = ''
   readonly mcpCalls: FakeMcpCall[] = []
@@ -649,6 +651,9 @@ export class FakeMatterServer {
 
   /** Record one owner answer against the latest open ask for `askId`. */
   answerAsk(issueId: string, askId: string, request: Record<string, unknown>): Record<string, unknown> {
+    const requestId = typeof request.requestId === 'string' ? request.requestId : ''
+    const cached = requestId.length === 0 ? undefined : this.answerRequests.get(requestId)
+    if (cached !== undefined) return { ...cached, duplicate: true }
     // Insertion order is append order (mirrors Matter's `seq`); sort by it so a
     // re-asked id picks the latest ask and an answer only covers a later ask.
     const rows = this.timelineRows
@@ -664,7 +669,9 @@ export class FakeMatterServer {
     if (existing !== undefined) {
       return { ok: false, code: 'ask-already-answered', answeredAt: Number(existing.item.at ?? 0), duplicate: true }
     }
-    const at = Date.now()
+    this.answerSeq += 1
+    // Distinct monotonically increasing answer instants, even in the same millisecond.
+    const at = Date.now() + this.answerSeq - 1
     this.activitySeq += 1
     const answerPayload: Record<string, unknown> = {
       askId,
@@ -673,6 +680,8 @@ export class FakeMatterServer {
       by: 'owner',
       at,
     }
+    const answerGen = rows.filter(row => row.item.eventType === 'bots/answer' && row.payload.askId === askId).length + 1
+    const answerUid = answerGen <= 1 ? `bots:answer:${issueId}:${askId}` : `bots:answer:${issueId}:${askId}:${String(answerGen)}`
     const answerItem = {
       id: `matter:activity:${String(this.activitySeq)}`,
       source: 'matter',
@@ -683,7 +692,7 @@ export class FakeMatterServer {
       at,
       payloadJson: JSON.stringify(answerPayload),
     }
-    this.timelineRows.push({ uid: `bots:answer:${issueId}:${askId}:fake`, issueId, item: answerItem, payload: answerPayload })
+    this.timelineRows.push({ uid: answerUid, issueId, item: answerItem, payload: answerPayload })
     this.activitySeq += 1
     const statePayload = { state: 'working', by: 'owner', since: at, reason: 'answer' }
     const stateItem = {
@@ -696,8 +705,11 @@ export class FakeMatterServer {
       at,
       payloadJson: JSON.stringify(statePayload),
     }
-    this.timelineRows.push({ uid: `bots:state:${issueId}:${askId}:answer:fake`, issueId, item: stateItem, payload: statePayload })
-    return { ok: true, answeredAt: at, duplicate: false }
+    const stateUid = answerGen <= 1 ? `bots:state:${issueId}:${askId}:answer` : `bots:state:${issueId}:${askId}:answer:${String(answerGen)}`
+    this.timelineRows.push({ uid: stateUid, issueId, item: stateItem, payload: statePayload })
+    const result: Record<string, unknown> = { ok: true, answeredAt: at, duplicate: false }
+    if (requestId.length > 0) this.answerRequests.set(requestId, result)
+    return result
   }
 
   pushRawSse(text: string): void {

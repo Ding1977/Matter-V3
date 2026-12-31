@@ -5,11 +5,15 @@
  * Every tool operates only on Matter issues bound to the calling Bot Home
  * session (`botOwnsIssue`); non-Home sessions are refused with
  * `bots/forbidden`. Timeline writes go straight to Matter's
- * `matterIssues/appendBotTimeline` (`bots/state`, `bots/ask`) with a stable
- * `requestId` so a retry is idempotent on Matter's side. `needs_you` is only
- * written by `ask_owner`; `set_state` accepts `working|waiting|reviewing`.
- * Answers are read back from Matter activity (`bots/answer` whose
- * `payload.askId` matches and whose `seq` is later than the ask row).
+ * `matterIssues/appendBotTimeline` (`bots/state`, `bots/ask`) with a
+ * `requestId`/`sourceId` minted from this call's `at` and `seq`, so reusing an
+ * `askId` after an answer writes a new `bots/ask` row (new uid) instead of
+ * being deduped as the old ask; an agent-level repeat call while the ask is
+ * still unanswered appends another state/ask pair rather than replaying the
+ * first call. `needs_you` is only written by `ask_owner`; `set_state` accepts
+ * `working|waiting|reviewing`. Answers are read back from Matter activity
+ * (`bots/answer` whose `payload.askId` matches and whose `seq` is later than
+ * the ask row) within the newest 10 x 100 activity rows.
  */
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -280,7 +284,7 @@ export function createAskTools(deps: AskToolDeps): BotToolDefinition[] {
   const readAnswerTool = authoredTool({
     name: 'read_answer',
     description:
-      'Read back the owner\'s answer to one ask on a Matter issue bound to this Bot. Returns the first `bots/answer` after the latest `bots/ask` with that `askId`.',
+      'Read back the owner\'s answer to one ask on a Matter issue bound to this Bot. Returns the first `bots/answer` after the latest `bots/ask` with that `askId` within the newest 1000 activity rows.',
     parameters: {
       issueId: req(str('Matter issue bound to this Bot.')),
       askId: req(str('Ask id previously written with `ask_owner`.')),

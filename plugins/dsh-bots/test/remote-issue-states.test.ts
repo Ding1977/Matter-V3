@@ -5,6 +5,7 @@ import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
 import { BotAdminService } from '../src/host/remote.ts'
 import { Config } from '../src/host/config.ts'
 import type { Config as BotsConfig } from '../src/host/config.ts'
+import { createAskTools } from '../src/host/ask-tools.ts'
 import { createMatterEnv, type MatterEnv } from './matter-support.ts'
 
 const OPTIONAL_ABSENT = { isAvailable: () => false } as const
@@ -330,12 +331,21 @@ test('answerAsk validates input, maps success, duplicate and failure codes, and 
     assert.equal(wake.botId, 'bot_1')
     assert.equal(wake.issueId, issue.id)
     assert.equal(wake.kind, 'question-answered')
-    assert.equal(wake.idempotencyKey, `answer:${issue.id}:ask-1`)
+    assert.equal(wake.idempotencyKey, `answer:${issue.id}:ask-1:${String(first.answeredAt)}`)
     assert.equal(wake.digestItem.kind, 'bots/answer')
     assert.equal(wake.digestItem.issueId, issue.id)
     assert.equal(wake.digestItem.fact, '老板已回答：选项=thu；文字=尽快')
     assert.ok(wake.digestItem.fact.length > 0)
     assert.equal(Buffer.byteLength(wake.digestItem.fact, 'utf8') <= 280, true)
+
+    // Same requestId replay: Matter replays the cached answer; the stable key
+    // dedupes the outbox row, so no second wake.
+    const replay = await service.answerAsk({
+      requestId: 'ans-1', issueId: issue.id, askId: 'ask-1', choices: ['thu'], text: '尽快',
+    })
+    assert.equal(replay.ok, true)
+    assert.equal(replay.answeredAt, first.answeredAt)
+    assert.equal(env.outbox().length, 1)
 
     // Duplicate answer: Matter reports already-answered; no second wake.
     const duplicate = await service.answerAsk({ requestId: 'ans-2', issueId: issue.id, askId: 'ask-1', choices: ['thu'] })
@@ -353,6 +363,42 @@ test('answerAsk validates input, maps success, duplicate and failure codes, and 
     const unavailable = await service.answerAsk({ requestId: 'ans-4', issueId: issue.id, askId: 'ask-1', text: 'x' })
     assert.deepEqual(unavailable, { ok: false, code: 'matter-unavailable' })
     assert.equal(env.outbox().length, 1)
+  } finally {
+    await env.dispose()
+  }
+})
+
+test('answerAsk wake key falls back to the pre-answer ask askedAt when Matter omits answeredAt', async () => {
+  const env = await createMatterEnv()
+  try {
+    await env.seedBot('bot_1', { name: 'vela' })
+    const fake = env.fake
+    assert.ok(fake !== undefined)
+    const issue = fake.createIssueDirect('No answeredAt', 'todo')
+    await bindIssue(env, 'bot_1', issue.id)
+    await seedState(env, {
+      issueId: issue.id, state: 'needs_you', since: 880, actorId: 'dsh:session-home-bot_1',
+      ask: { askId: 'ask-fb', question: 'Ship?', options: [], askFreeText: true },
+    })
+    const stubMatter = {
+      isConfigured: () => true,
+      listBotStates: env.matter.listBotStates.bind(env.matter),
+      answerAsk: async () => ({ ok: true }),
+    }
+    const service = new BotAdminService(new Context(), {
+      ready: Promise.resolve(env.domain),
+      now: () => env.clock.value,
+      config: env.config,
+      optionalServices: OPTIONAL_ABSENT,
+      store: env.store,
+      matter: stubMatter as never,
+      wake: env.wake,
+      mutationQueue: env.queue,
+    })
+    const result = await service.answerAsk({ requestId: 'ans-fb', issueId: issue.id, askId: 'ask-fb', text: 'go' })
+    assert.equal(result.ok, true)
+    const wake = env.outbox()[0] as Record<string, any>
+    assert.equal(wake.idempotencyKey, `answer:${issue.id}:ask-fb:880`)
   } finally {
     await env.dispose()
   }
@@ -377,6 +423,65 @@ test('answerAsk resolves the Bot from worker_runs when the ask state has no sess
     const wake = env.outbox()[0] as Record<string, any>
     assert.equal(wake.botId, 'bot_2')
     assert.equal(wake.digestItem.fact, '老板已回答：文字=继续')
+  } finally {
+    await env.dispose()
+  }
+})
+
+test('answerAsk wakes again when a Bot re-asks the same askId and gets a second answer', async () => {
+  const env = await createMatterEnv()
+  try {
+    await env.seedBot('bot_1', { name: 'vela' })
+    const fake = env.fake
+    assert.ok(fake !== undefined)
+    const issue = fake.createIssueDirect('Re-asked target', 'todo')
+    await bindIssue(env, 'bot_1', issue.id)
+    const askTools = createAskTools({
+      store: env.store,
+      matter: env.matter,
+      ready: Promise.resolve(env.domain),
+      now: () => env.clock.value,
+    })
+    const byName = new Map(askTools.map(definition => [definition.name, definition]))
+    const askOwner = byName.get('ask_owner')
+    assert.ok(askOwner)
+    const home = { agent: { id: 'session-home-bot_1', session: { id: 'session-home-bot_1' } }, signal: new AbortController().signal } as never
+    const service = ownerService(env)
+
+    // Round 1: ask, answer, wake keyed by the first answer instant.
+    env.clock.value = 11_000
+    await askOwner.execute({ issueId: issue.id, askId: 'ask-r', question: 'Ship v1?', options: [{ key: 'yes', label: 'Yes' }] }, home)
+    const first = await service.answerAsk({ requestId: 'ans-r1', issueId: issue.id, askId: 'ask-r', choices: ['yes'], text: 'v1 go' })
+    assert.equal(first.ok, true)
+    assert.equal(env.outbox().length, 1)
+    const firstWake = env.outbox()[0] as Record<string, any>
+    assert.equal(firstWake.idempotencyKey, `answer:${issue.id}:ask-r:${String(first.answeredAt)}`)
+    assert.equal(firstWake.digestItem.fact, '老板已回答：选项=yes；文字=v1 go')
+
+    // Bot reads the answer, then asks again with the same askId.
+    env.clock.value = 22_000
+    await askOwner.execute({ issueId: issue.id, askId: 'ask-r', question: 'Ship v2?', options: [{ key: 'yes', label: 'Yes' }] }, home)
+
+    // Round 2: a new answer gets a new wake key and a new outbox row.
+    const second = await service.answerAsk({ requestId: 'ans-r2', issueId: issue.id, askId: 'ask-r', choices: ['yes'], text: 'v2 go' })
+    assert.equal(second.ok, true)
+    assert.notEqual(second.answeredAt, first.answeredAt)
+    assert.equal(env.outbox().length, 2)
+    const secondWake = env.outbox()[1] as Record<string, any>
+    assert.equal(secondWake.kind, 'question-answered')
+    assert.equal(secondWake.idempotencyKey, `answer:${issue.id}:ask-r:${String(second.answeredAt)}`)
+    assert.notEqual(secondWake.idempotencyKey, firstWake.idempotencyKey)
+    assert.equal(secondWake.digestItem.fact, '老板已回答：选项=yes；文字=v2 go')
+
+    // Replaying round 2's requestId keeps the same wake; duplicate and
+    // already-answered calls add none.
+    const replay = await service.answerAsk({ requestId: 'ans-r2', issueId: issue.id, askId: 'ask-r', choices: ['yes'], text: 'v2 go' })
+    assert.equal(replay.ok, true)
+    assert.equal(replay.answeredAt, second.answeredAt)
+    const duplicate = await service.answerAsk({ requestId: 'ans-r3', issueId: issue.id, askId: 'ask-r', choices: ['yes'] })
+    assert.equal(duplicate.ok, false)
+    assert.equal(duplicate.code, 'ask-already-answered')
+    assert.equal(env.outbox().length, 2)
   } finally {
     await env.dispose()
   }
@@ -484,6 +589,22 @@ test('HttpMatterClient speaks listBotStates/answerAsk/getActivity envelopes', as
     assert.equal(again.ok, false)
     assert.equal(again.code, 'ask-already-answered')
     assert.equal(again.duplicate, true)
+
+    // A missing ask comes back as Matter's real `issue/invalid` envelope with
+    // `details{field:'askId', reason:'ask-not-found'}` (not a 200 value row).
+    await assert.rejects(
+      client.answerAsk!({ requestId: 'r-client-3', issueId: issue.id, askId: 'ask-missing', text: 'x' }),
+      (error: unknown) => {
+        assert.equal((error as { code?: unknown }).code, 'matter/invalid')
+        assert.deepEqual((error as { details?: unknown }).details, { field: 'askId', reason: 'ask-not-found' })
+        return true
+      },
+    )
+    // BotMatter maps that envelope onto the stable `ask-not-found` result code.
+    assert.deepEqual(
+      await env.matter.answerAsk({ requestId: 'r-client-4', issueId: issue.id, askId: 'ask-missing', text: 'x' }),
+      { ok: false, code: 'ask-not-found' },
+    )
   } finally {
     await env.dispose()
   }

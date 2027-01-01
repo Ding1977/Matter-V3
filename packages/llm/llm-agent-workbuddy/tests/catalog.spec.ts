@@ -94,12 +94,16 @@ describe("WorkBuddy catalog", () => {
   it("advertises image input only for models this channel has measured", () => {
     const models = workbuddyModels([
       entry({ id: "deepseek-v4.1-flash" }),
+      entry({ id: "qwen4-max" }),
       entry({ id: "deepseek-v3-2-volc" }),
+      entry({ id: "glm-5.0-turbo" }),
       entry({ id: "unlisted-model" }),
     ])
 
     expect(models.map((model) => model.inputModalities)).toEqual([
       ["text", "image"],
+      ["text", "image"],
+      ["text"],
       ["text"],
       ["text"],
     ])

@@ -83,19 +83,42 @@ export function workbuddyCatalogRevision(options: WorkBuddyCatalogOptions = {}):
 /**
  * Models whose image input this channel has actually delivered.
  *
- * The catalog marks nearly every entry visual, and at least one of those
- * models rejects images on the wire, so the catalog cannot decide alone. A
- * model outside this list keeps `["text"]`: the engine then projects images to
- * placeholder text instead of sending bytes the endpoint would refuse.
+ * Measured 2027-01-02 from the 47 chat models in the App cache: the listed
+ * models read a seven-segment digit from an image; deepseek-v3-2-volc and
+ * glm-5.0-turbo refused the image, and models answering service-not-found or
+ * deprecated stayed text-only. A model outside this list keeps `["text"]`:
+ * the engine then projects images to placeholder text instead of sending
+ * bytes the endpoint would refuse.
  */
 export const WORKBUDDY_VISION_MEASURED: ReadonlySet<string> = new Set([
-  "deepseek-v4.1-flash",
+  "balanced-model",
+  "deep-model",
+  "deepseek-v4-flash",
   "deepseek-v4-pro",
+  "deepseek-v4.1-flash",
+  "deepseek-v4.1-flash-paid",
+  "fast-model",
+  "glm-5.3",
+  "glm-5.3-flash",
+  "glm-5.3-flash-paid",
+  "glm-5.3-flashx",
   "glm-5.4",
+  "hy4.1-flash",
+  "hy4.1-flash-paid",
+  "hy4ctrl",
+  "hy4std",
+  "kimi-k2.5",
+  "kimi-k2.8-preview",
+  "kimi-k3-2",
+  "kimi-k3.1-pro",
   "kimi-k3.1-pro-highspeed",
+  "kimi-k3.2-flash",
+  "mimo-v2.6-pro",
+  "minimax-m3.1-flash",
   "minimax-m4",
+  "minimax-m4-highspeed",
+  "qwen4-max",
   "step-5",
-  "hy4flash",
 ])
 
 /** Normalize catalog entries into agent model facts. */

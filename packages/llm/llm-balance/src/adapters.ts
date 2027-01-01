@@ -160,7 +160,7 @@ export function vercelBalance(url = "https://ai-gateway.vercel.sh/v1/credits"): 
     id: "vercel-balance",
     provider: "vercel",
     billingMode: "plan",
-    timeoutMs: 25_000,
+    timeoutMs: 5_000,
     credentialRef: "AI_GATEWAY_API_KEY",
     url,
     headers: bearer,

@@ -170,6 +170,8 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
   const basePath = (props.basePath ?? DEFAULT_BASE_PATH).replace(/\/+$/, "")
   const sequence = useRef(0)
   const modelSequence = useRef(0)
+  const balanceSequence = useRef(0)
+  const balanceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const [tab, setTab] = useState<TabId>("overview")
   const [days, setDays] = useState<number>(1)
@@ -178,6 +180,7 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
   const [balance, setBalance] = useState<BalanceView | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [balancePending, setBalancePending] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState<{ readonly seq: number; readonly text: string } | null>(null)
   const toastSequence = useRef(0)
@@ -194,24 +197,44 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
   const [revokeTarget, setRevokeTarget] = useState<KeyView | null>(null)
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false)
 
+  const refreshBalance = useCallback(async (): Promise<void> => {
+    const seq = ++balanceSequence.current
+    if (balanceTimer.current !== undefined) {
+      clearTimeout(balanceTimer.current)
+      balanceTimer.current = undefined
+    }
+    try {
+      const raw = await requestJson<unknown>(fetchImpl, basePath, "/balance")
+      if (seq !== balanceSequence.current) return
+      setBalance(toBalanceView(raw))
+      const refreshing = isRecord(raw) && raw.refreshing === true
+      setBalancePending(refreshing)
+      if (refreshing) {
+        balanceTimer.current = setTimeout(() => { void refreshBalance() }, 1_500)
+      }
+    } catch {
+      if (seq === balanceSequence.current) setBalancePending(false)
+    }
+  }, [basePath, fetchImpl])
+
+  useEffect(() => () => {
+    if (balanceTimer.current !== undefined) clearTimeout(balanceTimer.current)
+  }, [])
+
   const load = useCallback(async (silent: boolean): Promise<void> => {
     const seq = ++sequence.current
     if (silent) setRefreshing(true)
     else setLoading(true)
     try {
       const query = `?days=${String(days)}`
-      const [overviewRaw, usageRaw, balanceRaw, modelsRaw] = await Promise.all([
-        requestJson<unknown>(fetchImpl, basePath, `/overview${query}`),
-        requestJson<unknown>(fetchImpl, basePath, `/usage${query}`),
-        requestJson<unknown>(fetchImpl, basePath, "/balance"),
-        requestJson<unknown>(fetchImpl, basePath, "/models"),
-      ])
+      const raw = await requestJson<unknown>(fetchImpl, basePath, `/bootstrap${query}`)
       if (seq !== sequence.current) return
       modelSequence.current += 1
-      setOverview(buildOverviewView(overviewRaw, modelsRaw))
-      setUsage(toUsageView(usageRaw))
-      setBalance(toBalanceView(balanceRaw))
+      setOverview(buildOverviewView(raw, raw))
+      const usageRaw = isRecord(raw) ? raw.usage : undefined
+      setUsage(usageRaw === undefined ? null : toUsageView(usageRaw))
       setError(null)
+      void refreshBalance()
     } catch (caught) {
       if (seq !== sequence.current) return
       setError(t("load_failed", { message: describeError(caught, t) }))
@@ -221,7 +244,7 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
         setRefreshing(false)
       }
     }
-  }, [basePath, days, fetchImpl, t])
+  }, [basePath, days, fetchImpl, t, refreshBalance])
 
   useEffect(() => {
     void load(false)
@@ -498,6 +521,7 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
                 <OverviewTab
                   overview={overview}
                   balance={balance ?? overview.balance}
+                  balanceLoading={balancePending}
                   t={t}
                   pending={pending}
                   days={days}
@@ -616,13 +640,14 @@ function GatewaySkeleton(props: { readonly label: string }): ReactNode {
 function OverviewTab(props: {
   readonly overview: OverviewView | null
   readonly balance: BalanceView | null
+  readonly balanceLoading?: boolean
   readonly t: Translate
   readonly pending: string | null
   readonly days: number
   readonly onToggleProvider: (provider: ProviderView) => void
   readonly onRefreshCatalog: (provider?: string) => void
 }): ReactNode {
-  const { overview, balance, t, pending, days, onToggleProvider, onRefreshCatalog } = props
+  const { overview, balance, balanceLoading = false, t, pending, days, onToggleProvider, onRefreshCatalog } = props
   const [detailProviderId, setDetailProviderId] = useState<string | null>(null)
   const [providerStatus, setProviderStatus] = useState<ProviderStatusFilter>("enabled")
   const closeDetail = useCallback(() => { setDetailProviderId(null) }, [])
@@ -751,6 +776,7 @@ function OverviewTab(props: {
                 providerId={provider.provider}
                 providerName={provider.displayName}
                 row={balanceRow}
+                loading={balanceLoading}
                 t={t}
                 placement="card"
               />
@@ -908,10 +934,11 @@ function ProviderBalanceSummary(props: {
   readonly providerId: string
   readonly providerName: string
   readonly row: BalanceRowView | undefined
+  readonly loading?: boolean
   readonly t: Translate
   readonly placement: "card" | "detail"
 }): ReactNode {
-  const { providerId, providerName, row, t, placement } = props
+  const { providerId, providerName, row, loading = false, t, placement } = props
   const anchors = placement === "card"
     ? { "data-gateway-provider-balance": providerId }
     : { "data-gateway-provider-detail-balance": providerId }
@@ -927,7 +954,7 @@ function ProviderBalanceSummary(props: {
         )}
       </div>
       {row === undefined ? (
-        <span className={css.providerBalanceNote}>{t("provider_balance_placeholder")}</span>
+        <span className={css.providerBalanceNote}>{t(loading ? "balance_loading" : "provider_balance_placeholder")}</span>
       ) : !row.available ? (
         <>
           <span className={css.providerBalanceUnavailable}>{t("provider_balance_unavailable")}</span>
@@ -1240,6 +1267,67 @@ function SelectControl(props: {
   )
 }
 
+const MODEL_ROW_HEIGHT = 66
+
+/** Lightweight windowed renderer for model rows inside one expanded group. */
+function VirtualModelList(props: {
+  readonly models: readonly ModelView[]
+  readonly listId: string
+  readonly renderModel: (model: ModelView) => ReactNode
+}): ReactNode {
+  const { models, listId, renderModel } = props
+  const listRef = useRef<HTMLDivElement>(null)
+  const [range, setRange] = useState(() => ({ start: 0, end: Math.min(models.length, 30) }))
+  useEffect(() => {
+    const list = listRef.current
+    if (list === null) return
+    const root = list.closest("[data-gateway-panel]") as HTMLElement | null
+    const update = (): void => {
+      if (root === null) {
+        setRange(previous => previous.start === 0 && previous.end === models.length ? previous : { start: 0, end: models.length })
+        return
+      }
+      const rootRect = root.getBoundingClientRect()
+      if (rootRect.height <= 0 || root.clientHeight <= 0) {
+        setRange(previous => previous.start === 0 && previous.end === models.length ? previous : { start: 0, end: models.length })
+        return
+      }
+      const listRect = list.getBoundingClientRect()
+      const total = models.length
+      const overscan = 4 * MODEL_ROW_HEIGHT
+      const viewportTop = rootRect.top
+      const viewportBottom = rootRect.bottom
+      const contentTop = listRect.top
+      const rawStart = Math.floor(Math.max(0, viewportTop - contentTop - overscan) / MODEL_ROW_HEIGHT)
+      const rawEnd = Math.ceil(Math.min(total * MODEL_ROW_HEIGHT, viewportBottom - contentTop + overscan) / MODEL_ROW_HEIGHT)
+      const start = Math.max(0, Math.min(total, rawStart))
+      const end = Math.max(start, Math.min(total, rawEnd))
+      setRange(previous => previous.start === start && previous.end === end ? previous : { start, end })
+    }
+    update()
+    root?.addEventListener("scroll", update, { passive: true })
+    window.addEventListener("resize", update)
+    return () => {
+      root?.removeEventListener("scroll", update)
+      window.removeEventListener("resize", update)
+    }
+  }, [models.length])
+  const { start, end } = range
+  return (
+    <div
+      ref={listRef}
+      className={css.modelList}
+      id={listId}
+      style={{
+        paddingTop: start * MODEL_ROW_HEIGHT,
+        paddingBottom: (models.length - end) * MODEL_ROW_HEIGHT + 10,
+      }}
+    >
+      {models.slice(start, end).map(renderModel)}
+    </div>
+  )
+}
+
 function ModelsTab(props: {
   readonly providers: readonly ProviderView[]
   readonly models: number
@@ -1367,8 +1455,10 @@ function ModelsTab(props: {
                   </span>
                 </div>
                 {isCollapsed ? null : (
-                <div className={css.modelList} id={listId}>
-                  {group.models.map((model) => {
+                <VirtualModelList
+                  models={group.models}
+                  listId={listId}
+                  renderModel={(model) => {
                     const hidden = isModelHidden(model)
                     const tags = modelActivityTags(model, t)
                     const metaLine = modelMetaLine(model, balanceRow, t)
@@ -1405,8 +1495,8 @@ function ModelsTab(props: {
                         <ModelHoverPanel model={model} provider={group.displayName} balanceRow={balanceRow} t={t} />
                       </div>
                     )
-                  })}
-                </div>
+                  }}
+                />
                 )}
               </section>
             )

@@ -470,10 +470,15 @@ describe("admin API", () => {
       expect(cached.checkedAt).toBe(body.checkedAt)
       expect(fetches).toBe(firstFetches)
 
-      // After 60 seconds the adapter set is read again.
+      // After 60 seconds the stale summary is served immediately and refreshed in the background.
       clock = new Date("2026-12-24T00:01:01.000Z")
-      const refreshed = await (await fetch(`${gateway.address.url}/admin/balance`, { headers: adminHeaders(gateway.env) })).json() as BalanceSummary
+      const stale = await (await fetch(`${gateway.address.url}/admin/balance`, { headers: adminHeaders(gateway.env) })).json() as BalanceSummary & { refreshing?: boolean }
+      expect(stale.checkedAt).toBe(body.checkedAt)
+      expect(stale.refreshing).toBe(true)
+      await new Promise(resolve => setTimeout(resolve, 1_600))
+      const refreshed = await (await fetch(`${gateway.address.url}/admin/balance`, { headers: adminHeaders(gateway.env) })).json() as BalanceSummary & { refreshing?: boolean }
       expect(refreshed.checkedAt).toBe("2026-12-24T00:01:01.000Z")
+      expect(refreshed.refreshing).toBe(false)
       expect(fetches).toBe(firstFetches * 2)
 
       // Balance reads never write usage JSONL.

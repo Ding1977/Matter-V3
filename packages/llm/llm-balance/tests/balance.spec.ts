@@ -182,7 +182,7 @@ describe("balance adapters", () => {
 
   it("parses Vercel AI Gateway credits and Token Pass windows", () => {
     const adapter = vercelBalance()
-    expect(adapter).toMatchObject({ id: "vercel-balance", provider: "vercel", billingMode: "plan", credentialRef: "AI_GATEWAY_API_KEY", timeoutMs: 25_000 })
+    expect(adapter).toMatchObject({ id: "vercel-balance", provider: "vercel", billingMode: "plan", credentialRef: "AI_GATEWAY_API_KEY", timeoutMs: 5_000 })
     expect(adapter.plan?.({
       balance: "1.25",
       token_pass: { granted: "5", remaining: "4.5", resets_at: "2027-01-29T08:00:00.000Z" },

@@ -36,6 +36,9 @@ import { safeMessage, type Logger } from "./logs.ts"
 /** Balance cache lifetime in milliseconds. */
 export const BALANCE_CACHE_TTL_MS = 60_000
 
+/** Upper bound for one provider balance read; slow upstreams never block the panel. */
+export const BALANCE_ADAPTER_TIMEOUT_CAP_MS = 5_000
+
 /** Billing posture for providers without a balance adapter (e.g. Gemini). */
 const PROVIDER_BILLING_MODES: Partial<Record<GatewayProviderId, BalanceBillingMode>> = {
   "opencode-go": "plan",
@@ -228,13 +231,17 @@ export class BalanceAggregator {
     this.cache = undefined
   }
 
-  /**
-   * Return the cached summary when younger than the cache TTL, otherwise
-   * collect from every provider. Failures are isolated per provider.
-   */
-  async get(): Promise<BalanceSummary> {
-    const current = this.now().getTime()
-    if (this.cache !== undefined && current - this.cache.at < this.cacheTtlMs) return this.cache.summary
+  /** Whether a background refresh is currently running. */
+  get refreshing(): boolean {
+    return this.inflight !== undefined
+  }
+
+  /** Last cached summary, even when stale; never triggers a network read. */
+  peek(): BalanceSummary | undefined {
+    return this.cache?.summary
+  }
+
+  private startRefresh(): Promise<BalanceSummary> {
     if (this.inflight !== undefined) return this.inflight
     const run = this.collect()
       .then((summary) => {
@@ -246,6 +253,21 @@ export class BalanceAggregator {
       })
     this.inflight = run
     return run
+  }
+
+  /**
+   * Return the cached summary when younger than the cache TTL. Once stale,
+   * return the cached summary immediately and refresh in the background; only
+   * a cold cache without any previous summary waits for the adapters.
+   * Failures are isolated per provider.
+   */
+  async get(): Promise<BalanceSummary> {
+    const current = this.now().getTime()
+    if (this.cache !== undefined) {
+      if (current - this.cache.at >= this.cacheTtlMs) void this.startRefresh()
+      return this.cache.summary
+    }
+    return this.startRefresh()
   }
 
   private async collect(): Promise<BalanceSummary> {
@@ -285,7 +307,7 @@ export class BalanceAggregator {
 
   private async fetchWithTimeout(provider: GatewayProviderId, adapter: BalanceAdapter): Promise<TimedBalanceResult> {
     const controller = new AbortController()
-    const timeoutMs = adapter.timeoutMs ?? this.timeoutMs
+    const timeoutMs = Math.min(adapter.timeoutMs ?? this.timeoutMs, BALANCE_ADAPTER_TIMEOUT_CAP_MS)
     const timeoutMessage = `balance request timed out after ${String(timeoutMs)}ms`
     let timedOut = false
     let timer: NodeJS.Timeout | undefined

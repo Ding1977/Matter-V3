@@ -392,8 +392,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-width: 0;
+  height: 66px;
+  box-sizing: border-box;
   margin: 0 -6px;
   padding: 6px;
   border-top: .5px solid var(--dsw-alias-border-l2);
@@ -407,9 +409,11 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   gap: 1px;
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   padding: 0;
   border: 0;
   border-radius: var(--dsw-radius-sm);
@@ -420,22 +424,25 @@
   cursor: pointer;
 }
 .modelRowMain:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-.modelNameRow { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
-.modelName { font-size: var(--dsw-font-xxs-12-font-size); line-height: var(--dsw-font-xxs-12-line-height); font-weight: 500; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+.modelNameRow { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+.modelName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--dsw-font-xxs-12-font-size); line-height: var(--dsw-font-xxs-12-line-height); font-weight: 500; color: var(--dsw-alias-label-primary); }
 .modelTag {
   display: inline-flex; align-items: center; height: 16px; padding: 0 5px; box-sizing: border-box;
   border: .5px solid var(--dsw-alias-border-l2); border-radius: 999px;
   background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary);
   font-size: 10px; line-height: 16px; white-space: nowrap;
 }
-.modelMetaLine { color: var(--dsw-alias-label-tertiary); font-size: var(--dsw-font-xxxs-11-font-size); line-height: 1.4; overflow-wrap: anywhere; }
+.modelMetaLine { max-width: 100%; color: var(--dsw-alias-label-tertiary); font-size: var(--dsw-font-xxxs-11-font-size); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .planSummary { color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-xxxs-11-font-size); line-height: 1.4; }
 .modelId {
+  max-width: 100%;
   font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: var(--dsw-font-xxxs-11-font-size);
   line-height: var(--dsw-font-xxxs-11-line-height);
   color: var(--dsw-alias-label-tertiary);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .modelToggles { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
 .toggleControl { display: inline-flex; align-items: center; }

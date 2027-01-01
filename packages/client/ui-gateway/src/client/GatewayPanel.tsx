@@ -1550,13 +1550,6 @@ function ModelHoverPanel(props: {
   const windowLabels = offerPeakWindows.length > 0
     ? offerPeakWindows.map(window => `${window.label} ×${formatMultiplier(window.multiplier)}`)
     : (price?.windows ?? []).map(window => window.multiplier === undefined ? window.label : `${window.label} ×${formatMultiplier(window.multiplier)}`)
-  const priceText = price === undefined
-    ? undefined
-    : [
-        t("model_price_input", { value: formatRate(price.input, price.currency) }),
-        t("model_price_output", { value: formatRate(price.output, price.currency) }),
-        ...(price.cacheRead === undefined ? [] : [t("model_price_cache", { value: formatRate(price.cacheRead, price.currency) })]),
-      ].join(" · ") + ` ${t("model_price_per_m")}`
   const tierLabels = (price?.tiers ?? []).map(tier => `${tier.label}: ${formatRate(tier.input, price?.currency ?? "")} / ${formatRate(tier.output, price?.currency ?? "")}`)
   const planText = allowance === undefined
     ? undefined
@@ -1566,6 +1559,8 @@ function ModelHoverPanel(props: {
   const usedText = allowance?.unit === "allowance_usd" && allowance.usedMicros !== undefined
     ? t("model_plan_used", { value: formatMicros(allowance.usedMicros, "USD") })
     : undefined
+  const hasPriceSection = price !== undefined || tierLabels.length > 0 || windowLabels.length > 0
+  const hasPlanSection = planText !== undefined || usedText !== undefined || (model.commercial?.offer?.listPriceMultiplier ?? 0) > 1
   const caps = [
     { key: "image", label: t("model_cap_image"), icon: <IconEyeOutlineRegular size={14} />, on: input.includes("image") },
     { key: "pdf", label: t("model_cap_pdf"), icon: <IconDeliverDocRegular size={14} />, on: input.includes("pdf") || input.includes("file") },
@@ -1585,25 +1580,55 @@ function ModelHoverPanel(props: {
         {model.contextWindow === undefined ? null : (
           <div><dt>{t("model_context_label")}</dt><dd>{formatCount(model.contextWindow)}</dd></div>
         )}
-        {priceText === undefined ? null : <div><dt>{t("model_hover_price")}</dt><dd>{priceText}</dd></div>}
-        {tierLabels.length === 0 ? null : <div><dt>{t("model_hover_windows")}</dt><dd>{tierLabels.join("；")}</dd></div>}
-        {windowLabels.length === 0 ? null : <div><dt>{t("model_hover_windows")}</dt><dd>{windowLabels.join("；")}</dd></div>}
-        {planText === undefined ? null : <div><dt>{t("model_hover_plan")}</dt><dd>{planText}</dd></div>}
-        {usedText === undefined ? null : <div><dt>{t("model_hover_used")}</dt><dd>{usedText}</dd></div>}
-        {(model.commercial?.offer?.listPriceMultiplier ?? 0) > 1 ? (
-          <div><dt>{t("model_hover_multiplier")}</dt><dd>×{formatMultiplier(model.commercial?.offer?.listPriceMultiplier ?? 1)}</dd></div>
-        ) : null}
-        {activityTags.length === 0 ? null : <div><dt>{t("model_hover_activity")}</dt><dd>{activityTags.join(" · ")}</dd></div>}
       </dl>
-      <ul className={css.hoverCaps}>
-        {caps.map(cap => (
-          <li key={cap.key}>
-            <span className={css.hoverCapIcon}>{cap.icon}</span>
-            <span className={css.hoverCapLabel}>{cap.label}</span>
-            {cap.on ? <IconCheckOutlineRegular size={14} /> : <span className={css.hoverCapDash}>—</span>}
-          </li>
-        ))}
-      </ul>
+      {hasPriceSection ? (
+        <section className={css.hoverSection} data-gateway-hover-section="price">
+          <span className={css.hoverSectionTitle}>{t("model_hover_section_price")}</span>
+          <dl className={css.hoverFacts}>
+            {price === undefined ? null : (
+              <>
+                <div><dt>{t("model_hover_input")}</dt><dd>{formatRate(price.input, price.currency)} / 1M</dd></div>
+                <div><dt>{t("model_hover_output")}</dt><dd>{formatRate(price.output, price.currency)} / 1M</dd></div>
+                {price.cacheRead === undefined ? null : <div><dt>{t("model_hover_cache")}</dt><dd>{formatRate(price.cacheRead, price.currency)} / 1M</dd></div>}
+              </>
+            )}
+            {tierLabels.length === 0 ? null : <div><dt>{t("model_hover_tiers")}</dt><dd>{tierLabels.join("；")}</dd></div>}
+            {windowLabels.length === 0 ? null : <div><dt>{t("model_hover_windows")}</dt><dd>{windowLabels.join("；")}</dd></div>}
+          </dl>
+        </section>
+      ) : null}
+      {hasPlanSection ? (
+        <section className={css.hoverSection} data-gateway-hover-section="plan">
+          <span className={css.hoverSectionTitle}>{t("model_hover_section_plan")}</span>
+          <dl className={css.hoverFacts}>
+            {planText === undefined ? null : <div><dt>{t("model_hover_plan")}</dt><dd>{planText}</dd></div>}
+            {usedText === undefined ? null : <div><dt>{t("model_hover_used")}</dt><dd>{usedText}</dd></div>}
+            {(model.commercial?.offer?.listPriceMultiplier ?? 0) > 1 ? (
+              <div><dt>{t("model_hover_multiplier")}</dt><dd>×{formatMultiplier(model.commercial?.offer?.listPriceMultiplier ?? 1)}</dd></div>
+            ) : null}
+          </dl>
+        </section>
+      ) : null}
+      {activityTags.length === 0 ? null : (
+        <section className={css.hoverSection} data-gateway-hover-section="activity">
+          <span className={css.hoverSectionTitle}>{t("model_hover_section_activity")}</span>
+          <div className={css.hoverTags}>
+            {activityTags.map(tag => <span key={tag} className={css.modelTag}>{tag}</span>)}
+          </div>
+        </section>
+      )}
+      <section className={css.hoverSection} data-gateway-hover-section="capabilities">
+        <span className={css.hoverSectionTitle}>{t("model_hover_section_capabilities")}</span>
+        <ul className={css.hoverCaps}>
+          {caps.map(cap => (
+            <li key={cap.key}>
+              <span className={css.hoverCapIcon}>{cap.icon}</span>
+              <span className={css.hoverCapLabel}>{cap.label}</span>
+              {cap.on ? <IconCheckOutlineRegular size={14} /> : <span className={css.hoverCapDash}>—</span>}
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   )
 }

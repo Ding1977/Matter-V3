@@ -403,7 +403,7 @@
 }
 .modelRow:first-child { border-top: 0; }
 @media (hover: hover) {
-  .modelRow:hover { z-index: 2; background: var(--dsw-alias-interactive-bg-hover); }
+  .modelRow:hover { z-index: 40; background: var(--dsw-alias-interactive-bg-hover); }
 }
 .modelRowMain {
   display: flex;
@@ -469,6 +469,7 @@
   .modelRow:hover .modelHover { display: flex; }
 }
 .modelRow:focus-within .modelHover { display: flex; }
+.modelRow:focus-within { z-index: 40; }
 .hoverHead {
   display: flex;
   align-items: center;
@@ -498,6 +499,10 @@
 .hoverFacts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; min-width: 0; }
 .hoverFacts dt { color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
 .hoverFacts dd { margin: 0; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; text-align: right; overflow-wrap: anywhere; }
+.hoverSection { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hoverSectionTitle { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 15px; }
+.hoverSection .hoverFacts { padding-bottom: 0; border-bottom: 0; }
+.hoverTags { display: flex; flex-wrap: wrap; gap: 4px; }
 .hoverCaps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .hoverCaps li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); }
 .hoverCapIcon { display: inline-flex; align-items: center; color: var(--dsw-alias-label-secondary); }

@@ -38,4 +38,4 @@
 - 价格只在启动时从 `gateway.json` 读取，没有上游价格源与自动刷新；改价需重启。
 - 目录、密钥与用量是 JSON 快照与追加日志，适合小状态，不是高写入存储。
 - 七家余额适配器的默认端点可配置，供应商页面改版会使其失效。
-- `pnpm run project:llm-gateway-dsh` 要求 profile 同时含 `matter-gateway models` 与 `trae-agent` 两个生成标记块，缺任一标记时投影失败。
+- `pnpm run project:llm-gateway-dsh` 要求 profile 含 `matter-gateway models` 生成标记块；`trae-agent` 标记块可选，存在时才重写。

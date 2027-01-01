@@ -194,12 +194,27 @@ function readCatalogFile(path: string): readonly WorkBuddyCatalogEntry[] {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
     const models = parsed.models
     if (!Array.isArray(models)) return []
+    const selectable = cliModelsOf(parsed)
     return models.filter((entry): entry is WorkBuddyCatalogEntry => (
-      entry !== null && typeof entry === "object" && isChatModel(entry)
+      entry !== null
+      && typeof entry === "object"
+      && isChatModel(entry)
+      && (selectable === undefined || selectable.has(String((entry as { id?: unknown }).id)))
     ))
   } catch {
     return []
   }
+}
+
+/** Model ids the App's `cli` agent offers in its picker, when the snapshot declares them. */
+function cliModelsOf(parsed: Record<string, unknown>): ReadonlySet<string> | undefined {
+  const agents = parsed.agents
+  if (!Array.isArray(agents)) return undefined
+  const cli = agents.find((agent) => agent !== null && typeof agent === "object" && Reflect.get(agent, "name") === "cli")
+  const models = cli !== null && typeof cli === "object" ? Reflect.get(cli, "models") : undefined
+  if (!Array.isArray(models)) return undefined
+  const ids = models.filter((value): value is string => typeof value === "string" && value.trim() !== "")
+  return ids.length === 0 ? undefined : new Set(ids)
 }
 
 function reasoningOf(raw: unknown): EffortMapping | undefined {

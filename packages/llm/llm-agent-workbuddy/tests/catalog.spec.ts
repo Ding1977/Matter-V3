@@ -24,12 +24,12 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
   }
 }
 
-function cache(files: readonly { name: string; models: readonly unknown[]; mtime: number }[]): string {
+function cache(files: readonly { name: string; models: readonly unknown[]; mtime: number; agents?: readonly unknown[] }[]): string {
   const dir = mkdtempSync(join(tmpdir(), "workbuddy-catalog-"))
   dirs.push(dir)
   for (const file of files) {
     const path = join(dir, file.name)
-    writeFileSync(path, JSON.stringify({ models: file.models }))
+    writeFileSync(path, JSON.stringify({ models: file.models, ...(file.agents === undefined ? {} : { agents: file.agents }) }))
     utimesSync(path, file.mtime, file.mtime)
   }
   return dir
@@ -45,6 +45,16 @@ describe("WorkBuddy catalog", () => {
     const models = readWorkBuddyCatalog({ cacheDir: dir })
     expect(models).toHaveLength(1)
     expect(models[0].id).toBe("new-model")
+  })
+
+  it("keeps only the models the App's cli agent offers", () => {
+    const dir = cache([{
+      name: "acc-product-config-v3-cli.json",
+      mtime: 100,
+      models: [entry({ id: "offered", name: "Offered" }), entry({ id: "retired", name: "Retired" })],
+      agents: [{ name: "cli", models: ["offered"] }, { name: "other", models: ["retired"] }],
+    }])
+    expect(readWorkBuddyCatalog({ cacheDir: dir }).map((model) => model.id)).toEqual(["offered"])
   })
 
   it("falls through a bad newest file", () => {

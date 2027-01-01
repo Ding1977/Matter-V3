@@ -155,21 +155,18 @@ export function isChatModel(entry: WorkBuddyCatalogEntry): boolean {
   return entry.supportsToolCall === true
 }
 
-/** Effective context budget: defaultLength, else the smallest supported length, never above maxInputTokens. */
+/** Maximum supported context: largest supported length, else defaultLength, never above maxInputTokens. */
 export function effectiveContextOf(entry: WorkBuddyCatalogEntry): number | undefined {
   const hard = positiveInteger(entry.maxInputTokens)
   const declared = entry.contextWindow
   let picked: number | undefined
   if (declared !== null && typeof declared === "object") {
-    const fromDefault = positiveInteger(Reflect.get(declared, "defaultLength"))
-    if (fromDefault !== undefined) picked = fromDefault
-    else {
-      const lengths = Reflect.get(declared, "supportedLengths")
-      if (Array.isArray(lengths)) {
-        const values = lengths.map(positiveInteger).filter((value): value is number => value !== undefined)
-        if (values.length > 1) picked = Math.min(...values)
-      }
+    const lengths = Reflect.get(declared, "supportedLengths")
+    if (Array.isArray(lengths)) {
+      const values = lengths.map(positiveInteger).filter((value): value is number => value !== undefined)
+      if (values.length > 0) picked = Math.max(...values)
     }
+    if (picked === undefined) picked = positiveInteger(Reflect.get(declared, "defaultLength"))
   }
   if (picked === undefined) return hard
   return hard === undefined ? picked : Math.min(picked, hard)

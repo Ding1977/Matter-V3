@@ -62,11 +62,11 @@ describe("WorkBuddy catalog", () => {
     expect(isChatModel(entry({ supportsToolCall: false }))).toBe(false)
   })
 
-  it("maps effective context, output cap, and reasoning", () => {
+  it("maps maximum supported context, output cap, and reasoning", () => {
     const models = workbuddyModels([entry()])
     expect(models[0]).toMatchObject({
       id: "deepseek-v4.1-flash",
-      contextWindow: 300_000,
+      contextWindow: 600_000,
       maxTokens: 32_000,
       inputModalities: ["text", "image"],
       reasoning: {
@@ -78,7 +78,10 @@ describe("WorkBuddy catalog", () => {
         defaultEffort: "high",
       },
     })
-    expect(effectiveContextOf(entry({ contextWindow: { supportedLengths: [600_000, 300_000] } }))).toBe(300_000)
+    expect(effectiveContextOf(entry({ contextWindow: { supportedLengths: [600_000, 300_000] } }))).toBe(600_000)
+    expect(effectiveContextOf(entry({ contextWindow: { defaultLength: 300_000, supportedLengths: [300_000, 600_000, 1_000_000] }, maxInputTokens: 1_000_000 }))).toBe(1_000_000)
+    expect(effectiveContextOf(entry({ contextWindow: { defaultLength: 300_000, supportedLengths: [300_000, 600_000, 960_000] }, maxInputTokens: 960_000 }))).toBe(960_000)
+    expect(effectiveContextOf(entry({ contextWindow: undefined, maxInputTokens: 300_000 }))).toBe(300_000)
   })
 
   it("reads the credit multiplier from the credits string", () => {

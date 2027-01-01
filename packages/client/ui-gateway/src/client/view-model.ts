@@ -32,6 +32,7 @@ export interface ProviderView {
 /** Price summary parsed from `/admin/models` commercial facts. */
 export interface ModelPriceView {
   readonly currency: string
+  readonly unit?: string
   readonly input: number
   readonly output: number
   readonly cacheRead?: number
@@ -360,6 +361,7 @@ export function toProviderView(raw: unknown): ProviderView {
 function modelPriceOf(raw: unknown): ModelPriceView | undefined {
   const row = recordOf(raw)
   const currency = textOf(row.currency).trim()
+  const unit = textOf(row.unit).trim()
   const input = numberOrUndefined(row.input)
   const output = numberOrUndefined(row.output)
   if (currency === "" || input === undefined || output === undefined) return undefined
@@ -384,6 +386,7 @@ function modelPriceOf(raw: unknown): ModelPriceView | undefined {
   })
   return {
     currency,
+    ...(unit === "" ? {} : { unit }),
     input,
     output,
     ...(cacheRead === undefined ? {} : { cacheRead }),

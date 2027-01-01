@@ -17,7 +17,7 @@ if (globalThis.ResizeObserver === undefined) {
 
 interface FakeState {
   readonly providers: { provider: string; displayName: string; kind: string; enabled: boolean; modelCount: number; availableCount: number; credential: string; credentialSource?: string; stale: boolean; baseURL: string | null; apiKeyEnv: string[] }[]
-  readonly models: { id: string; provider: string; model: string; name: string; displayName: string; hidden: boolean; blocked: boolean; alias?: string; served: boolean; selectable: boolean; providerEnabled: boolean; inCatalog: boolean; contextWindow: number; maxTokens?: number }[]
+  readonly models: { id: string; provider: string; model: string; name: string; displayName: string; hidden: boolean; blocked: boolean; alias?: string; served: boolean; selectable: boolean; providerEnabled: boolean; inCatalog: boolean; contextWindow: number; maxTokens?: number; commercial?: unknown }[]
   readonly keys: { id: string; agent: string; label: string; allow: string[]; keyHint: string; createdAt: string; revokedAt?: string }[]
 }
 
@@ -811,6 +811,24 @@ describe("GatewayPanel", () => {
     expect(hover?.textContent).toContain("128,000")
     expect(hover?.textContent).toContain("DeepSeek Chat")
     expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
+  })
+
+  it("shows a per-credit book as a multiplier in the model hint panel", async () => {
+    const fake = createFakeFetch()
+    fake.state.providers.push({ provider: "workbuddy-agent", displayName: "WorkBuddy", kind: "agent", enabled: true, modelCount: 1, availableCount: 1, credential: "ready", credentialSource: "credentials.json", stale: false, baseURL: null, apiKeyEnv: [] })
+    fake.state.models.push({
+      id: "workbuddy-agent/deepseek-v4-pro", provider: "workbuddy-agent", model: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", displayName: "DeepSeek-V4-Pro",
+      hidden: false, blocked: false, served: true, selectable: true, providerEnabled: true, inCatalog: true, contextWindow: 300000,
+      commercial: { price: { currency: "credit", unit: "per_credit", input: 0.51, output: 0.51, source: "price-book" } },
+    })
+    const container = await render(fake.fetchImpl)
+    await act(async () => { click(container.querySelector('[data-gateway-tab="models"]')) })
+    await flush()
+    const hover = container.querySelector('[data-gateway-model-hover="workbuddy-agent/deepseek-v4-pro"]')
+    expect(hover).not.toBeNull()
+    expect(hover?.textContent).toContain("积分倍率")
+    expect(hover?.textContent).toContain("×0.51")
+    expect(hover?.textContent).not.toContain("/ 1M")
   })
 
   it("labels the blank virtual-key actions column distinctly from status", async () => {

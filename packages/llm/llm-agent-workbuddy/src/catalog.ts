@@ -100,17 +100,11 @@ export const WORKBUDDY_VISION_MEASURED: ReadonlySet<string> = new Set([
 
 /** Normalize catalog entries into agent model facts. */
 export function workbuddyModels(entries: readonly WorkBuddyCatalogEntry[]): readonly AgentModel[] {
-  const labels = new Map<string, number>()
-  for (const entry of entries) {
-    const label = stringOf(entry.name) ?? stringOf(entry.id) ?? ""
-    labels.set(label, (labels.get(label) ?? 0) + 1)
-  }
   const models: AgentModel[] = []
   for (const entry of entries) {
     const id = stringOf(entry.id)
     if (id === undefined) continue
-    const series = stringOf(entry.name) ?? id
-    const name = (labels.get(series) ?? 0) > 1 ? id : series
+    const name = stringOf(entry.name) ?? id
     const creditMultiplier = multiplierOf(entry.credits)
     models.push({
       id,
@@ -191,18 +185,24 @@ function readCatalogFile(path: string): readonly WorkBuddyCatalogEntry[] {
 function reasoningOf(raw: unknown): EffortMapping | undefined {
   if (raw === null || typeof raw !== "object") return undefined
   const list = Reflect.get(raw, "supportedEfforts")
-  if (!Array.isArray(list)) return undefined
   const efforts: AgentEffort[] = []
-  for (const value of list) {
-    if (typeof value !== "string" || value.trim() === "") continue
-    efforts.push({ id: value, name: value, wire: value })
+  if (Array.isArray(list)) {
+    for (const value of list) {
+      if (typeof value !== "string" || value.trim() === "") continue
+      efforts.push({ id: value, name: value, wire: value })
+    }
   }
-  if (efforts.length === 0) return undefined
-  const defaultEffort = Reflect.get(raw, "defaultEffort")
+  let fixed: string | undefined
+  if (efforts.length === 0) {
+    fixed = stringOf(Reflect.get(raw, "effort"))
+    if (fixed === undefined) return undefined
+    efforts.push({ id: fixed, name: fixed, wire: fixed })
+  }
+  const declared = stringOf(Reflect.get(raw, "defaultEffort")) ?? fixed
   return {
     efforts,
-    ...(typeof defaultEffort === "string" && efforts.some((effort) => effort.id === defaultEffort)
-      ? { defaultEffort }
+    ...(declared !== undefined && efforts.some((effort) => effort.id === declared)
+      ? { defaultEffort: declared }
       : {}),
   }
 }

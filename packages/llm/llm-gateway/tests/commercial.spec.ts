@@ -39,7 +39,7 @@ describe("model commercial summary", () => {
       now: new Date("2027-01-01T00:00:00.000Z"),
     })
     expect(commercial?.price).toMatchObject({
-      currency: "CNY", input: 3.5, output: 10.5, cacheRead: 0.7, source: "price-book", verifiedAt: "2027-01-01T00:00:00.000Z",
+      currency: "CNY", unit: "per_million_tokens", input: 3.5, output: 10.5, cacheRead: 0.7, source: "price-book", verifiedAt: "2027-01-01T00:00:00.000Z",
     })
     expect(commercial?.price?.windows).toEqual([{ label: "Peak", multiplier: 2 }])
     expect(commercial?.allowanceUsedMicros).toBe(12_300_000)
@@ -58,8 +58,31 @@ describe("model commercial summary", () => {
       fx: { from: "USD", to: "CNY", rate: 7 },
       now: new Date("2027-01-01T00:00:00.000Z"),
     })
-    expect(commercial?.price).toMatchObject({ currency: "CNY", input: 7, output: 14, source: "upstream" })
+    expect(commercial?.price).toMatchObject({ currency: "CNY", unit: "per_million_tokens", input: 7, output: 14, source: "upstream" })
     expect(commercial?.price?.tiers).toEqual([{ label: "输入 > 272K tokens", input: 14, output: 28 }])
+  })
+
+  it("keeps the per-credit unit for multiplier books", () => {
+    const pricing = new PriceCatalog(parsePricingConfig({
+      version: 1,
+      books: [{
+        provider: "workbuddy-agent",
+        model: "deepseek-v4-pro",
+        currency: "credit",
+        unit: "per_credit",
+        base: { input: 0.51, output: 0.51 },
+        windows: [],
+        promotions: [],
+        source: "upstream",
+        verifiedAt: "2027-01-01T00:00:00.000Z",
+        version: "v1",
+      }],
+    }))
+    const commercial = modelCommercialOf({ provider: "workbuddy-agent", model: "deepseek-v4-pro" }, {
+      pricing,
+      now: new Date("2027-01-01T00:00:00.000Z"),
+    })
+    expect(commercial?.price).toMatchObject({ currency: "credit", unit: "per_credit", input: 0.51, output: 0.51 })
   })
 
   it("parses OpenRouter free flags, expiry dates, and long-context price tiers", () => {

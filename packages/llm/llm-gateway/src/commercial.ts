@@ -13,6 +13,8 @@ import type { PriceCatalog } from "./pricing.ts"
 /** Display price summary in CNY when an FX rate is configured. */
 export interface ModelCommercialPrice {
   readonly currency: string
+  /** Rate unit of the source book or upstream reference cost. */
+  readonly unit: "per_million_tokens" | "per_request" | "per_credit"
   readonly input: number
   readonly output: number
   readonly cacheRead?: number
@@ -89,6 +91,7 @@ export function modelCommercialOf(row: CommercialModelRow, options: CommercialOp
     const tiers = convertTiers(row.offer?.priceTiers, factor)
     price = {
       currency,
+      unit: book.unit,
       input: roundPrice(book.base.input * factor),
       output: roundPrice(book.base.output * factor),
       ...(book.base.cacheRead === undefined ? {} : { cacheRead: roundPrice(book.base.cacheRead * factor) }),
@@ -104,6 +107,7 @@ export function modelCommercialOf(row: CommercialModelRow, options: CommercialOp
     const tiers = convertTiers(row.offer?.priceTiers, factor)
     price = {
       currency,
+      unit: "per_million_tokens",
       input: roundPrice(row.referenceCost.input * factor),
       output: roundPrice(row.referenceCost.output * factor),
       ...(row.referenceCost.cacheRead === undefined ? {} : { cacheRead: roundPrice(row.referenceCost.cacheRead * factor) }),

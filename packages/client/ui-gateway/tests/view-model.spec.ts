@@ -413,7 +413,7 @@ describe("model commercial view", () => {
       tool_call: true,
       commercial: {
         price: {
-          currency: "CNY", input: 9.33, output: 29.33, cacheRead: 1.73, source: "price-book",
+          currency: "CNY", unit: "per_million_tokens", input: 9.33, output: 29.33, cacheRead: 1.73, source: "price-book",
           windows: [{ label: "Peak", multiplier: 2 }],
         },
         offer: {
@@ -426,7 +426,7 @@ describe("model commercial view", () => {
         allowanceUsedMicros: 12_300_000,
       },
     })
-    expect(model.commercial?.price).toMatchObject({ currency: "CNY", input: 9.33, output: 29.33, cacheRead: 1.73 })
+    expect(model.commercial?.price).toMatchObject({ currency: "CNY", unit: "per_million_tokens", input: 9.33, output: 29.33, cacheRead: 1.73 })
     expect(model.commercial?.offer).toMatchObject({ featured: true, planLimits: { go: 200, "go-plus": 400 } })
     const balance = toBalanceView({
       checkedAt: "2027-01-01T00:00:00.000Z",

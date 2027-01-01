@@ -1571,7 +1571,9 @@ function ModelHoverPanel(props: {
         <section className={css.hoverSection} data-gateway-hover-section="price">
           <span className={css.hoverSectionTitle}>{t("model_hover_section_price")}</span>
           <dl className={css.hoverFacts}>
-            {price === undefined ? null : (
+            {price === undefined ? null : price.unit === "per_credit" ? (
+              <div><dt>{t("model_hover_credit_rate")}</dt><dd>×{formatMultiplier(price.input)}</dd></div>
+            ) : (
               <>
                 <div><dt>{t("model_hover_input")}</dt><dd>{formatRate(price.input, price.currency)} / 1M</dd></div>
                 <div><dt>{t("model_hover_output")}</dt><dd>{formatRate(price.output, price.currency)} / 1M</dd></div>

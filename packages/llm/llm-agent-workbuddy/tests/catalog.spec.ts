@@ -104,4 +104,24 @@ describe("WorkBuddy catalog", () => {
       ["text"],
     ])
   })
+
+  it("keeps the upstream name when two models share it", () => {
+    const models = workbuddyModels([
+      entry({ id: "hy4.1-flash", name: "Hy4.1 flash", credits: "x0.00" }),
+      entry({ id: "hy4.1-flash-paid", name: "Hy4.1 flash", credits: "x0.03" }),
+    ])
+    expect(models.map((model) => model.name)).toEqual(["Hy4.1 flash", "Hy4.1 flash"])
+  })
+
+  it("maps a fixed upstream reasoning effort to one level", () => {
+    const models = workbuddyModels([
+      entry({ reasoning: { effort: "medium", summary: "auto" } }),
+      entry({ id: "listed", name: "Listed" }),
+    ])
+    expect(models[0].reasoning).toEqual({
+      efforts: [{ id: "medium", name: "medium", wire: "medium" }],
+      defaultEffort: "medium",
+    })
+    expect(models[1].reasoning?.defaultEffort).toBe("high")
+  })
 })

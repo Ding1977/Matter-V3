@@ -227,12 +227,23 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
     else setLoading(true)
     try {
       const query = `?days=${String(days)}`
-      const raw = await requestJson<unknown>(fetchImpl, basePath, `/bootstrap${query}`)
+      const [providersRaw, keysRaw, usageRaw, modelsRaw] = await Promise.all([
+        requestJson<unknown>(fetchImpl, basePath, "/providers"),
+        requestJson<unknown>(fetchImpl, basePath, "/keys"),
+        requestJson<unknown>(fetchImpl, basePath, `/usage${query}`),
+        requestJson<unknown>(fetchImpl, basePath, "/models"),
+      ])
       if (seq !== sequence.current) return
       modelSequence.current += 1
+      const raw = {
+        generatedAt: isRecord(usageRaw) && typeof usageRaw.generatedAt === "string" ? usageRaw.generatedAt : "",
+        providers: isRecord(providersRaw) ? providersRaw.providers : undefined,
+        keys: isRecord(keysRaw) ? keysRaw.keys : undefined,
+        usage: usageRaw,
+        models: isRecord(modelsRaw) ? modelsRaw.models : [],
+      }
       setOverview(buildOverviewView(raw, raw))
-      const usageRaw = isRecord(raw) ? raw.usage : undefined
-      setUsage(usageRaw === undefined ? null : toUsageView(usageRaw))
+      setUsage(isRecord(usageRaw) ? toUsageView(usageRaw) : null)
       setError(null)
       void refreshBalance()
     } catch (caught) {

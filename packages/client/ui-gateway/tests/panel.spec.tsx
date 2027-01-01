@@ -80,6 +80,8 @@ function createFakeFetch(options: { readonly balance?: unknown; readonly usage?:
         balance,
       })
     }
+    if (url === "/matter/gateway/providers" && method === "GET") return json({ providers: state.providers })
+    if (url === "/matter/gateway/keys" && method === "GET") return json({ keys: state.keys })
     if (url === "/matter/gateway/models" && method === "GET") return json({ models: state.models })
     if (url.startsWith("/matter/gateway/usage")) return json({ ...usage(), generatedAt: "2026-12-24T00:22:45.753Z" })
     if (url.startsWith("/matter/gateway/balance")) return json(balance)
@@ -239,7 +241,10 @@ describe("GatewayPanel", () => {
     const container = await render(fake.fetchImpl)
     expect(fake.calls.map(call => call.url).sort()).toEqual([
       "/matter/gateway/balance",
-      "/matter/gateway/bootstrap?days=1",
+      "/matter/gateway/keys",
+      "/matter/gateway/models",
+      "/matter/gateway/providers",
+      "/matter/gateway/usage?days=1",
     ])
     expect(container.querySelectorAll("[data-gateway-provider]")).toHaveLength(2)
     expect(container.textContent).toContain("DeepSeek")
@@ -285,7 +290,7 @@ describe("GatewayPanel", () => {
     })
     await flush()
     expect(container.querySelector('[data-gateway-days="7"]')?.getAttribute("aria-pressed")).toBe("true")
-    expect(fake.calls.some(call => call.url === "/matter/gateway/bootstrap?days=7")).toBe(true)
+    expect(fake.calls.some(call => call.url === "/matter/gateway/usage?days=7")).toBe(true)
     expect(container.querySelector("[data-gateway-hour-chart]")).toBeNull()
     expect(container.textContent).toContain("按天调用量")
     const dayChart = container.querySelector("[data-gateway-day-chart]")
@@ -316,15 +321,15 @@ describe("GatewayPanel", () => {
   it("toggles a provider, refreshes catalog and refetches overview after each action", async () => {
     const fake = createFakeFetch()
     const container = await render(fake.fetchImpl)
-    const overviewBefore = fake.calls.filter(call => call.url.startsWith("/matter/gateway/bootstrap")).length
+    const overviewBefore = fake.calls.filter(call => call.url === "/matter/gateway/providers" && call.method === "GET").length
 
     await act(async () => {
       click(container.querySelector('[data-gateway-provider-toggle="deepseek"]'))
       await new Promise(resolve => setTimeout(resolve, 20))
     })
-    const patch = fake.calls.find(call => call.url === "/matter/gateway/providers")
+    const patch = fake.calls.find(call => call.url === "/matter/gateway/providers" && call.method === "PATCH")
     expect(patch).toMatchObject({ method: "PATCH", body: { provider: "deepseek", enabled: false } })
-    expect(fake.calls.filter(call => call.url.startsWith("/matter/gateway/bootstrap")).length).toBeGreaterThan(overviewBefore)
+    expect(fake.calls.filter(call => call.url === "/matter/gateway/providers" && call.method === "GET").length).toBeGreaterThan(overviewBefore)
     // The default "已启用" filter now hides a provider switched to disabled.
     expect(container.querySelector('[data-gateway-provider="deepseek"]')).toBeNull()
     await act(async () => {

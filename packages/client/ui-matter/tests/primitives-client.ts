@@ -9,6 +9,11 @@
  */
 
 export { Button } from "../node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/Button.tsx"
+export {
+  IconApiOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconDeliverDocRegular,
+  IconEyeOutlineRegular, IconPlayOutlineRegular, IconSpeakerOutlineRegular, IconTerminalOutlineRegular,
+  IconThinkOutlineRegular,
+} from "../node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/icons/index.tsx"
 export { Input } from "../node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/Input.tsx"
 export { Menu, MenuItemButton } from "../node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/Menu.tsx"
 export { MenuSurface } from "../node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/MenuSurface.tsx"

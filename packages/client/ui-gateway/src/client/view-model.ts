@@ -29,6 +29,39 @@ export interface ProviderView {
   readonly apiKeyEnv: readonly string[]
 }
 
+/** Price summary parsed from `/admin/models` commercial facts. */
+export interface ModelPriceView {
+  readonly currency: string
+  readonly input: number
+  readonly output: number
+  readonly cacheRead?: number
+  readonly cacheWrite?: number
+  readonly source: string
+  readonly verifiedAt?: string
+  readonly windows?: readonly { readonly label: string; readonly multiplier?: number }[]
+  readonly tiers?: readonly { readonly label: string; readonly input: number; readonly output: number; readonly cacheRead?: number }[]
+}
+
+/** Offer facts parsed from `/admin/models` commercial facts. */
+export interface ModelOfferView {
+  readonly featured?: boolean
+  readonly beta?: boolean
+  readonly free?: boolean
+  readonly expiresAt?: string
+  readonly tokenPass?: boolean
+  readonly planLimits?: Readonly<Record<string, number>>
+  readonly planUnit?: string
+  readonly peakWindows?: readonly { readonly label: string; readonly multiplier: number }[]
+  readonly listPriceMultiplier?: number
+}
+
+/** Commercial summary shown next to a model. */
+export interface ModelCommercialView {
+  readonly price?: ModelPriceView
+  readonly offer?: ModelOfferView
+  readonly allowanceUsedMicros?: number
+}
+
 /** One model row normalized from `/admin/overview` or `/admin/models`. */
 export interface ModelView {
   readonly id: string
@@ -51,6 +84,8 @@ export interface ModelView {
   readonly reasoning: boolean
   /** Whether upstream declares tool-call support. */
   readonly toolCall?: boolean
+  /** Commercial facts: price, plan limits, multipliers, promotions. */
+  readonly commercial?: ModelCommercialView
 }
 
 /** One provider group of models. */
@@ -319,6 +354,87 @@ export function toProviderView(raw: unknown): ProviderView {
  * @param raw - gateway model entry.
  * @returns model view model.
  */
+function modelPriceOf(raw: unknown): ModelPriceView | undefined {
+  const row = recordOf(raw)
+  const currency = textOf(row.currency).trim()
+  const input = numberOrUndefined(row.input)
+  const output = numberOrUndefined(row.output)
+  if (currency === "" || input === undefined || output === undefined) return undefined
+  const cacheRead = numberOrUndefined(row.cacheRead)
+  const cacheWrite = numberOrUndefined(row.cacheWrite)
+  const verifiedAt = textOf(row.verifiedAt).trim()
+  const windows = arrayOf(row.windows)?.flatMap((entry) => {
+    const window = recordOf(entry)
+    const label = textOf(window.label).trim()
+    if (label === "") return []
+    const multiplier = numberOrUndefined(window.multiplier)
+    return [{ label, ...(multiplier === undefined ? {} : { multiplier }) }]
+  })
+  const tiers = arrayOf(row.tiers)?.flatMap((entry) => {
+    const tier = recordOf(entry)
+    const label = textOf(tier.label).trim()
+    const tierInput = numberOrUndefined(tier.input)
+    const tierOutput = numberOrUndefined(tier.output)
+    if (label === "" || tierInput === undefined || tierOutput === undefined) return []
+    const tierCacheRead = numberOrUndefined(tier.cacheRead)
+    return [{ label, input: tierInput, output: tierOutput, ...(tierCacheRead === undefined ? {} : { cacheRead: tierCacheRead }) }]
+  })
+  return {
+    currency,
+    input,
+    output,
+    ...(cacheRead === undefined ? {} : { cacheRead }),
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    source: textOf(row.source, "upstream"),
+    ...(verifiedAt === "" ? {} : { verifiedAt }),
+    ...(windows === undefined || windows.length === 0 ? {} : { windows }),
+    ...(tiers === undefined || tiers.length === 0 ? {} : { tiers }),
+  }
+}
+
+function modelOfferOf(raw: unknown): ModelOfferView | undefined {
+  const row = recordOf(raw)
+  const planLimitsRaw = recordOf(row.planLimits)
+  const planLimits: Record<string, number> = {}
+  for (const [key, value] of Object.entries(planLimitsRaw)) {
+    const amount = numberOrUndefined(value)
+    if (amount !== undefined) planLimits[key] = amount
+  }
+  const peakWindows = arrayOf(row.peakWindows)?.flatMap((entry) => {
+    const window = recordOf(entry)
+    const label = textOf(window.label).trim()
+    const multiplier = numberOrUndefined(window.multiplier)
+    return label === "" || multiplier === undefined ? [] : [{ label, multiplier }]
+  })
+  const expiresAt = textOf(row.expiresAt).trim()
+  const planUnit = textOf(row.planUnit).trim()
+  const listPriceMultiplier = numberOrUndefined(row.listPriceMultiplier)
+  return {
+    ...(booleanOr(row.featured, false) ? { featured: true } : {}),
+    ...(booleanOr(row.beta, false) ? { beta: true } : {}),
+    ...(booleanOr(row.free, false) ? { free: true } : {}),
+    ...(expiresAt === "" ? {} : { expiresAt }),
+    ...(booleanOr(row.tokenPass, false) ? { tokenPass: true } : {}),
+    ...(Object.keys(planLimits).length === 0 ? {} : { planLimits }),
+    ...(planUnit === "" ? {} : { planUnit }),
+    ...(peakWindows === undefined || peakWindows.length === 0 ? {} : { peakWindows }),
+    ...(listPriceMultiplier === undefined ? {} : { listPriceMultiplier }),
+  }
+}
+
+function modelCommercialOf(raw: unknown): ModelCommercialView | undefined {
+  const row = recordOf(raw)
+  const price = modelPriceOf(row.price)
+  const offer = modelOfferOf(row.offer)
+  const allowanceUsedMicros = numberOrUndefined(row.allowanceUsedMicros)
+  if (price === undefined && offer === undefined && allowanceUsedMicros === undefined) return undefined
+  return {
+    ...(price === undefined ? {} : { price }),
+    ...(offer === undefined ? {} : { offer }),
+    ...(allowanceUsedMicros === undefined ? {} : { allowanceUsedMicros }),
+  }
+}
+
 export function toModelView(raw: unknown): ModelView {
   const row = recordOf(raw)
   const provider = textOf(row.provider, "unknown")
@@ -333,6 +449,7 @@ export function toModelView(raw: unknown): ModelView {
   const reasoning = Object.keys(reasoningRaw).length > 0
   const toolsRaw = row.toolCall ?? row.tool_call ?? row.tools
   const toolCall = typeof toolsRaw === "boolean" ? toolsRaw : undefined
+  const commercial = modelCommercialOf(row.commercial)
   return {
     id,
     provider,
@@ -352,6 +469,7 @@ export function toModelView(raw: unknown): ModelView {
     ...(input.length === 0 ? {} : { input }),
     reasoning,
     ...(toolCall === undefined ? {} : { toolCall }),
+    ...(commercial === undefined ? {} : { commercial }),
   }
 }
 
@@ -688,6 +806,43 @@ export function groupModelsByProvider(
       models: [...(grouped.get(provider) ?? [])].sort((left, right) =>
         left.displayName.localeCompare(right.displayName) || left.id.localeCompare(right.id)),
     }))
+}
+
+/** Resolve the provider plan key used by model plan limits. */
+export function planKeyOf(provider: string, planName: string | undefined): string | undefined {
+  if (planName === undefined || planName.trim() === "") return undefined
+  const name = planName.trim().toLowerCase()
+  if (provider === "opencode-go") {
+    if (name.includes("team")) return "go-teams"
+    if (name.includes("plus")) return "go-plus"
+    return "go"
+  }
+  if (provider === "vercel") {
+    if (name.includes("plus")) return "token-pass-plus"
+    return "token-pass"
+  }
+  return undefined
+}
+
+/** Resolve one model's plan allowance limit from its offer and current balance row. */
+export function modelPlanAllowance(
+  model: ModelView,
+  balanceRow: BalanceRowView | undefined,
+): { readonly planKey: string; readonly amount: number; readonly unit: string; readonly usedMicros?: number } | undefined {
+  const offer = model.commercial?.offer
+  const limits = offer?.planLimits
+  if (limits === undefined) return undefined
+  const planKey = planKeyOf(model.provider, balanceRow?.plan?.name)
+  if (planKey === undefined) return undefined
+  const amount = limits[planKey]
+  if (amount === undefined) return undefined
+  const usedMicros = model.commercial?.allowanceUsedMicros
+  return {
+    planKey,
+    amount,
+    unit: offer?.planUnit ?? "allowance_usd",
+    ...(usedMicros === undefined ? {} : { usedMicros }),
+  }
 }
 
 /**

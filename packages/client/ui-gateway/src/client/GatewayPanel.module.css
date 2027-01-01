@@ -420,7 +420,16 @@
   cursor: pointer;
 }
 .modelRowMain:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.modelNameRow { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
 .modelName { font-size: var(--dsw-font-xxs-12-font-size); line-height: var(--dsw-font-xxs-12-line-height); font-weight: 500; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+.modelTag {
+  display: inline-flex; align-items: center; height: 16px; padding: 0 5px; box-sizing: border-box;
+  border: .5px solid var(--dsw-alias-border-l2); border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary);
+  font-size: 10px; line-height: 16px; white-space: nowrap;
+}
+.modelMetaLine { color: var(--dsw-alias-label-tertiary); font-size: var(--dsw-font-xxxs-11-font-size); line-height: 1.4; overflow-wrap: anywhere; }
+.planSummary { color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-xxxs-11-font-size); line-height: 1.4; }
 .modelId {
   font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: var(--dsw-font-xxxs-11-font-size);

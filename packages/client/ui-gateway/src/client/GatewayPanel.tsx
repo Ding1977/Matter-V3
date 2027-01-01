@@ -36,6 +36,7 @@ import {
   groupVisibilitySummary,
   isDisplayableResetAt,
   isModelHidden,
+  modelPlanAllowance,
   parseAllowList,
   redactErrorMessage,
   toBalanceView,
@@ -509,6 +510,7 @@ export function GatewayPanel(props: GatewayPanelProps): ReactNode {
                   providers={overview?.providers ?? []}
                   models={overview?.models.length ?? 0}
                   groups={filteredGroups}
+                  balance={balance ?? overview?.balance ?? null}
                   query={modelQuery}
                   providerFilter={providerFilter}
                   aliases={aliasDrafts}
@@ -1100,6 +1102,95 @@ function ProviderDetailDialog(props: {
   )
 }
 
+function formatRate(rate: number, currency: string): string {
+  const fixed = rate < 1 ? rate.toFixed(4) : rate.toFixed(2)
+  let trimmed = fixed
+  while (trimmed.includes(".") && trimmed.endsWith("0") && (trimmed.split(".")[1]?.length ?? 0) > 2) {
+    trimmed = trimmed.slice(0, -1)
+  }
+  return `${currency} ${trimmed}`
+}
+
+function maxPeakMultiplier(model: ModelView): number | undefined {
+  const values = [
+    ...(model.commercial?.offer?.peakWindows ?? []).map(window => window.multiplier),
+    ...(model.commercial?.price?.windows ?? []).flatMap(window => window.multiplier === undefined ? [] : [window.multiplier]),
+  ]
+  return values.length === 0 ? undefined : Math.max(...values)
+}
+
+function formatMultiplier(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")
+}
+
+function modelActivityTags(model: ModelView, t: Translate): string[] {
+  const offer = model.commercial?.offer
+  if (offer === undefined) return []
+  const tags: string[] = []
+  if (offer.featured === true) tags.push(t("model_tag_featured"))
+  if (offer.beta === true) tags.push(t("model_tag_beta"))
+  if (offer.free === true) tags.push(t("model_tag_free"))
+  if (offer.tokenPass === true) tags.push(t("model_tag_token_pass"))
+  if (offer.expiresAt !== undefined) tags.push(t("model_tag_expiring"))
+  const peak = maxPeakMultiplier(model)
+  if (peak !== undefined && peak > 1) tags.push(t("model_tag_peak", { value: formatMultiplier(peak) }))
+  if (offer.listPriceMultiplier !== undefined && offer.listPriceMultiplier > 1) {
+    tags.push(t("model_tag_multiplier", { value: formatMultiplier(offer.listPriceMultiplier) }))
+  }
+  return tags
+}
+
+function modelMetaLine(model: ModelView, balanceRow: BalanceRowView | undefined, t: Translate): string | undefined {
+  const parts: string[] = []
+  const price = model.commercial?.price
+  if (price !== undefined) {
+    const priceParts = [
+      t("model_price_input", { value: formatRate(price.input, price.currency) }),
+      t("model_price_output", { value: formatRate(price.output, price.currency) }),
+    ]
+    if (price.cacheRead !== undefined) priceParts.push(t("model_price_cache", { value: formatRate(price.cacheRead, price.currency) }))
+    parts.push(`${priceParts.join(" · ")} ${t("model_price_per_m")}`)
+  }
+  const allowance = modelPlanAllowance(model, balanceRow)
+  if (allowance !== undefined) {
+    if (allowance.unit === "list_price_usd") {
+      parts.push(t("model_plan_token_pass", { amount: formatMultiplier(allowance.amount) }))
+    } else {
+      parts.push(t("model_plan_allowance", { amount: formatMultiplier(allowance.amount) }))
+    }
+    if (allowance.unit === "allowance_usd" && allowance.usedMicros !== undefined) {
+      parts.push(t("model_plan_used", { value: formatMicros(allowance.usedMicros, "USD") }))
+    }
+  }
+  return parts.length === 0 ? undefined : parts.join(" · ")
+}
+
+function providerPlanSummary(row: BalanceRowView | undefined, t: Translate): string | undefined {
+  if (row?.billingMode !== "plan") return undefined
+  const parts: string[] = []
+  if (row.plan?.name !== undefined && row.plan.name !== "") parts.push(row.plan.name)
+  for (const window of row.windows) {
+    const label = window.label === "week" || window.label === "Week"
+      ? t("model_plan_week")
+      : window.label === "month" || window.label === "Month"
+        ? t("model_plan_month")
+        : window.label
+    if (window.unit === "percent") {
+      const remaining = window.remaining
+      const used = window.used
+      const percent = remaining !== undefined ? remaining : used !== undefined ? Math.max(0, 100 - used) : undefined
+      if (percent !== undefined) parts.push(`${label} ${Math.round(percent)}%`)
+    } else if (window.unit === "credit") {
+      if (window.total !== undefined && window.remaining !== undefined) {
+        parts.push(`${label} ${formatCount(Math.round(window.remaining))} / ${formatCount(Math.round(window.total))}`)
+      } else if (window.remaining !== undefined) {
+        parts.push(`${label} ${formatCount(Math.round(window.remaining))}`)
+      }
+    }
+  }
+  return parts.length === 0 ? undefined : parts.join(" · ")
+}
+
 function SelectControl(props: {
   readonly id: string
   readonly label: string
@@ -1153,6 +1244,7 @@ function ModelsTab(props: {
   readonly providers: readonly ProviderView[]
   readonly models: number
   readonly groups: readonly ModelGroupView[]
+  readonly balance: BalanceView | null
   readonly query: string
   readonly providerFilter: string
   readonly aliases: Readonly<Record<string, string>>
@@ -1166,7 +1258,7 @@ function ModelsTab(props: {
   readonly onToggleGroup: (group: ModelGroupView) => void
 }): ReactNode {
   const {
-    providers, models, groups, query, providerFilter, aliases, t, pending,
+    providers, models, groups, balance, query, providerFilter, aliases, t, pending,
     onQuery, onProviderFilter, onAliasChange, onSaveAlias, onToggleHidden, onToggleGroup,
   } = props
   const searchId = useId()
@@ -1226,6 +1318,8 @@ function ModelsTab(props: {
         <div className={css.modelGroups}>
           {groups.map((group) => {
             const { allVisible } = groupVisibilitySummary(group)
+            const balanceRow = balance?.providers.find(row => row.provider === group.provider)
+            const planSummary = providerPlanSummary(balanceRow, t)
             const isCollapsed = query.trim() === "" && providerFilter === "" && collapsedGroups.has(group.provider)
             const listId = `gateway-model-list-${group.provider}`
             return (
@@ -1252,6 +1346,9 @@ function ModelsTab(props: {
                     <h3 className={css.groupTitle}>{group.displayName}</h3>
                     <span className={css.metaChip}>{group.provider}</span>
                     <span className={css.muted}>{t("models_count", { count: group.models.length })}</span>
+                    {planSummary === undefined ? null : (
+                      <span className={css.planSummary} data-gateway-group-plan={group.provider}>{planSummary}</span>
+                    )}
                   </div>
                   <span className={css.groupToggle} data-gateway-group-toggle={group.provider}>
                     <Tooltip label={t("model_group_hint")} side="top" portal>
@@ -1273,6 +1370,8 @@ function ModelsTab(props: {
                 <div className={css.modelList} id={listId}>
                   {group.models.map((model) => {
                     const hidden = isModelHidden(model)
+                    const tags = modelActivityTags(model, t)
+                    const metaLine = modelMetaLine(model, balanceRow, t)
                     return (
                       <div key={model.id} className={css.modelRow} data-gateway-model={model.id}>
                         <button
@@ -1282,8 +1381,12 @@ function ModelsTab(props: {
                           aria-label={t("model_detail_open_label", { model: model.displayName })}
                           data-gateway-model-open={model.id}
                         >
-                          <span className={css.modelName}>{model.displayName}</span>
+                          <span className={css.modelNameRow}>
+                            <span className={css.modelName}>{model.displayName}</span>
+                            {tags.map(tag => <span key={tag} className={css.modelTag}>{tag}</span>)}
+                          </span>
                           <span className={css.modelId}>{model.id}</span>
+                          {metaLine === undefined ? null : <span className={css.modelMetaLine} data-gateway-model-meta={model.id}>{metaLine}</span>}
                         </button>
                         <div className={css.modelToggles}>
                           <Tooltip label={t("model_hidden_hint")} side="top" portal>
@@ -1299,7 +1402,7 @@ function ModelsTab(props: {
                             </span>
                           </Tooltip>
                         </div>
-                        <ModelHoverPanel model={model} provider={group.displayName} t={t} />
+                        <ModelHoverPanel model={model} provider={group.displayName} balanceRow={balanceRow} t={t} />
                       </div>
                     )
                   })}
@@ -1334,10 +1437,34 @@ function ModelsTab(props: {
 function ModelHoverPanel(props: {
   readonly model: ModelView
   readonly provider: string
+  readonly balanceRow: BalanceRowView | undefined
   readonly t: Translate
 }): ReactNode {
-  const { model, provider, t } = props
+  const { model, provider, balanceRow, t } = props
   const input = model.input ?? []
+  const price = model.commercial?.price
+  const allowance = modelPlanAllowance(model, balanceRow)
+  const activityTags = modelActivityTags(model, t)
+  const offerPeakWindows = model.commercial?.offer?.peakWindows ?? []
+  const windowLabels = offerPeakWindows.length > 0
+    ? offerPeakWindows.map(window => `${window.label} ×${formatMultiplier(window.multiplier)}`)
+    : (price?.windows ?? []).map(window => window.multiplier === undefined ? window.label : `${window.label} ×${formatMultiplier(window.multiplier)}`)
+  const priceText = price === undefined
+    ? undefined
+    : [
+        t("model_price_input", { value: formatRate(price.input, price.currency) }),
+        t("model_price_output", { value: formatRate(price.output, price.currency) }),
+        ...(price.cacheRead === undefined ? [] : [t("model_price_cache", { value: formatRate(price.cacheRead, price.currency) })]),
+      ].join(" · ") + ` ${t("model_price_per_m")}`
+  const tierLabels = (price?.tiers ?? []).map(tier => `${tier.label}: ${formatRate(tier.input, price?.currency ?? "")} / ${formatRate(tier.output, price?.currency ?? "")}`)
+  const planText = allowance === undefined
+    ? undefined
+    : allowance.unit === "list_price_usd"
+      ? t("model_plan_token_pass", { amount: formatMultiplier(allowance.amount) })
+      : t("model_plan_allowance", { amount: formatMultiplier(allowance.amount) })
+  const usedText = allowance?.unit === "allowance_usd" && allowance.usedMicros !== undefined
+    ? t("model_plan_used", { value: formatMicros(allowance.usedMicros, "USD") })
+    : undefined
   const caps = [
     { key: "image", label: t("model_cap_image"), icon: <IconEyeOutlineRegular size={14} />, on: input.includes("image") },
     { key: "pdf", label: t("model_cap_pdf"), icon: <IconDeliverDocRegular size={14} />, on: input.includes("pdf") || input.includes("file") },
@@ -1357,6 +1484,15 @@ function ModelHoverPanel(props: {
         {model.contextWindow === undefined ? null : (
           <div><dt>{t("model_context_label")}</dt><dd>{formatCount(model.contextWindow)}</dd></div>
         )}
+        {priceText === undefined ? null : <div><dt>{t("model_hover_price")}</dt><dd>{priceText}</dd></div>}
+        {tierLabels.length === 0 ? null : <div><dt>{t("model_hover_windows")}</dt><dd>{tierLabels.join("；")}</dd></div>}
+        {windowLabels.length === 0 ? null : <div><dt>{t("model_hover_windows")}</dt><dd>{windowLabels.join("；")}</dd></div>}
+        {planText === undefined ? null : <div><dt>{t("model_hover_plan")}</dt><dd>{planText}</dd></div>}
+        {usedText === undefined ? null : <div><dt>{t("model_hover_used")}</dt><dd>{usedText}</dd></div>}
+        {(model.commercial?.offer?.listPriceMultiplier ?? 0) > 1 ? (
+          <div><dt>{t("model_hover_multiplier")}</dt><dd>×{formatMultiplier(model.commercial?.offer?.listPriceMultiplier ?? 1)}</dd></div>
+        ) : null}
+        {activityTags.length === 0 ? null : <div><dt>{t("model_hover_activity")}</dt><dd>{activityTags.join(" · ")}</dd></div>}
       </dl>
       <ul className={css.hoverCaps}>
         {caps.map(cap => (

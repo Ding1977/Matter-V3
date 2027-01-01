@@ -350,7 +350,7 @@ describe("usage log", () => {
     tap.push("data: {\"choices\":[{\"delta\":{}}],\"usage\":{\"prompt_")
     tap.push("tokens\":12,\"completion_tokens\":4}}\n\ndata: [DONE]\n\n")
     tap.push("data: not-json \"usage\"\n\n")
-    expect(tap.result()).toEqual({ inputTokens: 12, outputTokens: 4, cacheTokens: null })
+    expect(tap.result()).toEqual({ inputTokens: 12, outputTokens: 4, cacheTokens: null, allowanceMicros: null })
   })
 })
 

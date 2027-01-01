@@ -17,9 +17,11 @@ import {
   isDisplayableResetAt,
   isModelHidden,
   modelFlagLines,
+  modelPlanAllowance,
   parseAllowList,
   redactErrorMessage,
   toBalanceView,
+  toModelView,
   toUsageView,
 } from "../src/client/view-model.ts"
 import { createTranslator, en, zh } from "../src/client/locale.ts"
@@ -396,6 +398,57 @@ describe("actual cost", () => {
     })
     // Dec 30, 31 and Jan 1 are active inside the 7-day window.
     expect(actualCostView(usage, balance).plan).toBe(21_000_000)
+  })
+})
+
+describe("model commercial view", () => {
+  it("parses price, offer, and resolves plan allowance from the balance plan name", () => {
+    const model = toModelView({
+      id: "opencode-go/glm-5.3",
+      provider: "opencode-go",
+      model: "glm-5.3",
+      name: "GLM-5.3",
+      input: ["text"],
+      reasoning_efforts: { low: "low", high: "high" },
+      tool_call: true,
+      commercial: {
+        price: {
+          currency: "CNY", input: 9.33, output: 29.33, cacheRead: 1.73, source: "price-book",
+          windows: [{ label: "Peak", multiplier: 2 }],
+        },
+        offer: {
+          featured: true,
+          planLimits: { go: 200, "go-plus": 400 },
+          planUnit: "allowance_usd",
+          peakWindows: [{ label: "工作日 01:00–04:00 UTC", multiplier: 2 }],
+          listPriceMultiplier: 2,
+        },
+        allowanceUsedMicros: 12_300_000,
+      },
+    })
+    expect(model.commercial?.price).toMatchObject({ currency: "CNY", input: 9.33, output: 29.33, cacheRead: 1.73 })
+    expect(model.commercial?.offer).toMatchObject({ featured: true, planLimits: { go: 200, "go-plus": 400 } })
+    const balance = toBalanceView({
+      checkedAt: "2027-01-01T00:00:00.000Z",
+      providers: [{
+        provider: "opencode-go", displayName: "OpenCode Go", billingMode: "plan",
+        plan: { name: "Go", amount: 10, currency: "USD", interval: "monthly" }, available: true, windows: [],
+      }],
+    })
+    expect(modelPlanAllowance(model, balance.providers[0])).toEqual({
+      planKey: "go", amount: 200, unit: "allowance_usd", usedMicros: 12_300_000,
+    })
+    const vercel = toModelView({
+      id: "vercel/deepseek/deepseek-v4.1-flash", provider: "vercel", model: "deepseek/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash",
+      commercial: { offer: { tokenPass: true, planLimits: { "token-pass": 50, "token-pass-plus": 100 }, planUnit: "list_price_usd", listPriceMultiplier: 2 } },
+    })
+    const vercelBalance = toBalanceView({
+      checkedAt: "2027-01-01T00:00:00.000Z",
+      providers: [{ provider: "vercel", displayName: "Vercel", billingMode: "plan", plan: { name: "Token Pass Plus" }, available: true, windows: [] }],
+    })
+    expect(modelPlanAllowance(vercel, vercelBalance.providers[0])).toEqual({
+      planKey: "token-pass-plus", amount: 100, unit: "list_price_usd",
+    })
   })
 })
 

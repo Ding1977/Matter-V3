@@ -15,6 +15,9 @@ import {
   withFactsHash,
   type CatalogCost,
   type CatalogModel,
+  type CatalogModelOffer,
+  type CatalogOfferWindow,
+  type CatalogPriceTier,
   type CatalogProviderFacts,
   type CatalogReasoning,
   type CatalogSnapshot,
@@ -96,6 +99,177 @@ function modalitiesOf(value: unknown): readonly ModelModality[] | undefined {
   return known.length === 0 ? undefined : known
 }
 
+function recordValue(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined
+}
+
+const DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const
+
+function clockMinutes(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1440) return Math.trunc(value)
+  if (typeof value !== "string") return undefined
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim())
+  if (match === null) return undefined
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes) || hours > 24 || minutes > 59) return undefined
+  return hours * 60 + minutes
+}
+
+function clockLabel(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`
+}
+
+function peakDaysOf(value: unknown): readonly number[] | undefined {
+  const daysRecord = recordValue(value)
+  const list = Array.isArray(daysRecord?.in) ? daysRecord.in : undefined
+  if (list === undefined) return undefined
+  const days = list.flatMap((item) => {
+    const name = typeof item === "string" ? item.trim().toLowerCase().slice(0, 3) : ""
+    const index = DAY_NAMES.indexOf(name as (typeof DAY_NAMES)[number])
+    return index === -1 ? [] : [index + 1]
+  })
+  return days.length === 0 ? undefined : [...new Set(days)].sort((a, b) => a - b)
+}
+
+function peakDaysLabel(days: readonly number[] | undefined): string {
+  if (days === undefined) return "每天"
+  if (days.length === 7) return "每天"
+  if (days.length === 5 && days.every((day) => day >= 1 && day <= 5)) return "工作日"
+  return days.map(day => DAY_NAMES[day - 1] ?? String(day)).join(",")
+}
+
+function openCodePeakWindows(value: unknown): readonly CatalogOfferWindow[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const out: CatalogOfferWindow[] = []
+  for (const raw of value) {
+    const entry = recordValue(raw)
+    if (entry === undefined) continue
+    const multiplier = decimalOf(entry.factor)
+    if (multiplier === undefined || multiplier <= 1) continue
+    const when = recordValue(entry.when)
+    const days = peakDaysOf(when?.utc_days)
+    const branches = Array.isArray(when?.any) ? when.any : [entry.when]
+    let added = 0
+    for (const branch of branches) {
+      const branchRecord = recordValue(branch)
+      const parts = Array.isArray(branchRecord?.all) ? branchRecord.all : [branch]
+      let startMinutes: number | undefined
+      let endMinutes: number | undefined
+      for (const part of parts) {
+        const hours = recordValue(recordValue(part)?.utc_hours)
+        if (hours === undefined) continue
+        const gte = clockMinutes(hours.gte)
+        const lt = clockMinutes(hours.lt)
+        if (gte !== undefined) startMinutes = gte
+        if (lt !== undefined) endMinutes = lt
+      }
+      if (startMinutes === undefined || endMinutes === undefined || startMinutes >= endMinutes) continue
+      out.push({
+        id: `peak-${String(out.length + 1)}`,
+        label: `${peakDaysLabel(days)} ${clockLabel(startMinutes)}–${clockLabel(endMinutes)} UTC`,
+        multiplier,
+        timezone: "UTC",
+        ...(days === undefined ? {} : { daysOfWeek: days }),
+        startMinute: startMinutes,
+        endMinute: endMinutes,
+      })
+      added += 1
+    }
+    if (added === 0) {
+      out.push({ id: `peak-${String(out.length + 1)}`, label: `高峰 ×${String(multiplier)}`, multiplier })
+    }
+  }
+  return out.length === 0 ? undefined : out
+}
+
+function openCodeOfferOf(entry: Record<string, unknown>): CatalogModelOffer | undefined {
+  const go = recordValue(entry.go)
+  const monthly = recordValue(go?.monthly_usage)
+  const planLimits: Record<string, number> = {}
+  for (const [plan, raw] of Object.entries(monthly ?? {})) {
+    const amount = decimalOf(raw)
+    if (amount !== undefined && amount > 0) planLimits[plan] = amount
+  }
+  const cost = recordValue(entry.cost)?.text
+  const textCost = recordValue(cost)
+  const inputPrice = decimalOf(recordValue(textCost?.input)?.price)
+  const outputPrice = decimalOf(recordValue(textCost?.output)?.price)
+  const peakWindows = openCodePeakWindows(recordValue(entry.cost)?.multipliers)
+  const featured = typeof go?.featured === "boolean" ? go.featured : undefined
+  const beta = entry.status === "beta" ? true : undefined
+  const free = inputPrice === 0 && outputPrice === 0 ? true : undefined
+  if (Object.keys(planLimits).length === 0 && featured === undefined && beta === undefined && free === undefined && peakWindows === undefined) {
+    return undefined
+  }
+  return {
+    ...(featured === undefined ? {} : { featured }),
+    ...(beta === undefined ? {} : { beta }),
+    ...(free === undefined ? {} : { free }),
+    ...(Object.keys(planLimits).length === 0 ? {} : { planLimits, planUnit: "allowance_usd" as const }),
+    ...(peakWindows === undefined ? {} : { peakWindows }),
+  }
+}
+
+function openRouterOfferOf(entry: Record<string, unknown>, id: string): CatalogModelOffer | undefined {
+  const pricing = recordValue(entry.pricing)
+  const prompt = decimalOf(pricing?.prompt)
+  const completion = decimalOf(pricing?.completion)
+  const free = id.endsWith(":free") || (prompt === 0 && completion === 0) ? true : undefined
+  const expiresAt = stringOf(entry.expiration_date)
+  const priceTiers: CatalogPriceTier[] = []
+  if (Array.isArray(pricing?.overrides)) {
+    for (const raw of pricing.overrides) {
+      const tier = recordValue(raw)
+      if (tier === undefined) continue
+      const minTokens = typeof tier.min_prompt_tokens === "number" && Number.isFinite(tier.min_prompt_tokens)
+        ? tier.min_prompt_tokens
+        : undefined
+      const input = perMillionUsdOf(tier.prompt)
+      const output = perMillionUsdOf(tier.completion)
+      if (minTokens === undefined || input === undefined || output === undefined) continue
+      const cacheRead = perMillionUsdOf(tier.input_cache_read)
+      priceTiers.push({
+        label: `输入 > ${String(Math.round(minTokens / 1000))}K tokens`,
+        input,
+        output,
+        ...(cacheRead === undefined ? {} : { cacheRead }),
+      })
+    }
+  }
+  if (free === undefined && expiresAt === undefined && priceTiers.length === 0) return undefined
+  return {
+    ...(free === undefined ? {} : { free }),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+    ...(priceTiers.length === 0 ? {} : { priceTiers }),
+  }
+}
+
+const VERCEL_TOKEN_PASS_COVERAGE: Readonly<Record<string, number>> = {
+  "moonshotai/kimi-k3": 25,
+  "moonshotai/kimi-k3.1-pro": 25,
+  "zai/glm-5.3": 100,
+  "zai/glm-5.3-flash": 25,
+  "zai/glm-5.4": 75,
+  "deepseek/deepseek-v4.1-flash": 50,
+  "deepseek/deepseek-v4.1-flash-1017": 50,
+  "deepseek/deepseek-v4.1-flash-1214": 50,
+  "amazon/ergo-1.0": 25,
+}
+
+function vercelOfferOf(id: string): CatalogModelOffer | undefined {
+  const coverage = VERCEL_TOKEN_PASS_COVERAGE[id]
+  if (coverage === undefined) return undefined
+  return {
+    tokenPass: true,
+    planLimits: { "token-pass": coverage, "token-pass-plus": coverage * 2 },
+    planUnit: "list_price_usd",
+    listPriceMultiplier: Number((100 / coverage).toFixed(2)),
+  }
+}
+
 function openCodeReasoningOf(value: unknown): CatalogReasoning | undefined {
   if (value === null || typeof value !== "object") return undefined
   const reasoning = value as Record<string, unknown>
@@ -168,6 +342,7 @@ function parseOpenCodeModels(body: unknown): CatalogModel[] {
     const releaseDate = stringOf(entry.release_date)
     const cost = opencodeCostOf(entry.cost)
     const description = stringOf(entry.description)
+    const offer = openCodeOfferOf(entry)
     models.push(withFactsHash({
       provider: "opencode-go",
       id,
@@ -187,6 +362,7 @@ function parseOpenCodeModels(body: unknown): CatalogModel[] {
       ...(reasoning === undefined ? {} : { reasoning }),
       ...(toolCall === undefined ? {} : { toolCall }),
       ...(cost === undefined ? {} : { cost }),
+      ...(offer === undefined ? {} : { offer }),
     }))
   }
   if (models.length === 0) throw new Error("OpenCode Go model listing has no chat models")
@@ -292,6 +468,7 @@ interface LiveModelInput {
   readonly input?: readonly ModelModality[]
   readonly reasoning?: CatalogReasoning
   readonly cost?: CatalogCost
+  readonly offer?: CatalogModelOffer
 }
 
 /** Live facts win; fields absent from the listing fall back to the built-in seed. */
@@ -308,6 +485,7 @@ function liveModelOf(
   const inputModalities = input.input ?? seed?.inputModalities
   const reasoning = input.reasoning ?? seed?.reasoning
   const cost = input.cost ?? seed?.cost
+  const offer = input.offer ?? seed?.offer
   const api = defaultApiFor(provider)
   return withFactsHash({
     provider,
@@ -323,6 +501,7 @@ function liveModelOf(
     ...(inputModalities === undefined ? {} : { inputModalities }),
     ...(reasoning === undefined ? {} : { reasoning }),
     ...(cost === undefined ? {} : { cost }),
+    ...(offer === undefined ? {} : { offer }),
   })
 }
 
@@ -453,6 +632,7 @@ export function parseOpenRouterModels(body: unknown, providerConfig: ProviderCon
     const input = modalitiesOf(architecture?.input_modalities) ?? (["text"] as const)
     const reasoning = openRouterReasoningOf(entry)
     const cost = openRouterCostOf(entry.pricing)
+    const offer = openRouterOfferOf(entry, id)
     models.push(liveModelOf("openrouter", providerConfig, {
       id,
       name,
@@ -462,6 +642,7 @@ export function parseOpenRouterModels(body: unknown, providerConfig: ProviderCon
       input,
       ...(reasoning === undefined ? {} : { reasoning }),
       ...(cost === undefined ? {} : { cost }),
+      ...(offer === undefined ? {} : { offer }),
     }, undefined))
   }
   if (models.length === 0) throw new Error("OpenRouter model listing has no models")
@@ -546,6 +727,7 @@ function parseOpenAiModels(provider: "amr" | "gemini" | "vercel", body: unknown,
         ...(defaultEffort !== undefined && efforts.some(effort => effort.id === defaultEffort) ? { defaultEffort } : {}),
       }
     }
+    const offer = provider === "vercel" ? vercelOfferOf(id) : undefined
     models.push(liveModelOf(provider, providerConfig, {
       id,
       ...(name === undefined ? {} : { name, displayName: name }),
@@ -553,6 +735,7 @@ function parseOpenAiModels(provider: "amr" | "gemini" | "vercel", body: unknown,
       ...(maxTokens === undefined ? {} : { maxTokens }),
       ...(input === undefined ? {} : { input }),
       ...(reasoning === undefined ? {} : { reasoning }),
+      ...(offer === undefined ? {} : { offer }),
     }, seeds.get(id)))
   }
   if (models.length === 0) throw new Error(`${provider} model listing has no models`)

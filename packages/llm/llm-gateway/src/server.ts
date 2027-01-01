@@ -57,13 +57,16 @@ import {
   parseChatRequest,
   type OpenAiChatRequest,
 } from "./openai.ts"
+import { modelCommercialOf } from "./commercial.ts"
 import { PriceCatalog } from "./pricing.ts"
 import { createPrivateUpstreams, isAbortError, mapPrivateFailure } from "./private.ts"
 import {
+  allowanceUsdMicrosOf,
   cachedTokensOf,
   classifyStatus,
   createUsageTap,
   readGatewayUsage,
+  readModelAllowanceUsage,
   recordGatewayCall,
   type UsageCode,
   type UsageTap,
@@ -338,6 +341,7 @@ interface ChatState {
   inputTokens: number | null
   outputTokens: number | null
   cacheTokens: number | null
+  allowanceMicros: number | null
   seenStatus: number
 }
 
@@ -489,6 +493,8 @@ async function handleOpenAiChat(chat: ChatContext, provider: GatewayProviderId):
       if (typeof usage.completion_tokens === "number") chat.state.outputTokens = usage.completion_tokens
       const cache = cachedTokensOf(usage)
       if (cache !== undefined) chat.state.cacheTokens = cache
+      const allowance = allowanceUsdMicrosOf(usage)
+      if (allowance !== undefined) chat.state.allowanceMicros = allowance
     }
     chat.state.firstByteMs ??= chat.elapsed()
     chat.respond(200, data)
@@ -520,6 +526,7 @@ async function handleOpenAiChat(chat: ChatContext, provider: GatewayProviderId):
   if (chat.state.inputTokens === null) chat.state.inputTokens = tapped.inputTokens
   if (chat.state.outputTokens === null) chat.state.outputTokens = tapped.outputTokens
   if (chat.state.cacheTokens === null) chat.state.cacheTokens = tapped.cacheTokens
+  if (chat.state.allowanceMicros === null) chat.state.allowanceMicros = tapped.allowanceMicros
   if (!chat.res.writableEnded && !chat.res.destroyed) chat.res.end()
 }
 
@@ -789,6 +796,7 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
     inputTokens: null,
     outputTokens: null,
     cacheTokens: null,
+    allowanceMicros: null,
     seenStatus: 0,
   }
   const tap = createUsageTap()
@@ -898,6 +906,7 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
     const inTok = state.inputTokens ?? tap.result().inputTokens
     const outTok = state.outputTokens ?? tap.result().outputTokens
     const cacheTok = state.cacheTokens ?? tap.result().cacheTokens
+    const allowanceMicros = state.allowanceMicros ?? tap.result().allowanceMicros
     const cost = state.provider !== null && state.model !== null
       ? runtime.pricing.costOf(state.provider, state.model, inTok, outTok, at, cacheTok)
       : undefined
@@ -916,6 +925,7 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
       inTok,
       outTok,
       cacheTok,
+      allowanceMicros,
       ...(cost === undefined ? {} : { cost }),
     }, { now: () => at.getTime() })
   }
@@ -1037,10 +1047,19 @@ async function handleAdminModels(runtime: Runtime, req: IncomingMessage, res: Se
     if (providerFilter !== null && providerFilter !== "" && !isGatewayProviderId(providerFilter)) {
       throw httpError(400, "invalid_provider", `unknown provider ${providerFilter}`)
     }
+    const allowanceUsage = readModelAllowanceUsage(runtime.dataDir, runtime.now().getTime())
     const rows = runtime.catalog.rows()
       .filter((row) => providerFilter === null || providerFilter === "" || row.provider === providerFilter)
       .map((row) => {
         const overlay = runtime.catalog.store.getOverlay(row.provider, row.model)
+        const commercial = modelCommercialOf(row, {
+          pricing: runtime.pricing,
+          ...(runtime.config.pricing?.fx === undefined ? {} : { fx: runtime.config.pricing.fx }),
+          ...(allowanceUsage.get(`${row.provider}/${row.model}`) === undefined
+            ? {}
+            : { allowanceUsedMicros: allowanceUsage.get(`${row.provider}/${row.model}`) }),
+          now: runtime.now(),
+        })
         return {
           id: `${row.provider}/${row.model}`,
           provider: row.provider,
@@ -1064,7 +1083,9 @@ async function handleAdminModels(runtime: Runtime, req: IncomingMessage, res: Se
           ...(row.releaseDate === undefined ? {} : { releaseDate: row.releaseDate }),
           ...(row.description === undefined ? {} : { description: row.description }),
           ...(reasoningEffortsOf(row) === undefined ? {} : { reasoning_efforts: reasoningEffortsOf(row) }),
+          ...(row.offer === undefined ? {} : { offer: row.offer }),
           ...(row.referenceCost === undefined ? {} : { cost: row.referenceCost }),
+          ...(commercial === undefined ? {} : { commercial }),
         }
       })
     sendJson(res, 200, { models: rows })

@@ -12,6 +12,7 @@ import {
   dayKey,
   pruneOldUsage,
   readGatewayUsage,
+  readModelAllowanceUsage,
   readUsageDay,
   recordGatewayCall,
   usagePathForDay,
@@ -122,8 +123,9 @@ describe("usage logs", () => {
       expect(raw).not.toContain("Authorization")
       expect(raw).toContain('"code":"ok"')
       const row = JSON.parse(raw.trim().split("\n")[0]!) as Record<string, unknown>
-      expect(Object.keys(row).sort()).toEqual(["agent", "cacheTok", "code", "firstByteMs", "inTok", "kid", "ms", "model", "outTok", "provider", "stream", "t", "status"].sort())
+      expect(Object.keys(row).sort()).toEqual(["agent", "allowanceMicros", "cacheTok", "code", "firstByteMs", "inTok", "kid", "ms", "model", "outTok", "provider", "stream", "t", "status"].sort())
       expect(row.cacheTok).toBeNull()
+      expect(row.allowanceMicros).toBeNull()
       expect(row.kid).toBe("GK-1")
 
       const summary = readGatewayUsage(dir, { days: 2, now: day2 + 1000 })
@@ -172,6 +174,21 @@ describe("usage logs", () => {
     }
   })
 
+  it("aggregates model allowance micros for the current month", () => {
+    const dir = tempDir()
+    try {
+      const day = Date.UTC(2026, 11, 24, 12)
+      recordGatewayCall(dir, { provider: "opencode-go", model: "glm-5.3", status: 200, inTok: 10, outTok: 2, allowanceMicros: 1250 }, { now: () => day, pruneSample: 0 })
+      recordGatewayCall(dir, { provider: "opencode-go", model: "glm-5.3", status: 200, inTok: 4, outTok: 1, allowanceMicros: 750 }, { now: () => day, pruneSample: 0 })
+      recordGatewayCall(dir, { provider: "opencode-go", model: "deepseek-v4.1-flash", status: 200, inTok: 1, outTok: 1, allowanceMicros: 500 }, { now: () => day, pruneSample: 0 })
+      const totals = readModelAllowanceUsage(dir, day)
+      expect(totals.get("opencode-go/glm-5.3")).toBe(2000)
+      expect(totals.get("opencode-go/deepseek-v4.1-flash")).toBe(500)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it("writes and aggregates cost micros while keeping unpriced rows separate", () => {
     const dir = tempDir()
     try {
@@ -202,12 +219,12 @@ describe("usage logs", () => {
   it("taps usage from SSE streams across chunk boundaries without throwing", () => {
     const tap = createUsageTap()
     expect(() => tap.push("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")).not.toThrow()
-    expect(tap.result()).toEqual({ inputTokens: null, outputTokens: null, cacheTokens: null })
+    expect(tap.result()).toEqual({ inputTokens: null, outputTokens: null, cacheTokens: null, allowanceMicros: null })
     tap.push("data: {\"choices\":[],\"usa")
-    tap.push("ge\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"prompt_tokens_details\":{\"cached_tokens\":9}}}\n\ndata: [DONE]\n\n")
-    expect(tap.result()).toEqual({ inputTokens: 11, outputTokens: 7, cacheTokens: 9 })
+    tap.push("ge\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"prompt_tokens_details\":{\"cached_tokens\":9},\"opencode\":{\"allowance\":0.0015}}}\n\ndata: [DONE]\n\n")
+    expect(tap.result()).toEqual({ inputTokens: 11, outputTokens: 7, cacheTokens: 9, allowanceMicros: 1500 })
     tap.push("data: {broken\n")
-    expect(tap.result()).toEqual({ inputTokens: 11, outputTokens: 7, cacheTokens: 9 })
+    expect(tap.result()).toEqual({ inputTokens: 11, outputTokens: 7, cacheTokens: 9, allowanceMicros: 1500 })
   })
 })
 

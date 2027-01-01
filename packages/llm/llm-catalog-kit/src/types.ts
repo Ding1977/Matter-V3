@@ -57,6 +57,42 @@ export interface CatalogReasoning {
   readonly defaultEffort?: string
 }
 
+/** One model-level price tier reported by an upstream listing. */
+export interface CatalogPriceTier {
+  readonly label: string
+  readonly input: number
+  readonly output: number
+  readonly cacheRead?: number
+}
+
+/** One peak/off-peak price window reported for a model. */
+export interface CatalogOfferWindow {
+  readonly id: string
+  readonly label: string
+  readonly multiplier: number
+  readonly timezone?: string
+  readonly daysOfWeek?: readonly number[]
+  readonly startMinute?: number
+  readonly endMinute?: number
+}
+
+/** Commercial offer facts attached to a model by its upstream source. */
+export interface CatalogModelOffer {
+  readonly featured?: boolean
+  readonly beta?: boolean
+  readonly free?: boolean
+  readonly expiresAt?: string
+  readonly tokenPass?: boolean
+  /** Monthly model limit keyed by provider plan id. */
+  readonly planLimits?: Readonly<Record<string, number>>
+  readonly planUnit?: "allowance_usd" | "list_price_usd" | "credit" | "percent"
+  readonly peakWindows?: readonly CatalogOfferWindow[]
+  /** Multiplier applied to list-price usage when consuming a shared allowance. */
+  readonly listPriceMultiplier?: number
+  readonly priceTiers?: readonly CatalogPriceTier[]
+  readonly priceWindows?: readonly CatalogOfferWindow[]
+}
+
 /** One normalized upstream model fact. */
 export interface CatalogModel {
   /** Canonical provider id. */
@@ -99,6 +135,8 @@ export interface CatalogModel {
   readonly reasoning?: CatalogReasoning
   /** Reference token prices. */
   readonly cost?: CatalogCost
+  /** Commercial offer facts: plan limits, promotions, tiers, peak windows. */
+  readonly offer?: CatalogModelOffer
   /** Request compatibility switches. */
   readonly compat?: Readonly<Record<string, unknown>>
   /** Optional display badge. */

@@ -488,6 +488,7 @@ function rowOf(
     ...(facts.freeformInput === undefined ? {} : { freeformInput: facts.freeformInput }),
     ...(facts.reasoning === undefined ? {} : { reasoning: facts.reasoning }),
     ...(facts.cost === undefined ? {} : { referenceCost: facts.cost }),
+    ...(facts.offer === undefined ? {} : { offer: facts.offer }),
     status: state.status,
     source: state.source,
     factsHash: state.factsHash,

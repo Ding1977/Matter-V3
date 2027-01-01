@@ -56,6 +56,8 @@ export interface UsageRow {
   readonly outTok: number | null
   /** Prompt-cache-read tokens included in `inTok`; legacy rows omit it. */
   readonly cacheTok?: number | null
+  /** Plan allowance consumed by this call in USD micros, when upstream reports it. */
+  readonly allowanceMicros?: number | null
   /** Present only when a configured price book priced the call; legacy rows omit it. */
   readonly cost?: UsageCost
 }
@@ -79,6 +81,8 @@ export interface UsageRecordInput {
   readonly outTok?: number | null
   /** Prompt-cache-read tokens included in `inTok`; null when upstream did not report. */
   readonly cacheTok?: number | null
+  /** Plan allowance consumed by this call in USD micros, when upstream reports it. */
+  readonly allowanceMicros?: number | null
   /** Cost estimate computed from the configured price book; omitted when unpriced. */
   readonly cost?: UsageCost | null
 }
@@ -99,6 +103,21 @@ export function cachedTokensOf(usage: unknown): number | undefined {
   const cacheRead = record.cache_read_input_tokens
   if (typeof cacheRead === "number" && Number.isFinite(cacheRead) && cacheRead >= 0) return cacheRead
   return undefined
+}
+
+/**
+ * Extract plan allowance consumed by one call (OpenCode Go reports it as
+ * `usage.opencode.allowance` in USD) and convert it to integer micros.
+ * @param usage - upstream usage object.
+ * @returns allowance in USD micros, or undefined when not reported.
+ */
+export function allowanceUsdMicrosOf(usage: unknown): number | undefined {
+  if (usage === null || typeof usage !== "object") return undefined
+  const opencode = (usage as Record<string, unknown>).opencode
+  if (opencode === null || typeof opencode !== "object") return undefined
+  const allowance = (opencode as Record<string, unknown>).allowance
+  if (typeof allowance !== "number" || !Number.isFinite(allowance) || allowance < 0) return undefined
+  return Math.round(allowance * 1_000_000)
 }
 
 function normalizeCost(value: UsageCost | null | undefined): UsageCost | undefined {
@@ -231,6 +250,7 @@ export function recordGatewayCall(
       inTok: typeof input.inTok === "number" ? input.inTok : null,
       outTok: typeof input.outTok === "number" ? input.outTok : null,
       cacheTok: typeof input.cacheTok === "number" ? input.cacheTok : null,
+      allowanceMicros: typeof input.allowanceMicros === "number" ? input.allowanceMicros : null,
       ...(cost === undefined ? {} : { cost }),
     }
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -263,6 +283,30 @@ export function readUsageDay(dir: string, day: string): UsageRow[] {
     }
   }
   return rows
+}
+
+/**
+ * Sum plan allowance consumption per `provider/model` for the current local month.
+ * @param dir - gateway data directory.
+ * @param now - current clock milliseconds.
+ * @returns map keyed by `provider/model` with USD micros consumed this month.
+ */
+export function readModelAllowanceUsage(dir: string, now: number): ReadonlyMap<string, number> {
+  const totals = new Map<string, number>()
+  const cursor = new Date(now)
+  cursor.setHours(0, 0, 0, 0)
+  cursor.setDate(1)
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  while (cursor.getTime() <= today.getTime()) {
+    for (const row of readUsageDay(dir, dayKey(cursor.getTime()))) {
+      if (row.provider === null || row.model === null || typeof row.allowanceMicros !== "number") continue
+      const key = `${row.provider}/${row.model}`
+      totals.set(key, (totals.get(key) ?? 0) + row.allowanceMicros)
+    }
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return totals
 }
 
 function percentile(sorted: readonly number[], p: number): number | null {
@@ -484,16 +528,22 @@ export function readGatewayUsage(
 /** Read-only SSE usage tap. Never mutates output and never throws. */
 export interface UsageTap {
   push(chunkText: string): void
-  result(): { readonly inputTokens: number | null; readonly outputTokens: number | null; readonly cacheTokens: number | null }
+  result(): {
+    readonly inputTokens: number | null
+    readonly outputTokens: number | null
+    readonly cacheTokens: number | null
+    readonly allowanceMicros: number | null
+  }
 }
 
 /** Create a usage tap for an OpenAI-compatible SSE byte stream. */
 export function createUsageTap(): UsageTap {
   let buffer = ""
-  const out: { inputTokens: number | null; outputTokens: number | null; cacheTokens: number | null } = {
+  const out: { inputTokens: number | null; outputTokens: number | null; cacheTokens: number | null; allowanceMicros: number | null } = {
     inputTokens: null,
     outputTokens: null,
     cacheTokens: null,
+    allowanceMicros: null,
   }
   const applyUsage = (raw: unknown): void => {
     if (raw === null || typeof raw !== "object") return
@@ -502,6 +552,8 @@ export function createUsageTap(): UsageTap {
     if (typeof usage.completion_tokens === "number") out.outputTokens = usage.completion_tokens
     const cache = cachedTokensOf(usage)
     if (cache !== undefined) out.cacheTokens = cache
+    const allowance = allowanceUsdMicrosOf(usage)
+    if (allowance !== undefined) out.allowanceMicros = allowance
   }
   return {
     push(chunkText: string): void {

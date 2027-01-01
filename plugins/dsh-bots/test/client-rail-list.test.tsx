@@ -253,4 +253,37 @@ test('BotsRailList create dialog submits the validated folder, toasts, refreshes
   assert.equal(calls.refreshes, 1)
   assert.deepEqual(calls.chats, ['g1'])
   assert.equal(h.q('[data-dsh-bots-rail-toast]')?.textContent, '已创建 Bot「Gamma」')
+  // The rail toast is the only toast container for a rail-created Bot (no second fixed panel toast).
+  assert.equal(h.qa('[data-dsh-bots-rail-toast]').length, 1)
+  assert.equal(h.q('[data-dsh-bots-toast]'), null)
+})
+
+test('BotsRailList toasts auto-dismiss after 3200ms and archive toasts clear too', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => { t.mock.timers.reset() })
+  const { props, calls } = railProps(readyState())
+  const h = await track(await mountWorkspace(<BotsRailList {...props} />))
+
+  // Create toast auto-dismisses at 3200ms.
+  await h.click(h.q('[data-dsh-bots-rail-create]')!)
+  await h.typeInto(h.q<HTMLInputElement>('#dsh-bots-create-name')!, 'Gamma')
+  await h.click(h.q('[data-dsh-bots-create-confirm]')!)
+  await act(async () => { t.mock.timers.tick(0) })
+  assert.equal(h.q('[data-dsh-bots-rail-toast]')?.textContent, '已创建 Bot「Gamma」')
+  assert.equal(h.qa('[data-dsh-bots-rail-toast]').length, 1)
+  assert.equal(h.q('[data-dsh-bots-toast]'), null)
+  await act(async () => { t.mock.timers.tick(3199) })
+  assert.ok(h.q('[data-dsh-bots-rail-toast]') !== null)
+  await act(async () => { t.mock.timers.tick(1) })
+  assert.equal(h.q('[data-dsh-bots-rail-toast]'), null)
+
+  // Archive toast uses the same auto-dismiss timer.
+  await h.click(h.q('[data-dsh-bots-row-menu="b2"]')!)
+  await h.click(h.q('[data-bots-menu-item="archive"]')!)
+  await h.click(h.q('[data-bots-menu-confirm]')!)
+  await act(async () => { t.mock.timers.tick(0) })
+  assert.deepEqual(calls.archived, ['b2'])
+  assert.equal(h.q('[data-dsh-bots-rail-toast]')?.textContent, '已归档「vela」')
+  await act(async () => { t.mock.timers.tick(3200) })
+  assert.equal(h.q('[data-dsh-bots-rail-toast]'), null)
 })

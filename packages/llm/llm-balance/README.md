@@ -2,9 +2,9 @@
 
 ## Summary
 
-Balance adapters for DeepSeek, OpenCode, CommandCode, Z.ai, MiniMax, OpenRouter, Vercel AI Gateway, and AMR, plus a two-tier refresh plan. Each adapter owns one provider's endpoint, credential reference, header shape, payload parser, and billing mode (`plan` or `payg`); failures are graded as `auth`, `quota`, `upstream-changed`, or `network`, and one failing provider never blocks the rest. Percentage windows normalize to `quotaTotal=100` and a clamped `quotaUsed`; `fetchBalance` retries network errors and HTTP 5xx up to three attempts, while the caller keeps the last good rows and marks them stale.
+Balance adapters for DeepSeek, OpenCode, CommandCode, Z.ai, MiniMax, OpenRouter, Vercel AI Gateway, and AMR. Each adapter owns one provider's endpoint, credential, headers, parser, and billing mode (`plan` or `payg`); failures grade `auth`, `quota`, `upstream-changed`, or `network`, and one failing provider never blocks the rest. Percentage windows normalize to `quotaTotal=100` and clamped `quotaUsed`; `fetchBalance` retries network errors and HTTP 5xx three times, keeping stale last-good rows.
 
-An adapter may declare one follow-up read whose payload refines its parsed windows and can attach `plan` facts (name, amount, interval, status, subscribedAt, renewsAt); a failed follow-up keeps the parsed windows. A multistep adapter can declare `read` and grade failures with `BalanceReadError`; AMR reads the account host (workspaces → preflight → summary) with `AMR_CONTROL_KEY`, and Vercel reads credits plus Token Pass windows.
+One optional follow-up read refines windows and attaches `plan` facts; failures keep parsed windows. AMR reads the account host with `AMR_CONTROL_KEY`; Vercel reads credits plus Token Pass windows.
 
 ## Model Experience
 

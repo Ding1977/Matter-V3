@@ -30,6 +30,7 @@ test('Config resolves the §16.11 defaults', () => {
   assert.deepEqual(config.matter, {
     baseUrl: '',
     credentialRef: 'MATTER_BOT_PAT',
+    ownerCredentialRef: 'MATTER_TOKEN',
     workspaceId: '',
     eventsPath: '/api/v1/events',
     pollFallbackMs: 30000,
@@ -89,6 +90,7 @@ test('partial Config overrides merge with nested defaults', () => {
   assert.equal(config.wake.digestMaxBytes, 4096)
   assert.equal(config.matter.baseUrl, 'https://matter.example')
   assert.equal(config.matter.credentialRef, 'MATTER_BOT_PAT')
+  assert.equal(config.matter.ownerCredentialRef, 'MATTER_TOKEN')
   assert.equal(config.orca.mode, 'orcad')
   assert.equal(config.orca.orcadUrl, 'http://127.0.0.1:6768')
   assert.equal(config.ui.get()?.sidebarShell, 'official')

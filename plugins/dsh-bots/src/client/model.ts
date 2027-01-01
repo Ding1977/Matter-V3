@@ -17,6 +17,9 @@ export type Translate = (key: string, params?: Readonly<Record<string, string | 
 /** Displayed worker rows per Bot before “show more workers”. */
 export const WORKER_DISPLAY_LIMIT = 3
 
+/** Auto-dismiss delay shared by the Bots rail and main-panel toasts (ms). */
+export const BOTS_TOAST_AUTO_DISMISS_MS = 3200
+
 /** Maximum characters shown from a last-message or worker summary. */
 export const PREVIEW_MAX_CHARS = 200
 

@@ -59,6 +59,8 @@ interface FakeEvent {
 
 export interface FakeMatterOptions {
   readonly token?: string
+  /** Extra bearer tokens accepted alongside `token` (e.g. owner vs Bot PAT). */
+  readonly additionalTokens?: readonly string[]
   readonly sseStatus?: number
   readonly eventsContentType?: string
   readonly pollMode?: 'supported' | 'unsupported' | 'fail'
@@ -781,7 +783,8 @@ export class FakeMatterServer {
   private authorize(req: IncomingMessage): boolean {
     const value = req.headers.authorization
     const token = typeof value === 'string' ? value.trim() : ''
-    return token === `Bearer ${this.token}`
+    if (token === `Bearer ${this.token}`) return true
+    return (this.options.additionalTokens ?? []).some(extra => token === `Bearer ${extra}`)
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -1363,6 +1366,7 @@ export interface MatterEnvOptions {
   readonly fake?: FakeMatterOptions | false
   readonly withCredentials?: boolean
   readonly credentialToken?: string | null
+  readonly ownerCredentialToken?: string | null
   readonly reconnectBaseMs?: number
   readonly reconnectMaxMs?: number
   readonly rng?: () => number
@@ -1468,8 +1472,13 @@ export async function createMatterEnv(options: MatterEnvOptions = {}): Promise<M
   })
   if (options.withCredentials !== false) {
     const token = options.credentialToken === undefined ? FAKE_MATTER_TOKEN : options.credentialToken
+    const ownerToken = options.ownerCredentialToken === undefined ? undefined : options.ownerCredentialToken
     provide(ctx, 'credentials', {
-      resolve: async (ref: string) => ref === config.matter.credentialRef && token !== null ? { value: token } : undefined,
+      resolve: async (ref: string) => {
+        if (ref === config.matter.credentialRef && token !== null) return { value: token }
+        if (ref === config.matter.ownerCredentialRef && ownerToken !== undefined && ownerToken !== null) return { value: ownerToken }
+        return undefined
+      },
     })
   }
   const wake = new BotWake(ctx, {

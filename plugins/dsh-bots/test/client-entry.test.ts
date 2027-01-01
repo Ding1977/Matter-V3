@@ -307,6 +307,37 @@ test('apply registers only public Bots slots: panellist 12, trailing, main keyed
   second.dispose()
 })
 
+test('apply wires the shared ui store to localStorage for last-selected Bot memory', () => {
+  const store = new Map<string, string>()
+  const localStorageFace = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value) },
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { value: localStorageFace, configurable: true, writable: true })
+  try {
+    const core = new FakeSlots()
+    const app = makeContext(core)
+    apply(app.ctx, { ui: { get: () => ({ sidebarShell: 'two-column' }) } })
+    const main = core.entries('main').find(entry => entry.options.key === 'dsh-bots')!
+    const face = (main.options.inject as () => { ui: { selectBot(id: string): void; getSnapshot(): { selectedBotId?: string } } })()
+    face.ui.selectBot('b2')
+    assert.equal(store.get('matter.bots.lastSelected.v1'), 'b2')
+    assert.equal(face.ui.getSnapshot().selectedBotId, 'b2')
+    app.dispose()
+
+    const restored = makeContext(core)
+    apply(restored.ctx, { ui: { get: () => ({ sidebarShell: 'two-column' }) } })
+    const restoredMain = core.entries('main').find(entry => entry.options.key === 'dsh-bots')!
+    const restoredFace = (restoredMain.options.inject as () => { ui: { getSnapshot(): { selectedBotId?: string } } })()
+    assert.equal(restoredFace.ui.getSnapshot().selectedBotId, 'b2')
+    restored.dispose()
+  } finally {
+    if (original === undefined) delete (globalThis as { localStorage?: unknown }).localStorage
+    else Object.defineProperty(globalThis, 'localStorage', original)
+  }
+})
+
 test('official shell mode keeps the same public-slot registrations (Host patch owns the shell rows)', () => {
   const core = new FakeSlots()
   const app = makeContext(core)
@@ -469,7 +500,7 @@ test('panel and rail-list callbacks: navigation, Remote-backed reads/writes, and
   assert.deepEqual(await railFace.openBotChat({ id: 'b1', name: 'alpha', homeSessionId: 'home-1' }), { ok: true, sessionId: 'home-1' })
   assert.equal(railFace.openWorker({ workerRunId: 'w1', title: 't', status: 'running', adapter: 'dsh-session', sessionId: 'worker-sess' }), 'opened')
   assert.equal(railFace.openWorker({ workerRunId: 'w1', title: 't', status: 'queued', adapter: 'dsh-session' }), 'no-session')
-  assert.deepEqual(await railFace.createBot('Delta', 'delta'), { ok: true })
+  assert.deepEqual(await railFace.createBot('Delta', 'delta'), { ok: true, bot: { id: 'created', name: 'Delta' } })
   railFace.openBotSettings('b1')
   assert.equal(app.layoutCalls.selectPanel.at(-1), 'dsh-bots')
   assert.equal(face.ui.getSnapshot().selectedBotId, 'b1')

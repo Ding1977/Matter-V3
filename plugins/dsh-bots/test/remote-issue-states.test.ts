@@ -368,6 +368,56 @@ test('answerAsk validates input, maps success, duplicate and failure codes, and 
   }
 })
 
+test('answerAsk calls Matter with the owner credential and falls back to the Bot PAT when no owner credential is mounted', async () => {
+  const env = await createMatterEnv({ credentialToken: 'bot-token', ownerCredentialToken: 'owner-token', fake: { token: 'bot-token', additionalTokens: ['owner-token'] } })
+  try {
+    const fake = env.fake
+    assert.ok(fake !== undefined)
+    const issue = fake.createIssueDirect('Owner token ask', 'todo')
+    await seedState(env, {
+      issueId: issue.id,
+      state: 'needs_you',
+      since: 100,
+      ask: { askId: 'ask-owner-token', question: 'go?', options: [{ key: 'y', label: 'Yes' }], askedAt: 100 },
+    })
+    fake.requests.length = 0
+    const result = await env.matter.answerAsk({ requestId: 'ans-owner-token', issueId: issue.id, askId: 'ask-owner-token', choices: ['y'] })
+    assert.equal(result.ok, true)
+    const answerRequest = fake.requests.find(request => request.url.includes('/api/matterIssues/answerAsk'))
+    assert.ok(answerRequest)
+    assert.equal(answerRequest.authorization, 'Bearer owner-token')
+    // Bot reads (listBotStates) still use the Bot PAT.
+    fake.requests.length = 0
+    await env.matter.listBotStates({ limit: 10 })
+    const statesRequest = fake.requests.find(request => request.url.includes('/api/matterIssues/listBotStates'))
+    assert.ok(statesRequest)
+    assert.equal(statesRequest.authorization, 'Bearer bot-token')
+  } finally {
+    await env.dispose()
+  }
+
+  const fallback = await createMatterEnv({ credentialToken: 'bot-token', fake: { token: 'bot-token' } })
+  try {
+    const fake = fallback.fake
+    assert.ok(fake !== undefined)
+    const issue = fake.createIssueDirect('Fallback token ask', 'todo')
+    await seedState(fallback, {
+      issueId: issue.id,
+      state: 'needs_you',
+      since: 100,
+      ask: { askId: 'ask-fallback-token', question: 'go?', options: [{ key: 'y', label: 'Yes' }], askedAt: 100 },
+    })
+    fake.requests.length = 0
+    const result = await fallback.matter.answerAsk({ requestId: 'ans-fallback-token', issueId: issue.id, askId: 'ask-fallback-token', choices: ['y'] })
+    assert.equal(result.ok, true)
+    const answerRequest = fake.requests.find(request => request.url.includes('/api/matterIssues/answerAsk'))
+    assert.ok(answerRequest)
+    assert.equal(answerRequest.authorization, 'Bearer bot-token')
+  } finally {
+    await fallback.dispose()
+  }
+})
+
 test('answerAsk wake key falls back to the pre-answer ask askedAt when Matter omits answeredAt', async () => {
   const env = await createMatterEnv()
   try {

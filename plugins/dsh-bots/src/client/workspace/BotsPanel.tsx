@@ -20,7 +20,7 @@ import type { BotsUiStore } from '../ui-store.ts'
 import { deriveIssueStateCounts, deriveNeedsYouItems, deriveRunningItems, deriveSelectedBot, type BotsPanelView } from '../ui-store.ts'
 import type { SelectorHook } from '../client-types.ts'
 import type { SessionProviderLike, SessionsLike } from '../bot-chat-types.ts'
-import { avatarImageSrc, avatarInitial, avatarPaint, avatarTone, type Translate } from '../model.ts'
+import { BOTS_TOAST_AUTO_DISMISS_MS, avatarImageSrc, avatarInitial, avatarPaint, avatarTone, type Translate } from '../model.ts'
 import { archivedBotIds, markBotArchived } from '../archive-state.ts'
 import { BotChatView, chatHostStateOf } from './BotChatView.tsx'
 import { BotDetailDialog } from './BotDetail.tsx'
@@ -91,7 +91,7 @@ export function BotsPanel({
   const [chatError, setChatError] = useState<string | undefined>(undefined)
   useEffect(() => {
     if (toast === undefined) return
-    const timer = setTimeout(() => { setToast(undefined) }, 3200)
+    const timer = setTimeout(() => { setToast(undefined) }, BOTS_TOAST_AUTO_DISMISS_MS)
     return () => { clearTimeout(timer) }
   }, [toastSeq])
   const showToast = (text: string, tone: 'success' | 'warning' | 'error' = 'success'): void => {

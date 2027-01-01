@@ -1650,7 +1650,7 @@ button.settingsRow:focus-visible,
 }
 
 /* ============================================================ item 164 ②
-   Bots target-shape layout: rail summary + fixture badge, row menu, chat
+   Bots target-shape layout: rail summary, row menu, chat
    header, needs-you / running panels, settings drawer, channel overlay. */
 
 /* ------------------------------------------------ rail summary / badge */
@@ -1710,18 +1710,6 @@ button.settingsRow:focus-visible,
   border-radius: 50%;
   corner-shape: round;
   background: var(--dsw-alias-state-business-primary);
-}
-
-.fixtureBadge {
-  align-self: flex-start;
-  margin: 0 6px 6px;
-  padding: 1px 6px;
-  box-sizing: border-box;
-  border-radius: var(--dsw-radius-xs);
-  background: var(--dsw-alias-state-warn-tertiary);
-  color: var(--dsw-alias-state-warn-label);
-  font-size: 12px;
-  line-height: 16px;
 }
 
 /* ------------------------------------------------ rail row menu button */

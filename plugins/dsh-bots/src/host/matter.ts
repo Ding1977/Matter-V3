@@ -177,6 +177,7 @@ export function activeWorkerCount(domain: DshBotsDomain, issueId: string): numbe
 export class BotMatter {
   private readonly logger?: BotsLogger
   private httpClient: MatterClient | undefined
+  private ownerHttpClient: MatterClient | undefined
   private events: MatterEventConsumer | undefined
 
   /**
@@ -268,22 +269,27 @@ export class BotMatter {
     return rows
   }
 
-  /** Resolve the optional Matter credentials value without ever logging it. */
-  private async resolveToken(): Promise<string | undefined> {
+  /** Resolve one credential reference without ever logging the value. */
+  private async resolveTokenRef(ref: string): Promise<string | undefined> {
     if (this.deps.resolveCredential !== undefined) {
-      const value = await this.deps.resolveCredential(this.deps.config.matter.credentialRef)
+      const value = await this.deps.resolveCredential(ref)
       return typeof value === 'string' ? value : undefined
     }
     const credentials = getHostService<CredentialsLike>(this.ctx, 'credentials')
     if (credentials?.resolve === undefined) return undefined
     try {
-      const resolved = await credentials.resolve(this.deps.config.matter.credentialRef)
+      const resolved = await credentials.resolve(ref)
       if (typeof resolved === 'string') return resolved
       if (isRecord(resolved) && typeof resolved.value === 'string') return resolved.value
       return undefined
     } catch {
       return undefined
     }
+  }
+
+  /** Resolve the optional Matter Bot credentials value without ever logging it. */
+  private async resolveToken(): Promise<string | undefined> {
+    return await this.resolveTokenRef(this.deps.config.matter.credentialRef)
   }
 
   /** Build or return the configured Matter client. */
@@ -305,6 +311,34 @@ export class BotMatter {
       ...(this.deps.fetch === undefined ? {} : { fetch: this.deps.fetch }),
     })
     return this.httpClient
+  }
+
+  /**
+   * Build or return the client for owner-only Matter writes (`answerAsk`).
+   * Uses `matter.ownerCredentialRef` (default `MATTER_TOKEN`, the owner PAT
+   * already configured for the Matter controllers) and falls back to the Bot
+   * credential when that reference is unavailable.
+   */
+  async getOwnerClient(): Promise<MatterClient> {
+    if (this.deps.client !== undefined) return this.deps.client
+    if (this.ownerHttpClient !== undefined) return this.ownerHttpClient
+    if (!this.isConfigured()) {
+      throw notReady('matter-not-configured')
+    }
+    this.ownerHttpClient = new HttpMatterClient({
+      baseUrl: this.deps.config.matter.baseUrl ?? '',
+      eventsPath: this.deps.config.matter.eventsPath,
+      token: async () => {
+        const owner = await this.resolveTokenRef(this.deps.config.matter.ownerCredentialRef)
+        const value = owner !== undefined && owner.trim().length > 0 ? owner : await this.resolveToken()
+        if (value === undefined || value.trim().length === 0) {
+          throw new MatterClientError('matter/not-ready', 'Matter owner credential is not available')
+        }
+        return value.trim()
+      },
+      ...(this.deps.fetch === undefined ? {} : { fetch: this.deps.fetch }),
+    })
+    return this.ownerHttpClient
   }
 
   private log(level: 'info' | 'warn' | 'debug', event: string, fields: Record<string, unknown>): void {
@@ -793,7 +827,7 @@ export class BotMatter {
     if (!this.isConfigured()) return { ok: false, code: 'matter-unavailable' }
     let client: MatterClient
     try {
-      client = await this.getClient()
+      client = await this.getOwnerClient()
     } catch (error) {
       const mapped = this.mapMatterError(error)
       if (mapped.code === BOT_ERROR_CODES.forbidden) return { ok: false, code: 'forbidden' }

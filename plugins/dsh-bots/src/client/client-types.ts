@@ -52,7 +52,7 @@ export type WorkerOpenResult = 'opened' | 'no-session' | 'failed'
 
 /** Result of creating a Bot. */
 export type CreateBotResult =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly bot?: BotSummaryDto }
   | { readonly ok: false; readonly code: string }
 
 /** Result of archiving a Bot from the ⋯ menu. */
@@ -92,8 +92,6 @@ export interface RailListInjected {
   ui?: BotsUiStore
   /** Currently selected Bot id (mirrors `ui.selectedBotId`). */
   selectedBotId?: string
-  /** Whether the deletable sample layer is answering reads. */
-  fixture?: boolean
   loadWorkerRuns?: (options?: ListWorkerRunsOptionsDto) => Promise<RemoteOutcome<readonly WorkerRunDto[]>>
   readBotDetail?: (botId: string) => Promise<RemoteOutcome<BotDetailDto>>
   saveBot?: (request: UpdateBotRequestDto) => Promise<RemoteOutcome<BotDetailDto>>

@@ -1194,31 +1194,6 @@ function modelActivityTags(model: ModelView, t: Translate): string[] {
   return tags
 }
 
-function modelMetaLine(model: ModelView, balanceRow: BalanceRowView | undefined, t: Translate): string | undefined {
-  const parts: string[] = []
-  const price = model.commercial?.price
-  if (price !== undefined) {
-    const priceParts = [
-      t("model_price_input", { value: formatRate(price.input, price.currency) }),
-      t("model_price_output", { value: formatRate(price.output, price.currency) }),
-    ]
-    if (price.cacheRead !== undefined) priceParts.push(t("model_price_cache", { value: formatRate(price.cacheRead, price.currency) }))
-    parts.push(`${priceParts.join(" · ")} ${t("model_price_per_m")}`)
-  }
-  const allowance = modelPlanAllowance(model, balanceRow)
-  if (allowance !== undefined) {
-    if (allowance.unit === "list_price_usd") {
-      parts.push(t("model_plan_token_pass", { amount: formatMultiplier(allowance.amount) }))
-    } else {
-      parts.push(t("model_plan_allowance", { amount: formatMultiplier(allowance.amount) }))
-    }
-    if (allowance.unit === "allowance_usd" && allowance.usedMicros !== undefined) {
-      parts.push(t("model_plan_used", { value: formatMicros(allowance.usedMicros, "USD") }))
-    }
-  }
-  return parts.length === 0 ? undefined : parts.join(" · ")
-}
-
 function providerPlanSummary(row: BalanceRowView | undefined, t: Translate): string | undefined {
   if (row?.billingMode !== "plan") return undefined
   const parts: string[] = []
@@ -1294,7 +1269,7 @@ function SelectControl(props: {
   )
 }
 
-const MODEL_ROW_HEIGHT = 66
+const MODEL_ROW_HEIGHT = 52
 
 /** Lightweight windowed renderer for model rows inside one expanded group. */
 function VirtualModelList(props: {
@@ -1487,8 +1462,6 @@ function ModelsTab(props: {
                   listId={listId}
                   renderModel={(model) => {
                     const hidden = isModelHidden(model)
-                    const tags = modelActivityTags(model, t)
-                    const metaLine = modelMetaLine(model, balanceRow, t)
                     return (
                       <div key={model.id} className={css.modelRow} data-gateway-model={model.id}>
                         <button
@@ -1498,12 +1471,8 @@ function ModelsTab(props: {
                           aria-label={t("model_detail_open_label", { model: model.displayName })}
                           data-gateway-model-open={model.id}
                         >
-                          <span className={css.modelNameRow}>
-                            <span className={css.modelName}>{model.displayName}</span>
-                            {tags.map(tag => <span key={tag} className={css.modelTag}>{tag}</span>)}
-                          </span>
+                          <span className={css.modelName}>{model.displayName}</span>
                           <span className={css.modelId}>{model.id}</span>
-                          {metaLine === undefined ? null : <span className={css.modelMetaLine} data-gateway-model-meta={model.id}>{metaLine}</span>}
                         </button>
                         <div className={css.modelToggles}>
                           <Tooltip label={t("model_hidden_hint")} side="top" portal>

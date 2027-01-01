@@ -503,6 +503,7 @@
 .hoverSectionTitle { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 15px; }
 .hoverSection .hoverFacts { padding-bottom: 0; border-bottom: 0; }
 .hoverTags { display: flex; flex-wrap: wrap; gap: 4px; }
+.hoverNotice { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 15px; }
 .hoverCaps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .hoverCaps li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); }
 .hoverCapIcon { display: inline-flex; align-items: center; color: var(--dsw-alias-label-secondary); }

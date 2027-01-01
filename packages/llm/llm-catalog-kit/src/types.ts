@@ -83,6 +83,12 @@ export interface CatalogModelOffer {
   readonly free?: boolean
   readonly expiresAt?: string
   readonly tokenPass?: boolean
+  /** Lowest Command Code plan that can access the model. */
+  readonly minimumPlan?: string
+  /** Upstream notice shown with the model. */
+  readonly notice?: string
+  /** Upstream privacy flag (zero data retention). */
+  readonly zdr?: boolean
   /** Monthly model limit keyed by provider plan id. */
   readonly planLimits?: Readonly<Record<string, number>>
   readonly planUnit?: "allowance_usd" | "list_price_usd" | "credit" | "percent"

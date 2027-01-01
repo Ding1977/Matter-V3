@@ -1149,6 +1149,19 @@ function formatRate(rate: number, currency: string): string {
   return `${currency} ${trimmed}`
 }
 
+function planLabelOf(planId: string): string {
+  const labels: Readonly<Record<string, string>> = {
+    "individual-go": "Go",
+    "individual-goat": "GOAT",
+    "individual-pro": "Pro",
+    "individual-provider": "Provider",
+    "individual-max": "Max",
+    "individual-ultra": "Ultra",
+    "teams-pro": "Teams Pro",
+  }
+  return labels[planId] ?? planId.replace(/^individual-/, "")
+}
+
 function maxPeakMultiplier(model: ModelView): number | undefined {
   const values = [
     ...(model.commercial?.offer?.peakWindows ?? []).map(window => window.multiplier),
@@ -1169,6 +1182,9 @@ function modelActivityTags(model: ModelView, t: Translate): string[] {
   if (offer.beta === true) tags.push(t("model_tag_beta"))
   if (offer.free === true) tags.push(t("model_tag_free"))
   if (offer.tokenPass === true) tags.push(t("model_tag_token_pass"))
+  if (offer.minimumPlan !== undefined && offer.minimumPlan !== "individual-go") {
+    tags.push(t("model_tag_min_plan", { plan: planLabelOf(offer.minimumPlan) }))
+  }
   if (offer.expiresAt !== undefined) tags.push(t("model_tag_expiring"))
   const peak = maxPeakMultiplier(model)
   if (peak !== undefined && peak > 1) tags.push(t("model_tag_peak", { value: formatMultiplier(peak) }))
@@ -1560,7 +1576,8 @@ function ModelHoverPanel(props: {
     ? t("model_plan_used", { value: formatMicros(allowance.usedMicros, "USD") })
     : undefined
   const hasPriceSection = price !== undefined || tierLabels.length > 0 || windowLabels.length > 0
-  const hasPlanSection = planText !== undefined || usedText !== undefined || (model.commercial?.offer?.listPriceMultiplier ?? 0) > 1
+  const minimumPlan = model.commercial?.offer?.minimumPlan
+  const hasPlanSection = planText !== undefined || usedText !== undefined || minimumPlan !== undefined || (model.commercial?.offer?.listPriceMultiplier ?? 0) > 1
   const caps = [
     { key: "image", label: t("model_cap_image"), icon: <IconEyeOutlineRegular size={14} />, on: input.includes("image") },
     { key: "pdf", label: t("model_cap_pdf"), icon: <IconDeliverDocRegular size={14} />, on: input.includes("pdf") || input.includes("file") },
@@ -1606,6 +1623,7 @@ function ModelHoverPanel(props: {
         <section className={css.hoverSection} data-gateway-hover-section="plan">
           <span className={css.hoverSectionTitle}>{t("model_hover_section_plan")}</span>
           <dl className={css.hoverFacts}>
+            {minimumPlan === undefined ? null : <div><dt>{t("model_hover_minimum_plan")}</dt><dd>{planLabelOf(minimumPlan)}</dd></div>}
             {planText === undefined ? null : <div><dt>{t("model_hover_plan")}</dt><dd>{planText}</dd></div>}
             {usedText === undefined ? null : <div><dt>{t("model_hover_used")}</dt><dd>{usedText}</dd></div>}
             {(model.commercial?.offer?.listPriceMultiplier ?? 0) > 1 ? (
@@ -1620,6 +1638,9 @@ function ModelHoverPanel(props: {
           <div className={css.hoverTags}>
             {activityTags.map(tag => <span key={tag} className={css.modelTag}>{tag}</span>)}
           </div>
+          {model.commercial?.offer?.notice === undefined ? null : (
+            <span className={css.hoverNotice}>{model.commercial.offer.notice}</span>
+          )}
         </section>
       )}
       <section className={css.hoverSection} data-gateway-hover-section="capabilities">

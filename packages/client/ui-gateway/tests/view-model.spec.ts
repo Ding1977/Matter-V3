@@ -449,6 +449,13 @@ describe("model commercial view", () => {
     expect(modelPlanAllowance(vercel, vercelBalance.providers[0])).toEqual({
       planKey: "token-pass-plus", amount: 100, unit: "list_price_usd",
     })
+    const cc = toModelView({
+      id: "commandcode/x/y", provider: "commandcode", model: "x/y", name: "Model Y",
+      commercial: { offer: { minimumPlan: "individual-pro", notice: "shared capacity", zdr: true, free: true } },
+    })
+    expect(cc.commercial?.offer).toMatchObject({
+      minimumPlan: "individual-pro", notice: "shared capacity", zdr: true, free: true,
+    })
   })
 })
 

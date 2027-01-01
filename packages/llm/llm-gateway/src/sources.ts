@@ -398,6 +398,24 @@ function commandCodeClientIndex(body: unknown): Map<string, CommandCodeClientEnt
   return index
 }
 
+function commandCodeOfferOf(rich: CommandCodeClientEntry | undefined): CatalogModelOffer | undefined {
+  if (rich === undefined) return undefined
+  const record = rich as Record<string, unknown>
+  const display = recordValue(record.display)
+  const badge = stringOf(display?.badge)
+  const notice = stringOf(display?.notice)
+  const minimumPlan = stringOf(record.minimumPlan)
+  const free = badge === "free" ? true : undefined
+  const zdr = typeof record.zdr === "boolean" ? record.zdr : undefined
+  if (free === undefined && notice === undefined && minimumPlan === undefined && zdr === undefined) return undefined
+  return {
+    ...(free === undefined ? {} : { free }),
+    ...(notice === undefined ? {} : { notice }),
+    ...(minimumPlan === undefined ? {} : { minimumPlan }),
+    ...(zdr === undefined ? {} : { zdr }),
+  }
+}
+
 function parseCommandCodeModels(body: unknown, client?: unknown): CatalogModel[] {
   const data = (body as { data?: unknown } | null)?.data
   if (!Array.isArray(data)) throw new Error("Command Code model listing has no data array")
@@ -415,13 +433,21 @@ function parseCommandCodeModels(body: unknown, client?: unknown): CatalogModel[]
     const maxTokens = numberOf(rich?.maxOutputTokens)
     const input = modalitiesOf(rich?.inputModalities)
     const reasoning = reasoningFromLevels(rich?.reasoningEfforts)
-    const pricing = rich?.pricing
+    const pricing = rich?.pricing as (NonNullable<CommandCodeClientEntry["pricing"]> & { readonly cacheWriteCost?: unknown }) | undefined
     const inputPrice = pricing === undefined ? undefined : decimalOf(pricing.inputCost)
     const outputPrice = pricing === undefined ? undefined : decimalOf(pricing.outputCost)
     const cacheRead = pricing === undefined ? undefined : decimalOf(pricing.cacheReadCost)
+    const cacheWrite = pricing === undefined ? undefined : decimalOf(pricing.cacheWriteCost)
     const cost: CatalogCost | undefined = inputPrice !== undefined && outputPrice !== undefined
-      ? { input: inputPrice, output: outputPrice, ...(cacheRead === undefined ? {} : { cacheRead }), currency: "USD" }
+      ? {
+          input: inputPrice,
+          output: outputPrice,
+          ...(cacheRead === undefined ? {} : { cacheRead }),
+          ...(cacheWrite === undefined ? {} : { cacheWrite }),
+          currency: "USD",
+        }
       : undefined
+    const offer = commandCodeOfferOf(rich)
     const description = stringOf(rich?.display?.description)
     models.push(withFactsHash({
       provider: "commandcode",
@@ -438,6 +464,7 @@ function parseCommandCodeModels(body: unknown, client?: unknown): CatalogModel[]
       ...(input === undefined ? {} : { inputModalities: input }),
       ...(reasoning === undefined ? {} : { reasoning }),
       ...(cost === undefined ? {} : { cost }),
+      ...(offer === undefined ? {} : { offer }),
     }))
   }
   if (models.length === 0) throw new Error("Command Code model listing has no chat-completions models")

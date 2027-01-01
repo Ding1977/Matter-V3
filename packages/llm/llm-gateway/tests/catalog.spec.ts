@@ -48,8 +48,10 @@ function liveFetch(state: { failCommandCode?: boolean; calls: { url: string; hea
           inputModalities: ["text", "image"],
           maxOutputTokens: 250_000,
           reasoningEfforts: ["low", "high"],
-          pricing: { inputCost: 0.1, outputCost: 0.2, cacheReadCost: 0.01 },
-          display: { description: "client view" },
+          minimumPlan: "individual-goat",
+          zdr: true,
+          pricing: { inputCost: 0.1, outputCost: 0.2, cacheReadCost: 0.01, cacheWriteCost: 0.02 },
+          display: { description: "client view", badge: "free", notice: "shared capacity" },
         }],
       })
     }
@@ -167,7 +169,13 @@ describe("gateway catalog", () => {
       const cc = entries.find((entry) => entry.id === "commandcode/deepseek/deepseek-v4.1-flash")!
       expect(cc.reasoning_efforts).toEqual({ low: "low", high: "high" })
       expect(cc.reasoningEfforts).toEqual({ low: "low", high: "high" })
-      expect(cc.cost).toMatchObject({ input: 0.1, output: 0.2, cacheRead: 0.01, currency: "USD" })
+      expect(cc.cost).toMatchObject({ input: 0.1, output: 0.2, cacheRead: 0.01, cacheWrite: 0.02, currency: "USD" })
+      expect(gateway.gateway.catalog.rowOf("commandcode", "deepseek/deepseek-v4.1-flash")?.offer).toMatchObject({
+        free: true,
+        notice: "shared capacity",
+        minimumPlan: "individual-goat",
+        zdr: true,
+      })
 
       const zai = entries.find((entry) => entry.id === "zai/glm-5.4")!
       expect(zai.reasoning_efforts).toEqual({ low: "low", medium: "medium", high: "high", max: "max" })

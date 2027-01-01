@@ -49,6 +49,9 @@ export interface ModelOfferView {
   readonly free?: boolean
   readonly expiresAt?: string
   readonly tokenPass?: boolean
+  readonly minimumPlan?: string
+  readonly notice?: string
+  readonly zdr?: boolean
   readonly planLimits?: Readonly<Record<string, number>>
   readonly planUnit?: string
   readonly peakWindows?: readonly { readonly label: string; readonly multiplier: number }[]
@@ -408,6 +411,9 @@ function modelOfferOf(raw: unknown): ModelOfferView | undefined {
   })
   const expiresAt = textOf(row.expiresAt).trim()
   const planUnit = textOf(row.planUnit).trim()
+  const minimumPlan = textOf(row.minimumPlan).trim()
+  const notice = textOf(row.notice).trim()
+  const zdrRaw = row.zdr
   const listPriceMultiplier = numberOrUndefined(row.listPriceMultiplier)
   return {
     ...(booleanOr(row.featured, false) ? { featured: true } : {}),
@@ -415,6 +421,9 @@ function modelOfferOf(raw: unknown): ModelOfferView | undefined {
     ...(booleanOr(row.free, false) ? { free: true } : {}),
     ...(expiresAt === "" ? {} : { expiresAt }),
     ...(booleanOr(row.tokenPass, false) ? { tokenPass: true } : {}),
+    ...(minimumPlan === "" ? {} : { minimumPlan }),
+    ...(notice === "" ? {} : { notice }),
+    ...(typeof zdrRaw === "boolean" ? { zdr: zdrRaw } : {}),
     ...(Object.keys(planLimits).length === 0 ? {} : { planLimits }),
     ...(planUnit === "" ? {} : { planUnit }),
     ...(peakWindows === undefined || peakWindows.length === 0 ? {} : { peakWindows }),

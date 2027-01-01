@@ -72,6 +72,8 @@ export interface SchedulerConfig {
 export interface MatterConfig {
   baseUrl?: string
   credentialRef: string
+  /** Owner-style PAT reference for owner-only Matter writes (`answerAsk`); falls back to `credentialRef`. */
+  ownerCredentialRef: string
   workspaceId?: string
   eventsPath: string
   pollFallbackMs: number
@@ -253,6 +255,8 @@ export const Config: Schema<Config> = Schema.object({
       .description('Matter base URL; empty disables Matter binding and runs locally.'),
     credentialRef: Schema.string().default('MATTER_BOT_PAT')
       .description('Credential reference for the Matter Bot PAT; the secret itself is never stored in config.'),
+    ownerCredentialRef: Schema.string().default('MATTER_TOKEN')
+      .description('Credential reference for the local owner Matter PAT used by owner-only writes (answerAsk); falls back to credentialRef when unavailable.'),
     workspaceId: Schema.string().default('')
       .description('Optional Matter workspace id.'),
     eventsPath: Schema.string().default('/api/v1/events')

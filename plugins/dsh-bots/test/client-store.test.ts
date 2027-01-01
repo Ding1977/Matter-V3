@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { BotsStore, startRefreshLoop, type BotsRemoteApi, type RemoteOutcome } from '../src/client/bots-store.ts'
-import type { BotDetailDto, BotSummaryDto, BotsSnapshotDto, WorkerRunDto } from '../src/shared/remote-types.ts'
+import type { BotDetailDto, BotSummaryDto, BotsSnapshotDto, IssueSecondaryStateDto, WorkerRunDto } from '../src/shared/remote-types.ts'
 
 const ok = <T>(value: T): RemoteOutcome<T> => ({ ok: true, value })
 const fail = <T>(code: string, message?: string): RemoteOutcome<T> => ({ ok: false, error: { code, message } })
@@ -267,7 +267,6 @@ test('issue states: listIssueStates populates state; missing method stays empty 
   const s1 = store.getSnapshot()
   assert.equal(s1.issueStatesStatus, 'idle')
   assert.deepEqual(s1.issueStates ?? [], [])
-  assert.equal(s1.fixtureActive, false)
   store.detach()
 
   const states = [{
@@ -284,7 +283,6 @@ test('issue states: listIssueStates populates state; missing method stays empty 
   assert.equal(s2.issueStatesStatus, 'ready')
   assert.deepEqual(s2.issueStates ?? [], states)
   assert.equal(s2.issueStatesUpdatedAt, 1000)
-  assert.equal(s2.fixtureActive, false)
   store2.detach()
 })
 
@@ -309,86 +307,39 @@ test('issue states: listIssueStates failure reports an error code and keeps the 
   store.detach()
 })
 
-test('fixture layer: active only with switch on AND unwired Remote; answers flow through sessionStorage', async () => {
-  const local = new Map<string, string>()
-  const session = new Map<string, string>()
-  const localStorageFace = { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => { local.set(k, v) } }
-  const sessionStorageFace = { getItem: (k: string) => session.get(k) ?? null, setItem: (k: string, v: string) => { session.set(k, v) } }
+test('answerAsk goes through the real Remote, refreshes issue states on success, and reports unavailable without the method', async () => {
   const fixture = makeApi()
-  const now = 1_700_000_000_000
-
-  // Switch off: no sample data even though the Remote is unwired.
-  const off = new BotsStore({ now: () => now, localStorage: localStorageFace, sessionStorage: sessionStorageFace })
-  off.attach(fixture.api)
-  await flush()
-  assert.equal(off.getSnapshot().fixtureActive, false)
-  assert.deepEqual(off.getSnapshot().issueStates ?? [], [])
-  assert.equal(off.getSnapshot().snapshot?.bots.length, 0) // the Remote's real (empty) snapshot, not samples
-  const offAnswer = await off.answerAsk({ requestId: 'r', issueId: 'ISS-201', askId: 'a-1' })
-  assert.equal(offAnswer.ok, false)
-  off.detach()
-
-  // Switch on + unwired Remote: sample snapshot + 4 rows.
-  local.set('matter.bots.uiFixture.v1', '1')
-  const on = new BotsStore({ now: () => now, localStorage: localStorageFace, sessionStorage: sessionStorageFace })
-  on.attach(fixture.api)
-  await flush()
-  const state = on.getSnapshot()
-  assert.equal(state.fixtureActive, true)
-  assert.equal(state.status, 'ready')
-  assert.deepEqual(state.snapshot?.bots.map(bot => bot.name), ['vela', 'linmo', '验收 Bot'])  // fixture Remote snapshot is empty in this mock
-  assert.equal(state.issueStates?.length, 4)
-  assert.equal(state.issueStatesStatus, 'ready')
-  assert.equal(state.issueStates?.[0]?.ask?.askId, 'a-1')
-
-  // answerAsk through the fixture removes the ask from ISS-201 and persists.
-  const answered = await on.answerAsk({ requestId: 'req-1', issueId: 'ISS-201', askId: 'a-1', choices: ['thu'] })
-  assert.deepEqual(answered, { ok: true, value: { ok: true, answeredAt: now } })
-  const afterAnswer = on.getSnapshot().issueStates ?? []
-  assert.equal(afterAnswer[0]?.state, 'working')
-  assert.equal(afterAnswer[0]?.ask, undefined)
-  const again = await on.answerAsk({ requestId: 'req-2', issueId: 'ISS-201', askId: 'a-1' })
-  assert.deepEqual(again, { ok: true, value: { ok: false, code: 'ask-already-answered' } })
-  on.detach()
-
-  // Switch on but Remote has the new methods: no fixture (real path wins).
+  let states: IssueSecondaryStateDto[] = [{
+    issueId: 'ISS-201', issueTitle: '整理发版清单', botId: 'b1', botName: 'alpha', state: 'needs_you', since: 10,
+    ask: { askId: 'a-1', question: '周四还是周五？', options: [{ key: 'thu', label: '周四' }], askedAt: 10 },
+  }]
+  const answeredRequests: unknown[] = []
   const wired: BotsRemoteApi = {
     ...fixture.api,
-    listIssueStates: async () => ok([]),
-    answerAsk: async () => ok({ ok: true, answeredAt: 1 }),
+    listIssueStates: async () => ok(states),
+    answerAsk: async (request) => {
+      answeredRequests.push(request)
+      states = [{ issueId: 'ISS-201', issueTitle: '整理发版清单', botId: 'b1', botName: 'alpha', state: 'working' as const, since: 20 }]
+      return ok({ ok: true, answeredAt: 20 })
+    },
   }
-  local.delete('matter.bots.uiFixture.v1')
-  local.set('matter.bots.uiFixture.v1', '1')
-  const real = new BotsStore({ now: () => now, localStorage: localStorageFace, sessionStorage: sessionStorageFace })
-  real.attach(wired)
+  const store = new BotsStore({ now: () => 1000 })
+  store.attach(wired)
   await flush()
-  assert.equal(real.getSnapshot().fixtureActive, false)
-  assert.deepEqual(real.getSnapshot().issueStates ?? [], [])
-  assert.equal(real.getSnapshot().snapshot?.bots.length, 0)
-  const realAnswer = await real.answerAsk({ requestId: 'req-3', issueId: 'ISS-1', askId: 'x' })
-  assert.deepEqual(realAnswer, { ok: true, value: { ok: true, answeredAt: 1 } })
-  real.detach()
-})
-
-test('fixture aged path: ?fixtureAged=1 makes the sample ask 3 days old through the store, and clearing it restores 2h', async () => {
-  const local = new Map<string, string>([['matter.bots.uiFixture.v1', '1']])
-  const session = new Map<string, string>()
-  const localStorageFace = { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => { local.set(k, v) } }
-  const sessionStorageFace = { getItem: (k: string) => session.get(k) ?? null, setItem: (k: string, v: string) => { session.set(k, v) } }
-  const now = 1_700_000_000_000
-  const fixture = makeApi()
-  let aged = true
-  const store = new BotsStore({ now: () => now, localStorage: localStorageFace, sessionStorage: sessionStorageFace, fixtureAged: () => aged })
-  store.attach(fixture.api)
-  await flush()
-  const first = store.getSnapshot().issueStates?.[0]
-  assert.equal(first?.issueId, 'ISS-201')
-  assert.equal(now - (first?.ask?.askedAt ?? 0), 3 * 86_400_000)
-  assert.equal(store.getSnapshot().fixtureActive, true)
-  // Turning the probe off returns the 2h sample without changing the switch.
-  aged = false
-  await store.refreshIssueStates()
-  const second = store.getSnapshot().issueStates?.[0]
-  assert.equal(now - (second?.ask?.askedAt ?? 0), 2 * 3_600_000)
+  assert.equal(store.getSnapshot().issueStates?.[0]?.state, 'needs_you')
+  const request = { requestId: 'req-1', issueId: 'ISS-201', askId: 'a-1', choices: ['thu'] }
+  const outcome = await store.answerAsk(request)
+  assert.deepEqual(outcome, { ok: true, value: { ok: true, answeredAt: 20 } })
+  assert.deepEqual(answeredRequests, [request])
+  assert.equal(store.getSnapshot().issueStates?.[0]?.state, 'working')
+  assert.equal(store.getSnapshot().issueStates?.[0]?.ask, undefined)
   store.detach()
+
+  const unwired = new BotsStore()
+  unwired.attach(fixture.api)
+  await flush()
+  const missing = await unwired.answerAsk(request)
+  assert.equal(missing.ok, false)
+  assert.equal(!missing.ok && missing.error.code, 'remote-unavailable')
+  unwired.detach()
 })

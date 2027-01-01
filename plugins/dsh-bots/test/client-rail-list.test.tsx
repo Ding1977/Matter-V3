@@ -129,11 +129,10 @@ test('BotsRailList summary bar shows running / needs-you counts only when > 0 an
   assert.equal(none.q('[data-summary-needs-you]'), null)
 })
 
-test('BotsRailList fixture badge appears only when the sample layer is active', async () => {
-  const shown = await track(await mountWorkspace(<BotsRailList {...railProps(readyState({ fixtureActive: true }), { fixture: true }).props} />))
-  assert.equal(shown.q('[data-bots-fixture-badge]')?.textContent, '样例数据 · 未接后端')
-  const hidden = await track(await mountWorkspace(<BotsRailList {...railProps(readyState()).props} />))
-  assert.equal(hidden.q('[data-bots-fixture-badge]'), null)
+test('BotsRailList never renders a sample-data badge after fixture removal', async () => {
+  const h = await track(await mountWorkspace(<BotsRailList {...railProps(readyState()).props} />))
+  assert.equal(h.q('[data-bots-fixture-badge]'), null)
+  assert.equal(h.container.textContent?.includes('样例数据'), false)
 })
 
 test('BotsRailList ⋯ menu: settings opens the drawer, channel links opens the overlay, archive confirms then archives', async () => {
@@ -226,16 +225,17 @@ test('BotsRailList English copy renders without CJK text', async () => {
   assert.equal(/[\u3400-\u9fff]/.test(enView.q('[data-bots-row-menu]')?.textContent ?? ''), false)
 })
 
-test('BotsRailList create dialog submits the validated folder and refreshes', async () => {
-  const calls = { creates: [] as Array<[string, string | undefined]>, refreshes: 0 }
+test('BotsRailList create dialog submits the validated folder, toasts, refreshes and opens the created Bot chat', async () => {
+  const calls = { creates: [] as Array<[string, string | undefined]>, refreshes: 0, chats: [] as string[] }
   const obs = { getSnapshot: () => readyState(), subscribe: () => () => {} }
+  const createdBot = { id: 'g1', name: 'Gamma' }
   const h = await track(await mountWorkspace(
     <BotsRailList
       useBots={((selector: (s: BotsStoreState) => unknown) => selector(obs.getSnapshot())) as unknown as BotsRailListProps['useBots']}
       t={createTranslator(zh)}
-      openBotChat={async () => ({ ok: true })}
+      openBotChat={async (bot) => { calls.chats.push(bot.id); return { ok: true } }}
       openWorker={() => 'opened'}
-      createBot={async (name, folder) => { calls.creates.push([name, folder]); return { ok: true } }}
+      createBot={async (name, folder) => { calls.creates.push([name, folder]); return { ok: true, bot: createdBot } }}
       refreshBots={() => { calls.refreshes += 1 }}
       openBotSettings={() => {}}
       hooks={{ bots: obs as never }}
@@ -251,4 +251,6 @@ test('BotsRailList create dialog submits the validated folder and refreshes', as
   await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0) }) })
   assert.deepEqual(calls.creates, [['Gamma', 'gamma-bot']])
   assert.equal(calls.refreshes, 1)
+  assert.deepEqual(calls.chats, ['g1'])
+  assert.equal(h.q('[data-dsh-bots-rail-toast]')?.textContent, '已创建 Bot「Gamma」')
 })

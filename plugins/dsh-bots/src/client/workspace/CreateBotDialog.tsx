@@ -14,7 +14,7 @@ export interface CreateBotDialogProps {
   readonly t: Translate
   readonly onSubmit: (name: string, folder?: string) => Promise<CreateBotResult>
   readonly onClose: () => void
-  readonly onCreated: (name: string) => void
+  readonly onCreated: (name: string, result: Extract<CreateBotResult, { readonly ok: true }>) => void
 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/
@@ -67,7 +67,7 @@ export function CreateBotDialog({ t, onSubmit, onClose, onCreated }: CreateBotDi
       const result = await onSubmit(trimmed, trimmedFolder === '' ? undefined : trimmedFolder)
       if (result.ok) {
         setSubmitting(false)
-        onCreated(trimmed)
+        onCreated(trimmed, result)
         return
       }
       setError(result.code === 'remote-unavailable'

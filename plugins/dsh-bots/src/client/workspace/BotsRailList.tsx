@@ -5,8 +5,7 @@
  * Whole-row click opens that Bot's chat in the main column; each row keeps
  * one 「⋯」 button opening the shared `BotRowMenu`. Above the list: the create
  * button and search; when there is work, a summary bar with 「在跑 N」 and
- * 「等我拍板 N」 counters (clicking opens the matching main-column panel) and,
- * only while the deletable sample layer is active, a 「样例数据」 badge. Every
+ * 「等我拍板 N」 counters (clicking opens the matching main-column panel). Every
  * value comes from the Host snapshot / secondary issue states; loading /
  * error / empty states never fabricate rows.
  */
@@ -34,7 +33,7 @@ import css from './BotsWorkspace.module.css'
 /** Render the Bots list column for the `dsh-bots` rail entry. */
 export function BotsRailList({
   useBots, t, createBot, refreshBots, openBotChat, openBotSettings, openAgentChannels, openPanel,
-  archiveBot, selectedBotId, onOpenChannelLinks, fixture, ui,
+  archiveBot, selectedBotId, onOpenChannelLinks, ui,
 }: BotsRailListProps) {
   const state: BotsStoreState = useBots(snapshot => snapshot)
   const [query, setQuery] = useState('')
@@ -58,6 +57,14 @@ export function BotsRailList({
   const counts = useMemo(() => deriveIssueStateCounts(state.issueStates ?? []), [state.issueStates])
   const sorted = visible
 
+  const showNotice = (text: string, tone: 'success' | 'error'): void => {
+    setArchiveSeq((seq) => {
+      const next = seq + 1
+      setArchiveNotice({ seq: next, text, tone })
+      return next
+    })
+  }
+
   const doArchive = async (bot: BotSummaryDto): Promise<void> => {
     setArchiving(bot.id)
     let result: { readonly ok: boolean; readonly code?: string }
@@ -68,12 +75,11 @@ export function BotsRailList({
     } catch (error: unknown) {
       result = { ok: false, code: error instanceof Error ? error.message : 'failed' }
     }
-    setArchiveSeq(seq => seq + 1)
     if (result.ok) {
       markBotArchived(bot.id)
-      setArchiveNotice({ seq: archiveSeq + 1, text: t('bots.archived', { name: bot.name }), tone: 'success' })
+      showNotice(t('bots.archived', { name: bot.name }), 'success')
     } else {
-      setArchiveNotice({ seq: archiveSeq + 1, text: t('bots.menu.archiveFailed', { code: result.code ?? 'load-failed' }), tone: 'error' })
+      showNotice(t('bots.menu.archiveFailed', { code: result.code ?? 'load-failed' }), 'error')
     }
     setArchiving(undefined)
     refreshBots()
@@ -123,12 +129,6 @@ export function BotsRailList({
           />
         </div>
       </header>
-
-      {(fixture === true || state.fixtureActive === true) && (
-        <div className={css.fixtureBadge} data-bots-fixture-badge="">
-          {t('bots.fixtureBadge')}
-        </div>
-      )}
 
       {state.status === 'unavailable' ? (
         <div className={`${css.state} ${css.stateError}`} role="alert" data-rail-state="unavailable">
@@ -249,7 +249,12 @@ export function BotsRailList({
           t={t}
           onSubmit={createBot}
           onClose={() => { setCreateOpen(false) }}
-          onCreated={() => { setCreateOpen(false); refreshBots() }}
+          onCreated={(name, result) => {
+            setCreateOpen(false)
+            showNotice(t('bots.created', { name }), 'success')
+            refreshBots()
+            if (result.bot !== undefined) void openBotChat(result.bot)
+          }}
         />
       )}
       {notice !== undefined && (

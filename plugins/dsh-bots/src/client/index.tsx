@@ -32,7 +32,7 @@ import type { BotsPanelView } from './ui-store.ts'
 import { markBotArchived } from './archive-state.ts'
 import { registerBotsDetailBlocks, type BotsDetailBlockHost } from './workspace/BotsDetailBlocks.tsx'
 import { NotificationsTrailing } from './workspace/NotificationsTrailing.tsx'
-import { BotsUiStore } from './ui-store.ts'
+import { BotsUiStore, browserSelectionStorage } from './ui-store.ts'
 
 /** Cordis plugin label / module id. */
 export const name = 'dsh-bots'
@@ -248,8 +248,8 @@ function attachBotsRemote(ctx: ClientContext, store: BotsStore): void {
   })
 }
 
-function createBotResult(outcome: Awaited<ReturnType<BotsStore['createBot']>>): { ok: true } | { ok: false; code: string } {
-  if (outcome.ok) return { ok: true }
+function createBotResult(outcome: Awaited<ReturnType<BotsStore['createBot']>>): { ok: true; bot?: import('../shared/remote-types.ts').BotSummaryDto } | { ok: false; code: string } {
+  if (outcome.ok) return { ok: true, bot: outcome.value }
   return { ok: false, code: outcome.error.code ?? 'load-failed' }
 }
 
@@ -398,7 +398,7 @@ export function apply(ctx: ClientContext, config?: ClientSyncedConfig | unknown)
     ? ctx.locale.bind(SIDEBAR_NS)
     : (key: string): string => key
 
-  const uiStore = new BotsUiStore()
+  const uiStore = new BotsUiStore(browserSelectionStorage())
   ctx.effect(() => () => { uiStore.reset() }, 'dsh-bots: ui store')
   const callbacks = callbacksOf(ctx, store, uiStore)
 

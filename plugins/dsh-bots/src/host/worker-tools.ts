@@ -12,18 +12,20 @@
  * owned by the calling Bot Home session; outputs are bounded.
  */
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import {
-  defineTool,
-  ToolArgsError,
-  ToolContextUnavailableError,
-  type ParameterSchemaSpec as PS,
-  type ToolRunContext,
-  type ValueSchemaSpec as VS,
-} from '@deepseek-ai/dsh-tools'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import type { BotsStore } from './store.ts'
 import type { BotToolDefinition } from './tool-types.ts'
+import {
+  authoredTool,
+  integer,
+  obj,
+  parseArgs,
+  renderJson,
+  req,
+  requireCallerBot as requireToolCallerBot,
+  str,
+} from './tool-support.ts'
 import { WORKER_ADAPTER_KINDS, type WorkerAdapterKind } from './worker-types.ts'
 import { WorkerRunError, type WorkerRunRecord, type WorkerRuns } from './worker.ts'
 
@@ -55,59 +57,13 @@ async function withWorkerErrors<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-function parseArgs<T>(schema: z.ZodType<T>, raw: unknown): T {
-  const checked = schema.safeParse(raw)
-  if (!checked.success) {
-    throw new ToolArgsError(checked.error.issues.map(issue => `${issue.path.join('.') || 'arguments'}: ${issue.message}`))
-  }
-  return checked.data
+function workerToolError(code: string, message: string, details?: unknown): WorkerToolError {
+  return new WorkerToolError(code, message, details)
 }
 
-function agentSessionId(exec: ToolRunContext): string | undefined {
-  const agent = exec.agent as { readonly id?: unknown; readonly session?: { readonly id?: unknown } } | undefined
-  if (agent === undefined) return undefined
-  const fromSession = agent.session?.id
-  if (typeof fromSession === 'string' && fromSession.length > 0) return fromSession
-  return typeof agent.id === 'string' && agent.id.length > 0 ? agent.id : undefined
+async function requireCallerBot(store: BotsStore, exec: Parameters<typeof requireToolCallerBot>[1]): Promise<string> {
+  return (await requireToolCallerBot(store, exec, { label: 'worker tools', error: workerToolError })).botId
 }
-
-async function requireCallerBot(store: BotsStore, exec: ToolRunContext): Promise<string> {
-  if (exec.agent === undefined) {
-    throw new ToolContextUnavailableError('worker tools require an Agent session')
-  }
-  const sessionId = agentSessionId(exec)
-  if (sessionId === undefined) {
-    throw new WorkerToolError('bots/forbidden', 'worker tools operate only in a Bot Home session', { reason: 'not-a-bot-session' })
-  }
-  const botId = await store.botIdForHomeSession(sessionId)
-  if (botId === undefined) {
-    throw new WorkerToolError('bots/forbidden', 'worker tools operate only in a Bot Home session', { reason: 'not-a-bot-session' })
-  }
-  return botId
-}
-
-const str = (description?: string): VS => ({ type: 'string', ...(description === undefined ? {} : { description }) })
-const integer = (description?: string): VS => ({ type: 'integer', ...(description === undefined ? {} : { description }) })
-const req = <T extends VS>(value: T): T & { readonly required: true } => ({ ...value, required: true })
-const obj = (properties: Record<string, VS & { readonly required?: true }> = {}, description?: string): VS => ({
-  type: 'object',
-  properties: properties as PS,
-  additionalProperties: false,
-  ...(description === undefined ? {} : { description }),
-})
-
-function renderJson(_args: unknown, value: unknown): { type: 'text'; text: string }[] {
-  return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
-}
-
-type AuthoredTool = {
-  name: string
-  description: string
-  parameters: PS
-  output: { schema: VS; render(args: unknown, value: unknown): { type: 'text'; text: string }[] }
-  execute(args: unknown, exec: ToolRunContext): Promise<unknown>
-}
-const authoredTool = defineTool as unknown as (options: AuthoredTool) => BotToolDefinition
 
 const ADAPTER_ENUM = [...WORKER_ADAPTER_KINDS] as readonly WorkerAdapterKind[]
 

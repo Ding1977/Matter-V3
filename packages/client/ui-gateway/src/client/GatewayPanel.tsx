@@ -1593,7 +1593,12 @@ function ModelHoverPanel(props: {
               </>
             )}
             {tierLabels.length === 0 ? null : <div><dt>{t("model_hover_tiers")}</dt><dd>{tierLabels.join("；")}</dd></div>}
-            {windowLabels.length === 0 ? null : <div><dt>{t("model_hover_windows")}</dt><dd>{windowLabels.join("；")}</dd></div>}
+            {windowLabels.map((label, index) => (
+              <div key={label}>
+                <dt>{index === 0 ? t("model_hover_windows") : ""}</dt>
+                <dd>{label}</dd>
+              </div>
+            ))}
           </dl>
         </section>
       ) : null}

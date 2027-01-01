@@ -99,25 +99,6 @@ describe("openMatterDb ownership and layout", () => {
 })
 
 describe("transactions", () => {
-  it("commits a top-level write and notifies listeners with the outbox sequences", () => {
-    const db = open()
-    const seen: number[][] = []
-    const stop = db.onCommitted(seqs => seen.push([...seqs]))
-
-    db.transaction(tx => {
-      tx.outbox.append({ type: "issue/created", entityKind: "issue", entityId: "ISS-1", actorId: "owner", at: 1 })
-    })
-
-    expect(seen).toHaveLength(1)
-    expect(seen[0]).toHaveLength(1)
-    stop()
-    db.transaction(tx => {
-      tx.outbox.append({ type: "issue/created", entityKind: "issue", entityId: "ISS-2", actorId: "owner", at: 2 })
-    })
-    expect(seen).toHaveLength(1)
-    db.close()
-  })
-
   it("rolls the whole transaction back when the body throws", () => {
     const db = open()
     expect(() => db.transaction(tx => {
@@ -151,8 +132,6 @@ describe("transactions", () => {
 
   it("discards outbox rows written inside a rolled-back savepoint", () => {
     const db = open()
-    const seen: number[][] = []
-    db.onCommitted(seqs => seen.push([...seqs]))
 
     db.transaction(tx => {
       tx.outbox.append({ type: "issue/created", entityKind: "issue", entityId: "ISS-1", actorId: "owner", at: 1 })
@@ -166,8 +145,6 @@ describe("transactions", () => {
       }
     })
 
-    expect(seen).toHaveLength(1)
-    expect(seen[0]).toHaveLength(1)
     expect(db.transaction(tx => tx.outbox.head())).toBe(1)
     db.close()
   })
@@ -249,61 +226,6 @@ describe("repositories", () => {
     expect(all[1]?.ids).toEqual(["ISS-1", "ISS-2", "ISS-3"])
     expect(db.transaction(tx => tx.outbox.since(1))).toHaveLength(1)
     expect(db.transaction(tx => tx.outbox.head())).toBe(2)
-    db.close()
-  })
-})
-
-describe("search", () => {
-  it("matches Chinese inside a body with the trigram path", () => {
-    const db = open()
-    db.transaction(tx => {
-      tx.search.upsert({ entityKind: "document", entityId: "DOC-1", title: "架构", body: "重构计划与架构设计说明" })
-      tx.search.upsert({ entityKind: "document", entityId: "DOC-2", title: "无关", body: "完全不同的内容" })
-    })
-
-    const hits = db.transaction(tx => tx.search.search("架构设"))
-    expect(hits.map(hit => hit.entityId)).toEqual(["DOC-1"])
-    db.close()
-  })
-
-  it("falls back to substring scan for one- and two-character queries", () => {
-    const db = open()
-    db.transaction(tx => {
-      tx.search.upsert({ entityKind: "issue", entityId: "ISS-1", title: "登录", body: "登录页改造" })
-    })
-
-    expect(db.transaction(tx => tx.search.search("登录"))).toHaveLength(1)
-    expect(db.transaction(tx => tx.search.search("百"))).toHaveLength(0)
-    db.close()
-  })
-
-  it("filters by entity kind, replaces on re-upsert, and removes", () => {
-    const db = open()
-    db.transaction(tx => {
-      tx.search.upsert({ entityKind: "issue", entityId: "ISS-1", title: "架构评审", body: "正文" })
-      tx.search.upsert({ entityKind: "document", entityId: "DOC-1", title: "架构评审", body: "正文" })
-    })
-
-    expect(db.transaction(tx => tx.search.search("架构评审", { entityKind: "issue" }))).toHaveLength(1)
-
-    db.transaction(tx => {
-      tx.search.upsert({ entityKind: "issue", entityId: "ISS-1", title: "已改名", body: "正文" })
-    })
-    expect(db.transaction(tx => tx.search.search("架构评审", { entityKind: "issue" }))).toHaveLength(0)
-
-    db.transaction(tx => tx.search.remove("document", "DOC-1"))
-    expect(db.transaction(tx => tx.search.search("架构评审"))).toHaveLength(0)
-    db.close()
-  })
-
-  it("returns nothing for a blank query and escapes LIKE wildcards", () => {
-    const db = open()
-    db.transaction(tx => {
-      tx.search.upsert({ entityKind: "issue", entityId: "ISS-1", title: "100%", body: "完成度 100%" })
-    })
-
-    expect(db.transaction(tx => tx.search.search("   "))).toEqual([])
-    expect(db.transaction(tx => tx.search.search("0%"))).toHaveLength(1)
     db.close()
   })
 })

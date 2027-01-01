@@ -8,16 +8,10 @@
  */
 
 import { StorageError } from "@matter/storage"
+import type { RemoteFailure } from "@matter/matter-http-client"
 
 /** Protocol-neutral failure returned over any Matter transport. */
-export interface IdentityFailure {
-  /** Stable machine-routable failure code. */
-  readonly code: string
-  /** Human-readable detail; never parsed. */
-  readonly message: string
-  /** Structured detail fields carried beside the code. */
-  readonly details: Record<string, unknown>
-}
+export type IdentityFailure = RemoteFailure
 
 /** Raised for identity API authorization and validation failures. */
 export class IdentityError extends Error {

@@ -28,6 +28,7 @@
   "exclude": [
     "src/client/**",
     "test/client-ui.test.ts",
-    "test/locale.test.ts"
+    "test/locale.test.ts",
+    "test/primitives-client.ts"
   ]
 }

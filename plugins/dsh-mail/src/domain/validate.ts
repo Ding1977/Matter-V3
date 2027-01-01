@@ -17,8 +17,8 @@ export const LIMITS = {
   listLimit: 100,
 } as const
 
-export function invalid(message: string): never {
-  throw new MailError('invalid_request', message)
+export function invalid(message: string, detail?: unknown): never {
+  throw new MailError('invalid_request', message, detail)
 }
 
 export function requireText(value: unknown, field: string, max: number, required = false): string {
@@ -91,10 +91,27 @@ export function parseAddress(value: unknown): EmailAddress {
   return { name: requireText(a.name ?? '', 'name', LIMITS.displayName).trim(), address }
 }
 
+export function parseSubject(value: unknown): string {
+  if (typeof value !== 'string') invalid('subject must be a string', { field: 'subject', reason: 'format' })
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) invalid('subject contains control characters', { field: 'subject', reason: 'format' })
+  if (value.length > LIMITS.subject) invalid('subject is too long', { field: 'subject', reason: 'too_long' })
+  return value
+}
+
 export function parseAddresses(value: unknown, field: string): EmailAddress[] {
   if (value === undefined) return []
-  if (!Array.isArray(value) || value.length > LIMITS.recipients) invalid(`${field} must be a list of addresses`)
-  return value.map(parseAddress)
+  if (!Array.isArray(value) || value.length > LIMITS.recipients) invalid(`${field} must be a list of addresses`, { field, reason: 'format' })
+  return value.map(item => {
+    try {
+      return parseAddress(item)
+    } catch (error) {
+      if (error instanceof MailError && error.code === 'invalid_request') {
+        const reason = /too long/i.test(error.message) ? 'too_long' : 'format'
+        throw new MailError('invalid_request', error.message, { field, reason })
+      }
+      throw error
+    }
+  })
 }
 
 export function parseHost(value: unknown, field: string): string {

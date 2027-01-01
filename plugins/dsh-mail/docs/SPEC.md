@@ -58,11 +58,11 @@
 - **发送前审核**：显示实际 To/Cc/Bcc、附件、正文 HTML 预览与投递证据；提供确认入队、拒绝、查看当前草稿和显式投递排队邮件。确认不等于发送；`unknown` 只能由本人记录核对结果，界面不自动重发。助手提交的待审核请求在审核界面显示「助手请求」，本人可以确认（服务端只允许 owner 确认）。
 - **预览隐私**：草稿、审核快照与草稿阅读区的正文预览放入 `sandbox=""` 的 iframe，文档带 `default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'` CSP、`referrer=no-referrer`，且 `http(s)` 图片在预览 HTML 中不生成可加载 `src`，只保留阻止占位；发送路径的 HTML 仍按用户发送意图输出原图片地址。
 - **本地化**：全部可见文案（按钮、标题、错误映射、状态、占位符、预览标题、aria-label）来自 `mail` 命名空间字典；中英文 key 集合一致，无硬编码中文兜底。
-- **无障碍与长操作**：长同步、投递、AI 请求显示 `role="progressbar"`；AI 开关与助手权限使用 `role="switch"` 与 `aria-checked`；图标按钮带可访问名称和非 portal Tooltip；模态使用角色、`aria-modal`、Escape/Tab 焦点管理与焦点归还，并遵循 reduced-motion 与粗指针输入规则。
+- **无障碍与长操作**：长同步、投递、AI 请求显示 `role="progressbar"`；AI 开关与助手权限使用 `role="switch"` 与 `aria-checked`；图标按钮带可访问名称和官方 Tooltip（portal 到 body 固定层、视口适配、触屏不显示）；模态复用官方 `Modal`/`useModalLayer` 的角色、`aria-modal`、Escape/Tab 焦点管理与焦点归还，并遵循 reduced-motion 与粗指针输入规则。
 
 ## 6. 正文块树与邮件 HTML
 
-**真源与存储**：草稿正文以 `Block[]` 块树为唯一真源，存入 `drafts.blocks_json`；`body` 是由 `exportMarkdown(blocks)` 派生的纯文本投影。新建与更新可传可选 `blocks`；同时传 `blocks` 与 `body` 时以 `blocks` 为准。只传 `body` 的旧路径原样存文本并令 `blocks_json='[]'`；旧草稿与旧调用在读取、展示、发送时按空行分段转成段落块（段内换行转 `hardBreak`），不做批量迁移。更新可只带 `blocks`，复制草稿一并复制 `blocks_json`。块树契约与渲染器是插件内 `src/vendor/blocks/` 的 vendor 子集，不再依赖仓库外的 `@matter/*` 包。
+**真源与存储**：草稿正文以 `Block[]` 块树为唯一真源，存入 `drafts.blocks_json`；`body` 是由 `exportMarkdown(blocks)` 派生的纯文本投影。新建与更新可传可选 `blocks`；同时传 `blocks` 与 `body` 时以 `blocks` 为准。只传 `body` 的旧路径原样存文本并令 `blocks_json='[]'`；旧草稿与旧调用在读取、展示、发送时按空行分段转成段落块（段内换行转 `hardBreak`），不做批量迁移。更新可只带 `blocks`，复制草稿一并复制 `blocks_json`。块树契约与渲染器是插件内 `src/vendor/blocks/` 的 vendor 拷贝，不再依赖仓库外的 `@matter/*` 包；除有意不含的 Markdown 解析、引用抽取与块版本兼容读层外与 `@matter/blocks` 逐字一致，`verify-blocks-vendor-drift` 门禁守护漂移。
 
 **校验**：服务层校验块树并限制单份草稿最多 500 个块、块 JSON 不超过 1,000,000 字符、嵌套深度不超过 8、派生 `body` 不超过 500,000 字符；非法输入返回 `invalid_request`。
 

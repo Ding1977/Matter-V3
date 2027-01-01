@@ -54,11 +54,12 @@ export class RealtimeRemoteBackend implements RealtimeBackend {
         if (chunk.done) break
         buffer += decoder.decode(chunk.value, { stream: true })
         for (;;) {
-          const boundary = buffer.indexOf("\n\n")
-          if (boundary < 0) break
-          const block = buffer.slice(0, boundary)
-          buffer = buffer.slice(boundary + 2)
-          const dataLine = block.split("\n").find(line => line.startsWith("data:"))
+          // Frame boundaries survive a proxy that rewrites line endings, so both LF and CRLF split.
+          const boundary = /\r?\n\r?\n/.exec(buffer)
+          if (boundary === null) break
+          const block = buffer.slice(0, boundary.index)
+          buffer = buffer.slice(boundary.index + boundary[0].length)
+          const dataLine = block.split(/\r?\n/).find(line => line.startsWith("data:"))
           if (dataLine === undefined) continue
           let frame: EventFrameDto
           try {

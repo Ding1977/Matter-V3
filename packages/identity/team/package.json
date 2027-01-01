@@ -19,6 +19,8 @@
     "@matter/identity": "workspace:*"
   },
   "dependencies": {
+    "@matter/authorize": "workspace:*",
+    "@matter/identity": "workspace:*",
     "@matter/storage": "workspace:*",
     "@matter/vocab": "workspace:*"
   }

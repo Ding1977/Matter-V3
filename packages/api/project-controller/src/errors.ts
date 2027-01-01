@@ -8,16 +8,10 @@
  */
 
 import { StorageError } from "@matter/storage"
+import type { RemoteFailure } from "@matter/matter-http-client"
 
 /** One protocol-neutral failure returned over any Matter transport. */
-export interface ProjectFailure {
-  /** Stable machine-routable failure code. */
-  readonly code: string
-  /** Human-readable detail; never parsed. */
-  readonly message: string
-  /** Structured detail fields carried beside the code. */
-  readonly details: Record<string, unknown>
-}
+export type ProjectFailure = RemoteFailure
 
 /**
  * Map a project domain failure onto one wire failure.

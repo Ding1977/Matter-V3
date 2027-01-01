@@ -18,7 +18,7 @@ handler({ jsonrpc: "2.0", id: 1, method: "initialize" })
 serveStdio({ db, workspaceId: "WS-1", resolveToken: () => process.env.MATTER_TOKEN })
 ```
 
-工具调用形如 `{ name: "matter_issue", arguments: { action: "list" } }`；写操作需要 owner / admin / member 角色。`matter_issue` 支持 `list / get / create / update / updateContent / status`；create 接受 `title / md / issueType / priority / areas / labels / projectId / kind / milestone / startDate / dueDate / assignees / status / requestId`，update 接受元数据字段和 null 清除，正文更新单独走 `updateContent`。
+工具调用形如 `{ name: "matter_issue", arguments: { action: "list" } }`；写操作需要 owner / admin / member 角色，并由 PAT scope 收窄。`matter_issue` 支持 `list / get / create / update / updateContent / status`；`list` 可按 `projectId`、`milestoneId`、`status`、`assigneeId`、`query` 或 `ids` 批量过滤；create 接受 `title / md / issueType / priority / areas / labels / projectId / kind / milestone / startDate / dueDate / assignees / status / requestId`，update 接受元数据字段和 null 清除，正文更新单独走 `updateContent`。`matter_timeline` 的 `list` 读取实体时间线；`append` 复用 Matter 的 `appendBotTimeline`，写入 `bots/step|report|state|ask|answer|wait`，以调用者成员作为 actor，并用 `requestId` 与 `sourceId` 双幂等返回 `duplicate`。
 
 Orca 桥接 Bot 的反向创建直接复用既有工具：`matter_issue/create` 以稳定 `requestId` 幂等建工单并带 `assignees`，`matter_comment/create` 写来源键评论，`matter_channel/request` + `linkIssue` 建请求并写 `linkedIssueId`，`matter_watch/poll` 回拉状态与失败事件；不新增 Orca 专用字段或工具，跨系统引用以原生键字面量落正文/评论，流程见 [Orca 互通](../../../docs/subsystems/orca-interop.md) 与 [反向创建指南](../../../docs/cookbook/orca-matter-reverse-sync.md)。
 

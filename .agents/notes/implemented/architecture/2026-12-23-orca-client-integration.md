@@ -12,11 +12,11 @@ Matter ↔ Orca 的耦合收敛在 L2：Orca 是外壳与启动器，通过内�
 
 ### 插件契约
 
-`plugins/orca-matter-panel` 是 Orca 的 `local.matter-v3` 插件（`trusted-worker`，capability `workspace:read`）。右侧栏活动栏的启动器/状态页、命令「打开 Matter v3」与状态栏项都在触发时启动或复用一份 DSH Web，并用 Orca CLI 在内置浏览器打开其一次性登录地址。插件不直读/写 `matter.sqlite`、不调用 Matter HTTP API、不持有业务 PAT、不复制工单 UI；完整配置、权限、令牌来源与限制见[插件 README](../../../../plugins/orca-matter-panel/README.md)，操作步骤见[在 Orca 中接入 Matter v3](../../../../docs/cookbook/orca-matter-v3.md)。
+`plugins/orca-matter-panel` 是 Orca 的标准启动器插件（形态 A：catalog/Git 安装身份 `ding1977.matter-v3`，本地目录为 `local.matter-v3`；`trusted-worker`，capabilities `workspace:read`、`settings:own`、`storage:own`、`secrets:own`，订阅 `workspace.changed`）。右侧栏活动栏的启动器/状态页、命令「打开 Matter v3」与状态栏项在触发时解析目标工作区（默认当前聚焦工作区，或设置中的固定选择器；不回退无关工作区）、启动或复用一份 DSH Web，并用 Orca CLI 在目标工作区打开/复用一次性登录地址。插件不直读/写 `matter.sqlite`、不调用 Matter HTTP API、不持有业务 PAT、不复制工单 UI；完整配置、权限、令牌来源与限制见[插件 README](../../../../plugins/orca-matter-panel/README.md)，操作步骤见[在 Orca 中接入 Matter v3](../../../../docs/cookbook/orca-matter-v3.md)。
 
-- **令牌最小化**：worker 按 `MATTER_TOKEN` 环境变量 → `/bin/launchctl getenv MATTER_TOKEN` → `MATTER_PANEL_TOKEN_FILE`（0600 文件）的顺序解析 Matter token，只放进 DSH Web 子进程环境；登录地址只保存在 worker 内存并传给 Orca CLI；状态文件 `dsh-web.json`（0600）只记录 `pid`/`port`/`startedAt`；面板返回值、错误与日志经 `redactSecrets` 脱敏。令牌与 URL 不写入日志、状态文件、面板、返回值和仓库。
+- **令牌最小化**：worker 按 `secrets:own` 的 `MATTER_TOKEN` → 设置 `tokenFile`（0600 文件）→ macOS `/bin/launchctl getenv MATTER_TOKEN`（可选回退）解析 Matter token，只放进 DSH Web 子进程环境；worker 环境变量不参与。登录地址只保存在 worker 内存并传给 Orca CLI；状态保存在插件 `storage:own`（key `dsh-web`）只记录 `pid`/`port`/`startedAt`；面板返回值、错误与日志经 `redactSecrets` 脱敏。令牌与 URL 不写入日志、状态、面板、返回值和仓库。
 - **不共进程**：插件管理自己的 DSH Web（`bin.js web --no-open --port 0`，随机端口），不与 OpenCode Desktop 的 `oc-dsh-web` 共享 DSH Web 或登录令牌，不读取、不附着、不结束外部 DSH Web 实例（包括外部固定端口 63564）。Orca 被强制结束后的残留进程由下一次启动按状态文件与 `ps` 命令行校验清理。
-- **权限批准**：`trusted-worker` 与 `workspace:read` 需要主人确认权限项与指纹后批准，自动化不得自行批准；`orca plugin check` 在非沙箱中渲染面板场景，只对受信代码运行。
+- **权限批准**：`trusted-worker` 与 `workspace:read`、`settings:own`、`storage:own`、`secrets:own` 需要主人确认权限项与指纹后批准，自动化不得自行批准；`orca plugin check` 在非沙箱中渲染面板场景，只对受信代码运行。profile 同步默认关闭（`syncProfile: false`），显式开启才写 `$DSH_HOME/profiles/web` 并保留 `.bak-matter-v3` 占位跳过。
 - **本地门禁**：`pnpm run check:orca-plugin` 依次执行 `orca plugin types .`、`pnpm exec tsc -p .`、`orca plugin validate/test/check . --json`。插件不在 workspace 包列表与 GitHub CI build 过滤器内；GitHub CI 没有 Orca CLI，不运行该命令，门禁在本机运行。
 
 ### 安全闭环与最小权限 PAT 分面
@@ -44,8 +44,8 @@ Matter ↔ Orca 的耦合收敛在 L2：Orca 是外壳与启动器，通过内�
 
 ## Consequences
 
-- 用户从 Orca 的「Matter v3」面板、命令或状态栏项进入完整 DSH Web + Matter 应用；首次启用需要主人批准 `trusted-worker` 与 `workspace:read` 指纹，并提供 `MATTER_TOKEN`（环境、launchd 或 0600 文件）。
+- 用户从 Orca 的「Matter v3」面板、命令或状态栏项进入完整 DSH Web + Matter 应用；首次启用需要主人批准 `trusted-worker` 与四项 capability 指纹，并在面板保存 `MATTER_TOKEN` 到 `secrets:own`、提供 0600 令牌文件，或使用 macOS launchctl 回退。
 - 插件与 OpenCode 的 `oc-dsh-web` 各自管理一份 DSH Web，端口与登录令牌互不复用；外部 63564 实例不受影响。
 - 业务 PAT 分面与 `allowedOrigins` 同时服务 DSH 远程模式、OpenCode MCP、Agent Channel 与 Orca 场景；凭证只存哈希，撤销立即生效。
-- 本机门禁 `pnpm run check:orca-plugin` 依赖 Orca Desktop/CLI，GitHub CI 不运行；真实加载、截图与界面验收仍需主人批准。
+- 本机门禁 `pnpm run check:orca-plugin` 依赖 Orca Desktop/CLI，GitHub CI 不运行；发布身份与 catalog 见[插件 README](../../../../plugins/orca-matter-panel/README.md)，真实加载、截图与界面验收仍需主人批准或在隔离 dev profile 冒烟。
 - 反向创建继续走桥接 Bot 的 MCP 工具（linmo 正式职责），状态巡检保持人工；关联键、字段归属、状态映射、幂等与审批分工见 [Orca 与 Matter 关联与回写契约](2026-12-23-orca-matter-linkback-contract.md)。

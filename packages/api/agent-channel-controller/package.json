@@ -41,6 +41,7 @@
     "@matter/agent-channel": "workspace:*",
     "@matter/authorize": "workspace:*",
     "@matter/identity": "workspace:*",
+    "@matter/matter-http-client": "workspace:*",
     "@matter/storage": "workspace:*",
     "@matter/vocab": "workspace:*",
     "zod": "4.6.6"

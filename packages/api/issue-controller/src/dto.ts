@@ -287,11 +287,13 @@ export interface BotAskOptionDto {
 export interface BotTimelineAskPayload {
   readonly askId: string
   readonly question: string
+  /** Required array of 0 to 4 options. */
   readonly options: readonly BotAskOptionDto[]
   readonly recommendedKey?: string
   readonly multi?: boolean
   readonly askFreeText?: boolean
   readonly askedBy?: string
+  /** Required finite epoch-millisecond instant. */
   readonly askedAt: number
 }
 
@@ -353,21 +355,21 @@ export interface AnswerAskRequest {
   readonly text?: string
 }
 
-/** Result of one owner answer; `code` carries the failure when `ok` is false. */
+/** Result of one owner answer; failures other than `ask-already-answered` are thrown as `issue/invalid` / `issue/forbidden`. */
 export interface AnswerAskResult {
-  /** True when this call recorded the answer; false on an already-answered ask or a failure code. */
+  /** True when this call recorded the answer or replayed its own earlier answer for the same `requestId`. */
   readonly ok: boolean
-  /** Failure code when `ok` is false. */
-  readonly code?: "ask-not-found" | "ask-already-answered" | "invalid" | "forbidden" | "matter-unavailable"
+  /** Set when `ok` is false: another request already answered this ask. */
+  readonly code?: "ask-already-answered"
   /** Answer instant in epoch milliseconds, when the ask is answered. */
   readonly answeredAt?: number
-  /** True when an answer for this ask id already existed and was returned unchanged. */
+  /** True when an answer for this ask id already existed or this `requestId` replayed it; unchanged. */
   readonly duplicate?: boolean
 }
 
 /** Options for the per-issue secondary-state aggregation. */
 export interface ListBotStatesRequest {
-  /** Maximum issues to return; defaults to 100. */
+  /** Maximum issues to return; defaults to 100, capped at 1000. */
   readonly limit?: number
 }
 

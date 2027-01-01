@@ -61,29 +61,14 @@
       "@matter/llm-catalog": [
         "./packages/llm/llm-catalog/src/index.ts"
       ],
-      "@matter/llm-serving": [
-        "./packages/llm/llm-serving/src/index.ts"
-      ],
-      "@matter/llm-ledger": [
-        "./packages/llm/llm-ledger/src/index.ts"
-      ],
       "@matter/llm-balance": [
         "./packages/llm/llm-balance/src/index.ts"
-      ],
-      "@matter/llm-accounting": [
-        "./packages/llm/llm-accounting/src/index.ts"
       ],
       "@matter/llm-gateway": [
         "./packages/llm/llm-gateway/src/index.ts"
       ],
-      "@matter/llm-controller": [
-        "./packages/api/llm-controller/src/index.ts"
-      ],
-      "@matter/llm-accounting-controller": [
-        "./packages/api/llm-accounting-controller/src/index.ts"
-      ],
       "@deepseek-ai/dsh-typert-protocol": [
-        "./packages/api/llm-controller/typert-protocol-shim.d.ts"
+        "./packages/api/agent-channel-controller/typert-protocol-shim.d.ts"
       ],
       "@matter/realtime-controller": [
         "./packages/api/realtime-controller/src/index.ts"
@@ -171,22 +156,7 @@
       "path": "./packages/llm/llm-catalog"
     },
     {
-      "path": "./packages/llm/llm-serving"
-    },
-    {
-      "path": "./packages/llm/llm-ledger"
-    },
-    {
       "path": "./packages/llm/llm-balance"
-    },
-    {
-      "path": "./packages/llm/llm-accounting"
-    },
-    {
-      "path": "./packages/api/llm-controller"
-    },
-    {
-      "path": "./packages/api/llm-accounting-controller"
     },
     {
       "path": "./packages/api/agent-channel-controller"

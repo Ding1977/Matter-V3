@@ -13,8 +13,7 @@
 import type { AsyncBackend } from "@matter/matter-http-client"
 import { decideRequest } from "@matter/authorize"
 import { findBlock, parseStoredBlocks, readMarkdown, type Block } from "@matter/blocks"
-import { hasResourceGrant } from "@matter/identity"
-import { teamScopeVisible } from "@matter/team"
+import { documentVisible as teamDocumentVisible, teamScopeVisible } from "@matter/team"
 import type {
   DocumentRecord,
   EntityEdgeRecord,
@@ -148,26 +147,12 @@ export class ReferencesService {
   // -------------------------------------------------------------------------
 
   private documentVisible(caller: CallerIdentity, record: DocumentRecord): boolean {
-    if (record.workspaceId !== caller.actor.workspaceId) return false
-    const action = record.visibility === "private" ? "document.viewPrivate" : "resource.view"
-    const granted = record.visibility === "private" && caller.actor.kind === "member"
-      && hasResourceGrant(this.db, {
-        workspaceId: record.workspaceId,
-        resourceKind: "document",
-        resourceId: record.id,
-        memberId: caller.actor.actorId,
-        action: "document.viewPrivate",
-      })
-    return decideRequest({
-      role: caller.role,
-      action,
-      ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
-      ...(granted ? { granted: true } : {}),
-    }).allowed && teamScopeVisible(this.db, {
-      workspaceId: record.workspaceId,
+    return teamDocumentVisible(this.db, {
+      workspaceId: caller.actor.workspaceId,
       userId: caller.actor.actorId,
       role: caller.role,
-    }, record.teamId)
+      ...(caller.scopes === undefined ? {} : { scopes: caller.scopes }),
+    }, record)
   }
 
   private issueVisible(caller: CallerIdentity, record: IssueRecord): boolean {

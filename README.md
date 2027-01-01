@@ -14,8 +14,8 @@ corepack pnpm install
 ```sh
 pnpm run check:docs
 pnpm run typecheck
-pnpm run typecheck:llm
-pnpm run test:llm
+pnpm run typecheck:packages
+pnpm run test:packages
 pnpm run check-all
 ```
 

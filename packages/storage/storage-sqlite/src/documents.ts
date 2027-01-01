@@ -58,19 +58,12 @@ WHERE workspace_id = ? AND repo_id = ? AND deleted_at IS NULL
 ORDER BY repo_path ASC
 `
 
-const FIND_BY_REPO_PATH = `
-SELECT ${COLUMNS} FROM document
-WHERE workspace_id = ? AND repo_id = ? AND repo_path = ? AND deleted_at IS NULL
-`
-
 const WRITE_CONTENT = `
 UPDATE document SET md = ?, blocks_json = ?, content_rev = content_rev + 1, updated_at = ?
 WHERE id = ? AND content_rev = ?
 `
 
 const SOFT_DELETE = `UPDATE document SET deleted_at = ?, updated_at = ? WHERE id = ?`
-
-const PATH_WRITE = `UPDATE document SET path = ? WHERE id = ?`
 
 /**
  * Build the document repository.
@@ -116,10 +109,6 @@ export function createDocumentStore(prepare: Prepare): DocumentStore {
     listByRepo: (workspaceId, repoId) => prepare(LIST_BY_REPO)
       .all(workspaceId, repoId)
       .map(row => documentRow(row)),
-    findByRepoPath: (workspaceId, repoId, repoPath) => {
-      const row = prepare(FIND_BY_REPO_PATH).get(workspaceId, repoId, repoPath)
-      return row === undefined ? undefined : documentRow(row)
-    },
     list: (workspaceId, options) => {
       const rows = options?.includeDeleted === true
         ? prepare(LIST).all(workspaceId)
@@ -177,10 +166,6 @@ export function createDocumentStore(prepare: Prepare): DocumentStore {
     },
     softDelete: (id, deletedAt) => {
       prepare(SOFT_DELETE).run(deletedAt, deletedAt, id)
-    },
-    writePaths: (updates) => {
-      const statement = prepare(PATH_WRITE)
-      for (const update of updates) statement.run(update.path, update.id)
     },
   }
 }

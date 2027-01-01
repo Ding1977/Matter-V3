@@ -121,13 +121,70 @@ test('bundled sidebar fork registers @matter/ui-sidebar-two-column with its own 
   // `.collapsed`/`.toggle` never matches the scoped DOM class names.
   assert.equal(/\.(?:root|collapsed|toggle|railOnly|topStrip)\b(?![_])/.test(text.replace(/[A-Za-z0-9]+_(?:root|collapsed|toggle|railOnly|topStrip)\b/g, '')), false)
   assert.match(text, /html\[data-platform='darwin'\][^{]*\.\w+_root\.\w+_collapsed\s+\.\w+_railOnly\s*\{/)
+  // macOS glass sidebar: rail transparent, New Session glass fills (incl. collapsed), scroll fade hidden.
+  assert.match(text, /\[data-platform='darwin'\]\s+\.\w+_rail\s*\{\s*background:\s*transparent;/)
+  assert.match(text, /\.\w+_rail\s*\{[^}]*background:\s*var\(--dsw-specific-sidebar-fill\)/)
+  assert.match(text, /\[data-platform='darwin'\]\s+:where\(\.\w+_root:not\(\[role='dialog'\]\)\)\s+\.\w+_newSession\s*\{\s*transition:\s*background-color/)
+  assert.match(text, /\[data-platform='darwin'\]:not\(\[data-fullscreen\]\)\s+:where\(\.\w+_root:not\(\[role='dialog'\]\)\)\s+\.\w+_newSession\s*\{\s*background:\s*var\(--dsw-specific-sidebar-glass-fill\)/)
+  assert.match(text, /\[data-platform='darwin'\]:not\(\[data-fullscreen\]\)\s+:where\(\.\w+_root:not\(\[role='dialog'\]\)\)\.\w+_collapsed\s+\.\w+_newSession\s*\{\s*background:\s*var\(--dsw-specific-sidebar-glass-collapsed-fill\)/)
+  assert.match(text, /\[data-platform='darwin'\]\s+\.\w+_scrollFade\s*\{\s*opacity:\s*1;/)
+  assert.match(text, /\[data-platform='darwin'\]:not\(\[data-fullscreen\]\)\s+\.\w+_scrollFade\s*\{\s*opacity:\s*0;/)
+  assert.ok(text.includes('var(--dsw-specific-sidebar-glass-hover)'))
+  assert.ok(text.includes('var(--dsw-specific-sidebar-glass-collapsed-hover)'))
+  assert.match(text, /\.\w+_newSession\s*\{[^}]*background:\s*var\(--dsw-alias-button-elevated-fill\)/)
   assert.ok(source.includes('data-two-column-root'))
   assert.ok(source.includes('data-two-column-rail'))
+  assert.ok(source.includes('data-two-column-rail-only'))
+  assert.ok(source.includes('data-panel-list-empty') === false)
   assert.ok(source.includes('sidebar.rail.list'))
   assert.ok(source.includes('sidebar.workspaces'))
   // The fork never uses the official package name so the two rows stay distinguishable.
   assert.equal(source.includes('id:"@deepseek-ai/dsh-client-ui-sidebar"'), false)
   const forkPkg = JSON.parse(readFileSync(join(root, 'fork/ui-sidebar/package.json'), 'utf8')) as { name: string; dsh: { client: { platform: string } } }
   assert.equal(forkPkg.name, '@matter/ui-sidebar-two-column')
+  assert.equal(forkPkg.dsh.client.platform, 'web')
+})
+
+test('bundled layout fork registers the official ui-layout module id with rail-only CSS markers', () => {
+  const forkPath = join(root, 'fork/ui-layout/lib/client.js')
+  assert.equal(existsSync(forkPath), true, 'run npm run build before tests (npm run check does)')
+  const source = readFileSync(forkPath, 'utf8')
+  // The fork keeps the official package id so the boot graph row and every dsh.client.inject consumer resolve.
+  assert.ok(source.startsWith('window.__ModuleLoader__.load({id:"@deepseek-ai/dsh-client-ui-layout",factory:require=>{'))
+  assert.equal(/sourceMappingURL/.test(source), false)
+  assert.equal(/\bimport\s*\(/.test(source), false)
+  // Only the shell-provided static modules (store) may be external; the rc.1 layout client requires them.
+  // The medallion id in the bundle header names the module itself.
+  const body = source.slice(source.indexOf('factory:require=>{'))
+  const externalSpecifiers = [...body.matchAll(/@deepseek-ai\/[a-z0-9/_-]+/g)].map(match => match[0])
+  const allowed = new Set(['@deepseek-ai/dsh-client-store'])
+  for (const specifier of externalSpecifiers) {
+    assert.ok(allowed.has(specifier), `unexpected official import ${specifier}`)
+  }
+  const requires = [...source.matchAll(/require\("([^"]+)"\)/g)].map(match => match[1])
+  const unique = [...new Set(requires)].sort()
+  assert.deepEqual(unique, ['@deepseek-ai/dsh-client-store', 'react', 'react/jsx-runtime'])
+
+  const captured: Array<{ id: string; meta?: () => { stylesheets?: Record<string, { text: () => string }> } }> = []
+  const sandboxWindow = { __ModuleLoader__: { load(registration: (typeof captured)[number]) { captured.push(registration) } } }
+  vm.runInNewContext(source, { window: sandboxWindow })
+  assert.equal(captured.length, 1)
+  assert.equal(captured[0]!.id, '@deepseek-ai/dsh-client-ui-layout')
+  const stylesheets = captured[0]!.meta!().stylesheets ?? {}
+  assert.deepEqual(Object.keys(stylesheets), ['src/client/AppFrame.module.css'])
+  const text = Object.values(stylesheets).map(resource => resource.text()).join('\n')
+  // rc.1 layout CSS (darwin glass column, drawer, handles) survives the fork build, including :global unwrap.
+  assert.ok(text.includes('--dsw-alias-bg-base'))
+  assert.ok(text.includes("data-platform='darwin'"))
+  assert.ok(text.includes('--dsw-specific-sidebar-tint'))
+  assert.equal(/:global\(/.test(text), false)
+  // Rail-only extension markers: frame root attribute, sidebar owner flag, track toggle and drag handle guards.
+  assert.ok(source.includes('data-sidebar-rail-only'))
+  assert.ok(source.includes('data-sidebar-collapsed'))
+  assert.ok(source.includes('railOnly'))
+  assert.ok(source.includes('sidebar.rail.list'))
+  // The fork's own package name is the official id (the official row is point-disabled by the patch).
+  const forkPkg = JSON.parse(readFileSync(join(root, 'fork/ui-layout/package.json'), 'utf8')) as { name: string; dsh: { client: { platform: string } } }
+  assert.equal(forkPkg.name, '@deepseek-ai/dsh-client-ui-layout')
   assert.equal(forkPkg.dsh.client.platform, 'web')
 })

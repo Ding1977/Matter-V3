@@ -1,8 +1,12 @@
 import clsx from 'clsx'
 import {
-  useEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes,
-  type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  forwardRef, useEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes,
+  type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react'
+import {
+  Button as OfficialButton, Checkbox as OfficialCheckbox, Input as OfficialInput, Switch as OfficialSwitch,
+  Tag, Tooltip as OfficialTooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { CircleAlert, CircleCheck, CircleX, X } from 'lucide-react'
 import { copy, stateLabel, stateTone, type Tone } from '../domain/format.ts'
 import { useMailTranslator } from '../domain/i18n.tsx'
@@ -23,26 +27,30 @@ export function useBusyReport(onBusy: ((busy: boolean) => void) | undefined, wri
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerGhost'
 type ButtonSize = 'sm' | 'md'
 
-export function Button({
-  variant = 'secondary', size = 'md', busy, icon, children, className, disabled, type = 'button', ...rest
-}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
+/** Official Button has no danger family; keep its base geometry and overlay the error tokens. */
+export const Button = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
   variant?: ButtonVariant
   size?: ButtonSize
   busy?: boolean
   icon?: ReactNode
   children: ReactNode
-}) {
-  return <button
+}>(function Button({
+  variant = 'secondary', size = 'md', busy, icon, children, className, disabled, type = 'button', ...rest
+}, ref) {
+  const officialVariant = variant === 'primary' ? 'primary' : variant === 'secondary' ? 'outline' : 'ghost'
+  const dangerClass = variant === 'danger' ? styles.danger : variant === 'dangerGhost' ? styles.dangerGhost : undefined
+  return <OfficialButton
     {...rest}
+    ref={ref}
     type={type}
-    className={clsx(styles.button, styles[variant], styles[size], className)}
+    variant={officialVariant}
+    size={size}
+    icon={busy ? <span className={clsx(styles.spinner, styles.sm)} aria-hidden /> : icon}
+    className={clsx(dangerClass, className)}
     disabled={disabled || busy}
     aria-busy={busy || undefined}
-  >
-    {busy ? <span className={clsx(styles.spinner, styles.sm)} aria-hidden /> : icon}
-    {children}
-  </button>
-}
+  >{children}</OfficialButton>
+})
 
 export function Submit({
   busy, icon, children, className, ...rest
@@ -50,39 +58,43 @@ export function Submit({
   return <Button {...rest} type="submit" variant="primary" busy={busy} icon={icon} className={className}>{children}</Button>
 }
 
-/** Host-like tooltip without portals or body writes; opens on hover/focus within the inline wrapper. */
-export function Tooltip({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+/**
+ * Action tooltip for icon controls. Delegates to the official Tooltip: its
+ * body portal escapes pane clipping, placement is viewport-bounded and wraps
+ * long labels, and touch pointers never raise a hover bubble.
+ */
+export function Tooltip({ label, children, className }: { label: string; children: ReactElement<any>; className?: string }) {
   return <span className={clsx(styles.tooltipWrap, className)}>
-    {children}
-    <span role="tooltip" className={styles.tooltipBubble}>{label}</span>
+    <OfficialTooltip label={label} portal side="top" maxWidth={220}>{children}</OfficialTooltip>
   </span>
 }
 
-export function IconButton({
-  label, busy, variant = 'ghost', size = 'md', className, children, disabled, type = 'button', ...rest
-}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'title'> & {
+export const IconButton = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'title'> & {
   label: string
   busy?: boolean
   variant?: 'ghost' | 'primary' | 'danger'
   size?: 'sm' | 'md'
   children: ReactNode
-}) {
-  const button = <button
+}>(function IconButton({
+  label, busy, variant = 'ghost', size = 'md', className, children, disabled, type = 'button', ...rest
+}, ref) {
+  const button = <OfficialButton
     {...rest}
+    ref={ref}
     type={type}
-    className={clsx(styles.iconButton, styles[variant], size === 'sm' && styles.sm)}
+    variant="ghost"
+    size={size}
     aria-label={label}
+    className={clsx(styles.iconButton, size === 'sm' && styles.iconButtonSm, variant === 'primary' && styles.iconButtonPrimary, variant === 'danger' && styles.iconButtonDanger, className)}
     disabled={disabled || busy}
     aria-busy={busy || undefined}
-  >
-    {busy ? <span className={clsx(styles.spinner, styles.sm)} aria-hidden /> : children}
-  </button>
-  return <Tooltip label={label} className={className}>{button}</Tooltip>
-}
+  >{busy ? <span className={clsx(styles.spinner, styles.sm)} aria-hidden /> : children}</OfficialButton>
+  return <Tooltip label={label}>{button}</Tooltip>
+})
 
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...rest} className={clsx(styles.input, className)} />
-}
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { icon?: ReactNode }>(function Input({ className, icon, ...rest }, ref) {
+  return <OfficialInput ref={ref} {...rest} icon={icon} className={clsx(styles.input, className)} />
+})
 
 export function TextArea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea {...rest} className={clsx(styles.textarea, className)} />
@@ -92,14 +104,17 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
   return <select {...rest} className={clsx(styles.select, className)}>{children}</select>
 }
 
-export function Checkbox({ label, className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { label: ReactNode }) {
-  return <label className={clsx(styles.checkbox, className)}>
-    <input {...rest} type="checkbox" />
-    <span>{label}</span>
-  </label>
+export function Checkbox({ label, checked, onChange, disabled, className }: {
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  disabled?: boolean
+  className?: string
+}) {
+  return <OfficialCheckbox checked={checked} onChange={onChange} label={label} disabled={disabled} className={className} />
 }
 
-/** Switch control with `role="switch"` and `aria-checked`, matching DSH host controls. */
+/** Switch wrapper: official switch owns the control; the visible label stays beside it unless hidden. */
 export function Switch({ label, checked, onChange, disabled, className, hideLabel }: {
   label: ReactNode
   checked: boolean
@@ -108,18 +123,9 @@ export function Switch({ label, checked, onChange, disabled, className, hideLabe
   className?: string
   hideLabel?: boolean
 }) {
+  const accessibleLabel = typeof label === 'string' ? label : ''
   return <label className={clsx(styles.switchRow, className)}>
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={typeof label === 'string' ? label : undefined}
-      className={clsx(styles.switch, checked && styles.switchOn)}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-    >
-      <span className={styles.switchThumb} aria-hidden />
-    </button>
+    <OfficialSwitch checked={checked} onChange={onChange} label={accessibleLabel} disabled={disabled} />
     {hideLabel ? null : <span className={styles.switchLabel}>{label}</span>}
   </label>
 }
@@ -186,6 +192,33 @@ export function Spinner({ label }: { label?: string }) {
 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className={styles.empty}>{children}</p>
+}
+
+/** Shared centered empty state for list, folder, draft and reading surfaces. */
+export function EmptyState({ icon, title, description, action, className }: {
+  icon?: ReactNode
+  title?: ReactNode
+  description?: ReactNode
+  action?: ReactNode
+  className?: string
+}) {
+  return <div className={clsx(styles.emptyCenter, className)} data-empty-state="">
+    {icon ? <span className={styles.emptyIcon} aria-hidden>{icon}</span> : null}
+    {title ? <h3 className={styles.emptyTitle}>{title}</h3> : null}
+    {description ? <p className={styles.emptyDescription}>{description}</p> : null}
+    {action ? <div className={styles.emptyAction}>{action}</div> : null}
+  </div>
+}
+
+/** Shared unread/count pill so rail and mailbox folder trees match. */
+export function CountBadge({ count, unread, label, className }: {
+  count: number
+  unread?: boolean
+  label?: string
+  className?: string
+}) {
+  const tag = <Tag tone={unread ? 'info' : 'neutral'} className={clsx(styles.countBadge, className)}>{count}</Tag>
+  return label === undefined ? tag : <span className={styles.countBadgeWrap} aria-label={label}>{tag}</span>
 }
 
 export function InlineNote({ children, tone = 'warning' }: { children: ReactNode; tone?: 'warning' | 'error' | 'info' | 'success' }) {

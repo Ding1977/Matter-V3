@@ -17,8 +17,6 @@
 
 SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` / `rev?` / `actorId?` / `at` / `fieldsJson?` / `ids?` / `invalidate?`，reset 帧是 `seq: 0`、`type: "reset"`、`reset: true`。
 
-`@matter/presence` 提供内存态：`enter` / `leave` / `heartbeat` / `viewers` / `blockLock` / `sweep`，以及 `PRESENCE_TTL_MS`（60 秒）。它不依赖存储包，`verify-matter-presence-memory` 会在 presence 源码 import 存储或提到 `activity` 时判红。
-
 `@matter/comment` 提供评论、关注与通知：`createComment`（一层回复、mention 提取、自动关注、事务内写通知、评论活动与 outbox）、`listComments`、`deleteComment`（仅作者）、`watch` / `unwatch` / `listWatches`、`listNotifications` / `markRead` / `unreadCount`。迁移 v7 建三张表：`comment` / `watch` / `notification`。
 
 `@matter/events` 提供三个面：
@@ -59,6 +57,5 @@ SSE 与 Remote 的帧形状相同：`seq` / `type` / `entityKind` / `entityId` /
 - SSE 只读；没有 SSE 客户端断线重连封装。
 - MCP `matter_watch` 只有 `poll`（同步 JSON-RPC）；没有 MCP 流式 `follow`。
 - 通知只写不推：没有实时推送、没有未读的 UI 订阅；偏好（站内开关）未做。
-- presence 没有传输层：heartbeat 与超时是纯内存逻辑，没有 WebSocket / stream 驱动。
 - 移除指派不会取消关注：取消订阅由成员自己决定。
 - 时间线条目的 `payload` 目前为空，摘要随 P5b 的写入路径补。

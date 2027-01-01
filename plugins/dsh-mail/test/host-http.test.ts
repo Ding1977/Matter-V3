@@ -104,3 +104,19 @@ test('host tool descriptors expose no endpoints/paths and require host-owned ide
   await fromAgent.execute({}, { agent: { id: agent }, signal: new AbortController().signal } as never)
   assert.deepEqual(seen, { kind: 'agent', id: `dsh:${agent}` })
 })
+
+
+test('schema and service validation return field-level detail without breaking the error code', async t => {
+  const { call } = await fixture(t)
+  const tooLong = await call('/api/mail/drafts/create', {
+    accountId: 'account-1', kind: 'new', requestId: 'req-1', subject: 'x'.repeat(999),
+  }, { expectedStatus: 400 })
+  assert.equal(tooLong.error.code, 'invalid_request')
+  assert.deepEqual(tooLong.error.detail, { field: 'subject', reason: 'too_long' })
+  const acct = await add(call)
+  const badAddress = await call('/api/mail/drafts/create', {
+    accountId: acct.id, kind: 'new', requestId: 'req-2', to: ['not-an-email'], subject: 'Hello',
+  }, { expectedStatus: 400 })
+  assert.equal(badAddress.error.code, 'invalid_request')
+  assert.deepEqual(badAddress.error.detail, { field: 'to', reason: 'format' })
+})

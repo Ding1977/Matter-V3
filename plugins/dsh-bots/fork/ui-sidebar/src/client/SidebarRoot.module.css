@@ -108,6 +108,13 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   padding-top: 40px;
 }
 
+/* Rail-only on macOS: the 52px top strip is a two-column affordance (it spans
+   rail + list); rail-only has no list column, so the toggle lives in the rail
+   and clears the traffic lights like the collapsed rail. */
+html[data-platform='darwin']:not([data-fullscreen]) .root.railOnlyRoot .railOnly {
+  padding-top: 40px;
+}
+
 .rail::-webkit-scrollbar {
   display: none;
 }
@@ -131,9 +138,30 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   display: none;
 }
 
+/* Rail-only (an expanded entry with no secondary list): the 56px column keeps
+   the two-column rail's 10px top padding so switching between two-column and
+   rail-only entries leaves the rail icons at the same y. The toggle keeps the
+   rail look (28px icon button, no `.collapsed` whale swap). */
+.railOnlyRoot {
+  --dsh-rail-width: 56px;
+}
+
+.railOnlyRoot .railOnly {
+  padding-top: 10px;
+}
+
 .railSpacer {
   flex: 1;
   min-height: 8px;
+}
+
+/* More sits directly after the last rail icon (same 12px rail gap); the wrapper
+   keeps the 36×36 button centered like a rail item. */
+.moreSlot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .railFoot {
@@ -463,6 +491,45 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   background: transparent;
 }
 
+/* macOS glass sidebar (official rc.1 rules): the elevated fill reads as a
+   foreign slab over the vibrancy column; the glass token sits in the glass
+   like native macOS sidebar controls, with the collapsed rail using the
+   collapsed glass tokens. Non-darwin keeps the elevated/floating fills. */
+:global([data-platform='darwin']) :where(.root:not([role='dialog'])) .newSession {
+  transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+:global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])) .newSession {
+  background: var(--dsw-specific-sidebar-glass-fill);
+}
+
+@media (hover: hover) {
+  :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])) .newSession:hover {
+    background: var(--dsw-specific-sidebar-glass-hover);
+  }
+}
+
+:global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).collapsed .newSession {
+  background: var(--dsw-specific-sidebar-glass-collapsed-fill);
+}
+
+/* Rail-only renders the collapsed 36x36 New Session rail button, so it takes the collapsed glass tokens too. */
+:global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).railOnlyRoot .newSession {
+  background: var(--dsw-specific-sidebar-glass-collapsed-fill);
+}
+
+@media (hover: hover) {
+  :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).collapsed .newSession:hover {
+    background: var(--dsw-specific-sidebar-glass-collapsed-hover);
+  }
+}
+
+@media (hover: hover) {
+  :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])).railOnlyRoot .newSession:hover {
+    background: var(--dsw-specific-sidebar-glass-collapsed-hover);
+  }
+}
+
 .newSessionLabel {
   max-width: 200px;
   overflow: hidden;
@@ -548,29 +615,6 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   flex-direction: column;
   gap: 2px;
   padding: 0 0 8px;
-}
-
-/* List-column fallback: a neutral empty state for entries without a keyed rail list. */
-.railEmpty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 8px var(--dsh-sidebar-row-padding);
-  color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.railEmptyTitle {
-  color: var(--dsw-alias-label-primary);
-  font-weight: 500;
-}
-
-.railEmptyHint {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
 }
 
 .panelEntry {
@@ -664,12 +708,6 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   pointer-events: none;
 }
 
-.footArea {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-}
-
 .settingsArea,
 .footerActions {
   flex: none;
@@ -694,6 +732,23 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   background: transparent;
 }
 
+/* The outer ui-layout AppFrame sidebar column paints the glass tint + wash,
+   so the rail is transparent under darwin too (web keeps the opaque fill). */
+:global([data-platform='darwin']) .rail {
+  background: transparent;
+}
+
+/* macOS hides the bottom scroll fade over glass (window fullscreen restores
+   the opaque Web column, so the fade returns there). */
+:global([data-platform='darwin']) .scrollFade {
+  opacity: 1;
+  transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+:global([data-platform='darwin']:not([data-fullscreen])) .scrollFade {
+  opacity: 0;
+}
+
 :global([data-windows-titlebar]) .root .logoRow {
   height: 40px;
   margin: 0;
@@ -708,7 +763,8 @@ html[data-platform='darwin']:not([data-fullscreen]) .root.collapsed .railOnly {
   -webkit-app-region: no-drag;
 }
 
-:global([data-windows-titlebar]) .root.collapsed .railOnly {
+:global([data-windows-titlebar]) .root.collapsed .railOnly,
+:global([data-windows-titlebar]) .root.railOnlyRoot .railOnly {
   padding-top: 44px;
   padding-left: 10px;
   padding-right: 10px;

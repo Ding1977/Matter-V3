@@ -23,6 +23,7 @@ import {
   execOrcaCli,
   extractTokenUrl,
   isExecutableFile,
+  missingTokenWarning,
   portOfUrl,
   readMatterTokenFile,
   redactSecrets,
@@ -86,38 +87,43 @@ test('redaction removes every URL and token value', () => {
   assert.ok(!redactSecrets('left ?token=abcdef').includes('abcdef'))
 })
 
-test('config resolves defaults, custom paths, home expansion and the sync flag', () => {
+test('config resolves defaults from settings only and ignores worker environment overrides', () => {
   const home = '/tmp/home-test'
   const defaults = resolveConfig({}, home)
   assert.equal(defaults.dshApp, DEFAULT_DSH_APP)
   assert.equal(defaults.dshBin, DEFAULT_DSH_BIN)
   assert.equal(defaults.dshHome, '/tmp/home-test/.dsh')
-  assert.equal(defaults.syncProfile, true)
-  assert.equal(defaults.stateFile, '/tmp/home-test/.orca/matter-v3-panel/dsh-web.json')
+  assert.equal(defaults.syncProfile, false)
+  assert.equal(defaults.tokenFile, '')
 
   const custom = resolveConfig(
     {
-      MATTER_PANEL_DSH_APP: '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness',
-      MATTER_PANEL_DSH_HOME: '~/custom-dsh',
-      MATTER_PANEL_SYNC_PROFILE: 'false',
-      MATTER_PANEL_STATE_DIR: '/tmp/state',
-      ORCA_USER_DATA_PATH: '/tmp/user-data'
+      MATTER_PANEL_DSH_APP: '/Applications/Env.app/Contents/MacOS/DeepSeek Harness',
+      MATTER_PANEL_DSH_HOME: '~/env-dsh',
+      MATTER_PANEL_SYNC_PROFILE: '1',
+      DSH_HOME: '/tmp/env-dsh',
+      MATTER_PANEL_TOKEN_FILE: '/tmp/env.token'
     },
-    home
+    home,
+    {
+      dshApp: '/Applications/Settings.app/Contents/MacOS/DeepSeek Harness',
+      dshHome: '~/custom-dsh',
+      syncProfile: true,
+      tokenFile: '~/matter.token'
+    }
   )
-  assert.equal(custom.dshApp, '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness')
+  assert.equal(custom.dshApp, '/Applications/Settings.app/Contents/MacOS/DeepSeek Harness')
   assert.equal(
     custom.dshBin,
-    '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js'
+    '/Applications/Settings.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js'
   )
   assert.equal(custom.dshHome, '/tmp/home-test/custom-dsh')
-  assert.equal(custom.syncProfile, false)
-  assert.equal(custom.stateFile, '/tmp/state/dsh-web.json')
+  assert.equal(custom.syncProfile, true)
+  assert.equal(custom.tokenFile, '/tmp/home-test/matter.token')
 
   const fromUserData = resolveConfig({ ORCA_USER_DATA_PATH: '/tmp/orca-data', DSH_HOME: '/tmp/dsh' }, home)
-  assert.equal(fromUserData.dshHome, '/tmp/dsh')
-  assert.equal(fromUserData.stateFile, '/tmp/orca-data/matter-v3-panel/dsh-web.json')
-  assert.equal(resolveConfig({ MATTER_PANEL_DSH_BIN: '/tmp/dsh-bin.js' }, home).dshBin, '/tmp/dsh-bin.js')
+  assert.equal(fromUserData.dshHome, '/tmp/home-test/.dsh')
+  assert.equal(resolveConfig({}, home, { dshBin: '/tmp/dsh-bin.js' }).dshBin, '/tmp/dsh-bin.js')
 })
 
 test('readMatterTokenFile accepts only owner-only token files with content', () => {
@@ -139,74 +145,94 @@ test('readMatterTokenFile accepts only owner-only token files with content', () 
   })
 })
 
-test('Matter token resolution follows env, launchctl, then the token file', () => {
-  const envWithToken = {
-    MATTER_TOKEN: '  ENV_TOKEN  ',
-    MATTER_PANEL_TOKEN_FILE: '/tmp/matter-file.token'
-  }
-  assert.equal(
+test('Matter token resolution uses secrets, then the settings token file, then macOS launchctl only', () => {
+  assert.deepEqual(
     resolveMatterToken({
-      env: envWithToken,
-      runLaunchctl: () => {
-        throw new Error('launchctl should not be called when env has the token')
-      },
+      secret: '  SECRET_TOKEN  ',
+      tokenFile: '/tmp/matter-file.token',
+      platform: 'darwin',
+      runLaunchctl: () => 'LAUNCHCTL_TOKEN',
       readTokenFile: () => {
-        throw new Error('file should not be read when env has the token')
+        throw new Error('file should not be read when secrets has the token')
       }
     }),
-    'ENV_TOKEN'
+    { token: 'SECRET_TOKEN', source: 'secret' }
   )
 
-  assert.equal(
+  assert.deepEqual(
     resolveMatterToken({
-      env: { MATTER_PANEL_TOKEN_FILE: '/tmp/matter-file.token' },
-      runLaunchctl: () => '  LAUNCHCTL_TOKEN \n',
-      readTokenFile: () => 'FILE_TOKEN'
-    }),
-    'LAUNCHCTL_TOKEN'
-  )
-
-  assert.equal(
-    resolveMatterToken({
-      env: { MATTER_PANEL_TOKEN_FILE: '/tmp/matter-file.token' },
-      runLaunchctl: () => {
-        throw new Error('launchctl unavailable')
-      },
+      secret: '',
+      tokenFile: '/tmp/matter-file.token',
+      platform: 'darwin',
+      runLaunchctl: () => 'LAUNCHCTL_TOKEN',
       readTokenFile: (path) => (path === '/tmp/matter-file.token' ? ' FILE_TOKEN ' : null)
     }),
-    'FILE_TOKEN'
+    { token: 'FILE_TOKEN', source: 'file' }
   )
 
-  assert.equal(
+  assert.deepEqual(
     resolveMatterToken({
-      env: { MATTER_PANEL_TOKEN_FILE: '/tmp/matter-file.token' },
-      runLaunchctl: () => '',
+      secret: null,
+      tokenFile: '/tmp/loose.token',
+      platform: 'darwin',
+      runLaunchctl: () => '  LAUNCHCTL_TOKEN \n',
+      readTokenFile: () => null
+    }),
+    { token: 'LAUNCHCTL_TOKEN', source: 'launchctl' }
+  )
+
+  // Worker environment variables are invisible to plugins and are never consulted.
+  const previous = process.env.MATTER_TOKEN
+  process.env.MATTER_TOKEN = 'ENV_TOKEN_SHOULD_NOT_BE_USED'
+  try {
+    assert.deepEqual(
+      resolveMatterToken({
+        secret: null,
+        tokenFile: '',
+        platform: 'darwin',
+        runLaunchctl: () => ''
+      }),
+      { token: null, source: null }
+    )
+  } finally {
+    if (previous === undefined) delete process.env.MATTER_TOKEN
+    else process.env.MATTER_TOKEN = previous
+  }
+
+  // Non-macOS has no launchctl fallback.
+  assert.deepEqual(
+    resolveMatterToken({
+      secret: null,
+      tokenFile: '',
+      platform: 'linux',
+      runLaunchctl: () => {
+        throw new Error('launchctl must not be called on non-macOS')
+      }
+    }),
+    { token: null, source: null }
+  )
+  assert.deepEqual(
+    resolveMatterToken({
+      secret: '',
+      tokenFile: '/tmp/loose.token',
+      platform: 'linux',
       readTokenFile: () => {
         throw new Error('unreadable token file')
       }
     }),
-    null
+    { token: null, source: null }
   )
-  assert.equal(
-    resolveMatterToken({
-      env: {},
-      runLaunchctl: () => '   ',
-      readTokenFile: () => 'unused'
-    }),
-    null
-  )
-  assert.equal(
-    resolveMatterToken({
-      env: { MATTER_PANEL_TOKEN_FILE: '' },
-      runLaunchctl: () => null
-    }),
-    null
-  )
+  assert.ok(missingTokenWarning('linux').includes('需要配置 MATTER_TOKEN'))
+  assert.ok(!missingTokenWarning('linux').includes('launchctl setenv'))
+  assert.ok(missingTokenWarning('darwin').includes('需要配置 MATTER_TOKEN'))
 })
 
-test('buildDshEnvironment passes the resolved Matter token only in the child env', () => {
+test('buildDshEnvironment passes only the resolved Matter token in the child env', () => {
   const config = resolveConfig({}, '/tmp/home-test')
-  const withToken = buildDshEnvironment(config, { baseEnv: { PATH: '/bin' }, token: '  CHILD_TOKEN  ' })
+  const withToken = buildDshEnvironment(config, {
+    baseEnv: { PATH: '/bin', MATTER_TOKEN: 'INHERITED_TOKEN' },
+    token: '  CHILD_TOKEN  '
+  })
   assert.equal(withToken.tokenResolved, true)
   assert.equal(withToken.env.MATTER_TOKEN, 'CHILD_TOKEN')
   assert.equal(withToken.env.ELECTRON_RUN_AS_NODE, '1')
@@ -214,16 +240,12 @@ test('buildDshEnvironment passes the resolved Matter token only in the child env
   assert.equal(withToken.env.PATH, '/bin')
 
   const withoutToken = buildDshEnvironment(config, {
-    baseEnv: { PATH: '/bin', MATTER_TOKEN: '   ' },
+    baseEnv: { PATH: '/bin', MATTER_TOKEN: 'INHERITED_TOKEN' },
     token: null
   })
   assert.equal(withoutToken.tokenResolved, false)
   assert.equal('MATTER_TOKEN' in withoutToken.env, false)
   assert.equal(withoutToken.env.ELECTRON_RUN_AS_NODE, '1')
-
-  const fromBaseEnv = buildDshEnvironment(config, { baseEnv: { MATTER_TOKEN: 'BASE_TOKEN' } })
-  assert.equal(fromBaseEnv.tokenResolved, true)
-  assert.equal(fromBaseEnv.env.MATTER_TOKEN, 'BASE_TOKEN')
 })
 
 test('Orca CLI resolution prefers the environment and falls back to known app paths', () => {

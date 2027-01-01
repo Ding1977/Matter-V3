@@ -153,12 +153,14 @@ export interface AnswerAskInput {
   readonly at?: number
 }
 
-/** Result of one `answerAsk` call; the first answer for an ask id wins. */
+/** Result of one `answerAsk` call; the first answer that covers the latest ask for an ask id wins. */
 export interface AnswerAskResult {
   /** Stored or existing `bots/answer` activity row. */
   readonly row: ActivityRow
-  /** True when an answer for this ask id already existed and was returned unchanged. */
+  /** True when an answer for this ask id already existed (or this request id replayed) and was returned unchanged. */
   readonly duplicate: boolean
+  /** True when this call replayed an earlier answer cached for the same `requestId` rather than finding another request's answer. */
+  readonly replayed: boolean
 }
 
 /** One issue secondary state aggregated from its `bots/*` activity rows. */
@@ -1156,7 +1158,8 @@ function normalizePatch(patch: IssueFieldsPatch): MutableIssuePatch {
  * replaying either returns the first row with `duplicate: true` and never
  * throws a uniqueness failure. Ask and answer `uid`s are scoped by issue and
  * ask occurrence (`bots:ask|answer:{issueId}:{askId}`, later occurrences of the
- * same ask id append `:{n}`): while the latest ask for an ask id is unanswered
+ * same ask id append `:{n}`), and prior rows are found by probing those uids
+ * directly (no activity window): while the latest ask for an ask id is unanswered
  * a repeated `bots/ask` returns it as a duplicate, and once an answer covers
  * that ask a later `bots/ask` with the same ask id starts a new occurrence.
  * For `bots/answer` the answer covers only the latest ask before it: when the
@@ -1223,9 +1226,10 @@ export function appendBotTimeline(
     let uid: string
     if (input.event === "bots/ask" || input.event === "bots/answer") {
       const askId = String(payload["askId"])
-      const rows = tx.activity.list("issue", issue.id, 10_000)
-      const askRows = rows.filter(row => row.event === "bots/ask" && payloadAskId(row) === askId)
-      const answerRows = rows.filter(row => row.event === "bots/answer" && payloadAskId(row) === askId)
+      // Probe the per-occurrence uids directly so dedupe and answering never depend
+      // on an activity window: rows are returned in sequence order.
+      const askRows = botAskRowsByUid(tx, "bots:ask", issue.id, askId)
+      const answerRows = botAskRowsByUid(tx, "bots:answer", issue.id, askId)
       if (input.event === "bots/ask") {
         const latestAsk = askRows.at(-1)
         if (latestAsk !== undefined && answerRows.every(row => row.seq < latestAsk.seq)) {
@@ -1281,9 +1285,12 @@ export function appendBotTimeline(
  * Only `actor.kind === "owner"` may answer; members and services get
  * `issue/forbidden`. The answer targets the latest `bots/ask` with this
  * `askId` on the same issue (`issue/invalid` with reason `ask-not-found` when
- * missing); an answer covers only that ask when its `seq` is later than the
- * ask's (`answer.row.seq > ask.row.seq`). When such an answer already exists
- * it is returned unchanged with `duplicate: true`; an answer written before
+ * missing); prior ask and answer rows are found by probing their occurrence
+ * uids directly (no activity window); an answer covers only that ask when its
+ * `seq` is later than the ask's (`answer.row.seq > ask.row.seq`). When such an answer already exists
+ * it is returned unchanged with `duplicate: true, replayed: false`; a retry
+ * with the same `requestId` hits the idempotency cache and returns
+ * `duplicate: true, replayed: true`; an answer written before
  * the latest ask does not seal it. Choices must be option keys of that ask
  * (`choices`/`unknown-option`), a single-select ask accepts at most one choice
  * unless `multi: true` (`choices`/`too-many`), and `text` is rejected when the
@@ -1333,20 +1340,22 @@ export function answerAsk(
   }
   return db.transaction((tx) => {
     const cached = tx.idempotency.get(BOT_ANSWER_SCOPE, input.requestId)
-    if (cached !== undefined) return { row: JSON.parse(cached) as ActivityRow, duplicate: true }
+    if (cached !== undefined) return { row: JSON.parse(cached) as ActivityRow, duplicate: true, replayed: true }
     const issue = tx.issues.get(input.issueId)
     if (issue === undefined || issue.workspaceId !== actor.workspaceId || issue.deletedAt !== undefined) {
       throw new StorageError("storage/not-found", `no issue ${input.issueId}`, { cause: { issueId: input.issueId } })
     }
-    const rows = tx.activity.list("issue", issue.id, 10_000)
-    const askRows = rows.filter(row => row.event === "bots/ask" && payloadAskId(row) === input.askId)
+    // Probe the per-occurrence uids directly so dedupe and answering never depend
+    // on an activity window: rows are returned in sequence order.
+    const askRows = botAskRowsByUid(tx, "bots:ask", issue.id, input.askId)
     const askRow = askRows.at(-1)
     if (askRow === undefined) return bad("askId", "ask-not-found")
-    const answerRows = rows.filter(row => row.event === "bots/answer" && payloadAskId(row) === input.askId)
+    const answerRows = botAskRowsByUid(tx, "bots:answer", issue.id, input.askId)
     const existing = answerRows.find(row => row.seq > askRow.seq)
     if (existing !== undefined) {
-      tx.idempotency.put(BOT_ANSWER_SCOPE, input.requestId, JSON.stringify(existing), now)
-      return { row: existing, duplicate: true }
+      // Another request answered this ask. Do not cache this outcome under requestId so a
+      // retry of this same requestId also reports ask-already-answered instead of ok:true.
+      return { row: existing, duplicate: true, replayed: false }
     }
     validateAnswerAgainstAsk(askRow, choices, text, bad)
     const answerGen = answerRows.length + 1
@@ -1394,7 +1403,7 @@ export function answerAsk(
       })
     }
     tx.idempotency.put(BOT_ANSWER_SCOPE, input.requestId, JSON.stringify(row), now)
-    return { row, duplicate: false }
+    return { row, duplicate: false, replayed: false }
   })
 }
 
@@ -1511,7 +1520,7 @@ function validateBotTimelinePayload(
       if (typeof payload["askId"] === "string" && payload["askId"].length > MAX_BOT_SOURCE_ID) bad("payload.askId", "too-long")
       if (typeof payload["question"] !== "string" || payload["question"].trim() === "") bad("payload.question", "required")
       if (typeof payload["question"] === "string" && payload["question"].length > MAX_ASK_QUESTION) bad("payload.question", "too-long")
-      const options = payload["options"] === undefined ? [] : payload["options"]
+      const options = payload["options"]
       if (!Array.isArray(options)) bad("payload.options", "must-be-array")
       if (options.length > MAX_ASK_OPTIONS) bad("payload.options", "too-many")
       const seen = new Set<string>()
@@ -1531,6 +1540,7 @@ function validateBotTimelinePayload(
       }
       if (payload["multi"] !== undefined && typeof payload["multi"] !== "boolean") bad("payload.multi", "must-be-boolean")
       if (payload["askFreeText"] !== undefined && typeof payload["askFreeText"] !== "boolean") bad("payload.askFreeText", "must-be-boolean")
+      if (typeof payload["askedAt"] !== "number" || !Number.isFinite(payload["askedAt"])) bad("payload.askedAt", "invalid")
       return
     }
     case "bots/answer": {
@@ -1565,6 +1575,32 @@ function validateBotTimelinePayload(
 function botAskUid(prefix: "bots:ask" | "bots:answer", issueId: string, askId: string, generation: number): string {
   const base = `${prefix}:${issueId}:${askId}`
   return generation <= 1 ? base : `${base}:${String(generation)}`
+}
+
+/**
+ * Read every stored ask or answer row for one ask id on one issue by probing
+ * its per-occurrence uids (`bots:ask|answer:{issueId}:{askId}[:{n}]`, contiguous
+ * from generation 1). Independent of the activity window; rows are returned in
+ * sequence order.
+ * @param tx - active transaction.
+ * @param prefix - `bots:ask` or `bots:answer`.
+ * @param issueId - owning work-item id.
+ * @param askId - bot-reported ask id.
+ * @returns matching rows ordered by sequence, oldest first.
+ */
+function botAskRowsByUid(
+  tx: MatterTransaction,
+  prefix: "bots:ask" | "bots:answer",
+  issueId: string,
+  askId: string,
+): ActivityRow[] {
+  const rows: ActivityRow[] = []
+  for (let generation = 1; ; generation += 1) {
+    const row = tx.activity.findByUid(botAskUid(prefix, issueId, askId, generation))
+    if (row === undefined) break
+    rows.push(row)
+  }
+  return rows.sort((left, right) => left.seq - right.seq)
 }
 
 /**

@@ -203,7 +203,7 @@ export function tools(): readonly ToolDefinition[] {
     },
     {
       name: "matter_timeline",
-      description: "Activity timeline of one entity.",
+      description: "Activity timeline of one entity, plus bounded bot activity writes (step, report, secondary state, ask, answer, or wait) with actor attribution and idempotent retry.",
       inputSchema: {
         type: "object",
         properties: {
@@ -211,12 +211,27 @@ export function tools(): readonly ToolDefinition[] {
           subjectKind: { type: "string" },
           subjectId: { type: "string" },
           since: { type: "number" },
+          issueId: { type: "string", description: "Work-item id for append." },
+          requestId: { type: "string", description: "Stable idempotency key; reuse on retry." },
+          sourceKind: {
+            type: "string",
+            enum: ["dsh-todo", "dsh-report", "dsh-bot-state", "dsh-bot-ask", "dsh-bot-answer", "dsh-bot-wait"],
+            description: "Source family paired with event.",
+          },
+          sourceId: { type: "string", description: "Source-local idempotency key; reuse on retry." },
+          event: {
+            type: "string",
+            enum: ["bots/step", "bots/report", "bots/state", "bots/ask", "bots/answer", "bots/wait"],
+            description: "Bot timeline event name.",
+          },
+          payload: { type: "object", description: "Bounded structured summary payload (at most 16 KiB)." },
         },
         required: ["action"],
       },
-      actions: ["list"],
+      actions: ["list", "append"],
       permission: {
         list: "resource.view",
+        append: "issue.write",
       },
     },
     {

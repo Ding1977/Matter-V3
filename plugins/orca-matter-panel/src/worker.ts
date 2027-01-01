@@ -1,9 +1,9 @@
 // The Matter v3 launcher worker. Orca starts it when the plugin is enabled (its status bar item
 // keeps the worker alive) and transpiles this file when it loads: no build step.
 //
-// It starts one DSH Web process for the plugin's lifetime (syncing the Desktop profile into the
-// Web profile first, like plugins/oc-dsh-web), reads the login URL printed on DSH Web's stdout,
-// and opens it in Orca's built-in browser through the Orca CLI (`orca tab create`/`goto`/`switch`).
+// It starts one DSH Web process for the plugin's lifetime (optionally syncing the Desktop profile
+// into the Web profile first), reads the login URL printed on DSH Web's stdout, and opens it in
+// Orca's built-in browser through the Orca CLI (`orca tab create`/`goto`/`switch`).
 // The token-bearing URL stays in this process's memory: it is never returned to the panel, written
 // to disk, logged, or put in an error message.
 import { execFile, execFileSync, spawn } from 'node:child_process'
@@ -18,16 +18,22 @@ import {
   realpathSync,
   rmSync,
   statSync,
-  unlinkSync,
   writeFileSync
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
-import type { DshState, MatterLauncherStatus, MatterOpenResult, TabState } from './protocol'
+import type {
+  DshState,
+  MatterErrorCode,
+  MatterLauncherStatus,
+  MatterOpenResult,
+  MatterTokenState,
+  TabState
+} from './protocol'
 
-// Defaults derive from the current user's home directory; deployments override them with the
-// environment variables documented in README.md. No user-specific absolute path is committed.
+// Defaults derive from the current user's home directory; deployments override them with plugin
+// settings. No user-specific absolute path is committed.
 export const DEFAULT_DSH_APP = join(homedir(), 'AItools', 'apps', 'DeepSeek Harness.app', 'Contents', 'MacOS', 'DeepSeek Harness')
 export const DEFAULT_DSH_BIN = join(
   homedir(),
@@ -52,13 +58,14 @@ const STATUS_BAR_ID = 'matter-v3'
 const START_TIMEOUT_MS = 60_000
 const CLI_TIMEOUT_MS = 20_000
 const OUTPUT_LIMIT = 8_192
+const EXIT_TAIL_LIMIT = 4_000
+const EXIT_TAIL_DISPLAY_LIMIT = 800
+const MATTER_TOKEN_SECRET_KEY = 'MATTER_TOKEN'
+const STATE_STORAGE_KEY = 'dsh-web'
 const LAUNCHCTL = '/bin/launchctl'
 const LAUNCHCTL_TIMEOUT_MS = 2_000
 const MATTER_TITLE = /matter[\s-]*v3/i
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
-export const DEFAULT_TARGET_BOT = 'linmo'
-/** Default fixed target workspace: the Matter team group-chat folder workspace. */
-export const DEFAULT_TARGET_WORKTREE = 'folder:c7a869ef-7d44-4371-84f0-c95966918fce'
 /**
  * Placeholder suffix a user can leave in the legacy Web profile (`profiles/web`) to keep the
  * plugin from overwriting it: when `<file>.bak-matter-v3` exists as a directory (or any
@@ -69,36 +76,36 @@ export const PROFILE_PLACEHOLDER_SUFFIX = '.bak-matter-v3'
 /** Plugin settings declared in orca-plugin.json (`settings.get`); every field is optional. */
 export interface MatterPanelSettings {
   worktree?: string
-  bot?: string
   dshApp?: string
   dshBin?: string
   dshHome?: string
+  tokenFile?: string
   syncProfile?: boolean
 }
 
 /** Defaults matching the manifest declarations, used when `settings.get` is unavailable. */
 export const DEFAULT_SETTINGS: Readonly<MatterPanelSettings> = {
-  worktree: DEFAULT_TARGET_WORKTREE,
-  bot: DEFAULT_TARGET_BOT,
+  worktree: '',
   dshApp: '',
   dshBin: '',
   dshHome: '',
-  syncProfile: true
+  tokenFile: '',
+  syncProfile: false
 }
 
 /** Keep only known settings with the declared types; unknown keys and wrong types are ignored. */
 export function parsePanelSettings(raw: unknown): MatterPanelSettings {
   if (!isRecord(raw)) return {}
   const out: MatterPanelSettings = {}
-  const readString = (key: 'worktree' | 'bot' | 'dshApp' | 'dshBin' | 'dshHome'): void => {
+  const readString = (key: 'worktree' | 'dshApp' | 'dshBin' | 'dshHome' | 'tokenFile'): void => {
     const value = raw[key]
     if (typeof value === 'string') out[key] = value.trim()
   }
   readString('worktree')
-  readString('bot')
   readString('dshApp')
   readString('dshBin')
   readString('dshHome')
+  readString('tokenFile')
   if (typeof raw.syncProfile === 'boolean') out.syncProfile = raw.syncProfile
   return out
 }
@@ -119,22 +126,33 @@ export async function loadPanelSettings(orca: OrcaWorkerApi): Promise<MatterPane
   try {
     const has = typeof orca.host?.has === 'function' ? orca.host.has('settings.get') : true
     if (!has) {
-      log('Matter v3: 当前 Orca 不提供 settings.get，使用默认设置与环境变量。')
+      log('Matter v3: 当前 Orca 不提供 settings.get，使用默认设置。')
       return defaults
     }
     const result = await orca.host.call('settings.get', {})
     const raw = isRecord(result) && isRecord(result.settings) ? result.settings : result
     return { ...defaults, ...parsePanelSettings(raw) }
   } catch (error) {
-    log(`Matter v3: 读取插件设置失败，已回退默认设置与环境变量：${sanitizeError(error)}`)
+    log(`Matter v3: 读取插件设置失败，已回退默认设置：${sanitizeError(error)}`)
     return defaults
   }
 }
 
+export type TokenSource = 'secret' | 'file' | 'launchctl'
+
+export interface ResolvedMatterToken {
+  token: string | null
+  source: TokenSource | null
+}
+
 export interface MatterTokenSources {
-  env: Record<string, string | undefined>
-  runLaunchctl: () => string | null
-  readTokenFile: (path: string) => string | null
+  /** From `secrets:own` (`orca.secrets.get('MATTER_TOKEN')`). */
+  secret?: string | null
+  /** Owner-only file path from the `tokenFile` plugin setting. */
+  tokenFile?: string | null
+  readTokenFile?: (path: string) => string | null
+  runLaunchctl?: () => string | null
+  platform?: string
 }
 
 /** Reads an owner-only (0600-style) token file; returns null when missing, loose or empty. */
@@ -171,30 +189,46 @@ function launchctlGetenv(name: string): string | null {
 
 /**
  * Resolves the Matter token that DSH Web needs in its environment. Order:
- * 1. this worker's MATTER_TOKEN, 2. `/bin/launchctl getenv MATTER_TOKEN`,
- * 3. an optional 0600 file named by MATTER_PANEL_TOKEN_FILE.
- * The value stays in memory and is never logged or returned by this module.
+ * 1. `secrets:own` (`MATTER_TOKEN`), 2. the 0600 file named by the `tokenFile` setting,
+ * 3. `/bin/launchctl getenv MATTER_TOKEN` on macOS only (optional fallback).
+ * Worker environment variables such as `MATTER_TOKEN` are not inherited by plugins and are not
+ * consulted. The value stays in memory and is never logged or returned by this module.
  */
-export function resolveMatterToken(overrides: Partial<MatterTokenSources> = {}): string | null {
-  const env = overrides.env ?? process.env
-  const direct = env.MATTER_TOKEN?.trim()
-  if (direct) return direct
-  const runLaunchctl = overrides.runLaunchctl ?? (() => launchctlGetenv('MATTER_TOKEN'))
-  let fromLaunchctl: string | null = null
-  try {
-    fromLaunchctl = runLaunchctl()?.trim() || null
-  } catch {
-    fromLaunchctl = null
+export function resolveMatterToken(sources: MatterTokenSources = {}): ResolvedMatterToken {
+  const secret = sources.secret?.trim()
+  if (secret) return { token: secret, source: 'secret' }
+
+  const tokenFile = sources.tokenFile?.trim()
+  if (tokenFile) {
+    const readToken = sources.readTokenFile ?? readMatterTokenFile
+    try {
+      const fromFile = readToken(tokenFile)?.trim()
+      if (fromFile) return { token: fromFile, source: 'file' }
+    } catch {
+      // Loose, unreadable or missing file: continue with the platform fallback.
+    }
   }
-  if (fromLaunchctl) return fromLaunchctl
-  const tokenFile = env.MATTER_PANEL_TOKEN_FILE?.trim()
-  if (!tokenFile) return null
-  const readToken = overrides.readTokenFile ?? readMatterTokenFile
-  try {
-    return readToken(tokenFile)?.trim() || null
-  } catch {
-    return null
+
+  const platform = sources.platform ?? process.platform
+  if (platform === 'darwin') {
+    const runLaunchctl = sources.runLaunchctl ?? (() => launchctlGetenv('MATTER_TOKEN'))
+    try {
+      const fromLaunchctl = runLaunchctl()?.trim()
+      if (fromLaunchctl) return { token: fromLaunchctl, source: 'launchctl' }
+    } catch {
+      // launchctl is an optional fallback.
+    }
   }
+  return { token: null, source: null }
+}
+
+/** Actionable message shown when no Matter token is available. Never contains a token value. */
+export function missingTokenWarning(platform: string = process.platform): string {
+  const base =
+    '需要配置 MATTER_TOKEN：请在 Matter v3 面板保存令牌（secrets:own），或在插件设置中指定权限为 0600 的令牌文件路径。'
+  return platform === 'darwin'
+    ? `${base}macOS 也可用 launchctl setenv MATTER_TOKEN 作为可选回退。`
+    : `${base}当前平台不支持 launchctl 回退。`
 }
 
 export interface DshEnvironment {
@@ -207,26 +241,21 @@ export interface DshEnvironmentOptions {
   token?: string | null
 }
 
-/** Builds the DSH Web child environment with the resolved Matter token when available. */
+/** Builds the DSH Web child environment with the resolved Matter token only. */
 export function buildDshEnvironment(
   config: MatterV3Config,
   options: DshEnvironmentOptions = {}
 ): DshEnvironment {
   const baseEnv = options.baseEnv ?? process.env
-  const token =
-    options.token === undefined
-      ? resolveMatterToken({ env: baseEnv })
-      : options.token?.trim() || null
   const env: Record<string, string | undefined> = {
     ...baseEnv,
     ELECTRON_RUN_AS_NODE: '1',
     DSH_HOME: config.dshHome
   }
-  if (token) {
-    env.MATTER_TOKEN = token
-  } else if (typeof env.MATTER_TOKEN === 'string' && !env.MATTER_TOKEN.trim()) {
-    delete env.MATTER_TOKEN
-  }
+  // Never forward an inherited MATTER_TOKEN: only the resolved secrets/file/launchctl token is used.
+  delete env.MATTER_TOKEN
+  const token = options.token?.trim() || null
+  if (token) env.MATTER_TOKEN = token
   return { env, tokenResolved: Boolean(token) }
 }
 
@@ -347,50 +376,49 @@ function binPathForApp(app: string): string {
   return `${app.slice(0, index)}/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js`
 }
 
+function normalizePathKey(path: string): string {
+  let value = path.trim()
+  if (value === '~' || value.startsWith('~/') || value.startsWith('~\\')) {
+    value = expandHome(value, homedir())
+  }
+  if (value.length > 1) value = value.replace(/\/+$/, '') || '/'
+  return value
+}
+
+function splitRepoPath(id: string): { repoId: string; path: string } | null {
+  const index = id.indexOf('::')
+  if (index <= 0) return null
+  return { repoId: id.slice(0, index), path: id.slice(index + 2) }
+}
+
 export interface MatterV3Config {
   dshApp: string
   dshBin: string
   dshHome: string
   syncProfile: boolean
-  stateFile: string
-}
-
-function readSyncFlag(raw: string | undefined): boolean | null {
-  const value = (raw ?? '').trim().toLowerCase()
-  if (!value) return null
-  return !(value === '0' || value === 'false' || value === 'off' || value === 'no')
+  tokenFile: string
 }
 
 /**
- * Resolve the launcher configuration. Precedence per field: environment variable (legacy,
- * backward compatible) > plugin setting > code default.
+ * Resolve the launcher configuration from plugin settings and code defaults. The worker
+ * environment is not used for launcher configuration because Orca withholds arbitrary variables.
  */
 export function resolveConfig(
-  env: Record<string, string | undefined>,
+  _env: Record<string, string | undefined>,
   home = homedir(),
   settings: MatterPanelSettings = {}
 ): MatterV3Config {
-  const rawApp = env.MATTER_PANEL_DSH_APP?.trim() || settings.dshApp?.trim()
+  const rawApp = settings.dshApp?.trim()
   const dshApp = rawApp ? expandHome(rawApp, home) : DEFAULT_DSH_APP
-  const rawBin = env.MATTER_PANEL_DSH_BIN?.trim() || settings.dshBin?.trim()
+  const rawBin = settings.dshBin?.trim()
   const dshBin = rawBin ? expandHome(rawBin, home) : binPathForApp(dshApp)
-  const rawHome =
-    env.MATTER_PANEL_DSH_HOME?.trim() || env.DSH_HOME?.trim() || settings.dshHome?.trim()
+  const rawHome = settings.dshHome?.trim()
   const dshHome = rawHome ? expandHome(rawHome, home) : join(home, '.dsh')
-  const envSync = readSyncFlag(env.MATTER_PANEL_SYNC_PROFILE)
   const syncProfile =
-    envSync ??
-    (typeof settings.syncProfile === 'boolean' ? settings.syncProfile : DEFAULT_SETTINGS.syncProfile === true)
-  const rawStateDir = env.MATTER_PANEL_STATE_DIR?.trim()
-  const userData = env.ORCA_USER_DATA_PATH?.trim() || join(home, '.orca')
-  const stateDir = rawStateDir ? expandHome(rawStateDir, home) : join(userData, 'matter-v3-panel')
-  return {
-    dshApp,
-    dshBin,
-    dshHome,
-    syncProfile,
-    stateFile: join(stateDir, 'dsh-web.json')
-  }
+    typeof settings.syncProfile === 'boolean' ? settings.syncProfile : DEFAULT_SETTINGS.syncProfile === true
+  const rawTokenFile = settings.tokenFile?.trim()
+  const tokenFile = rawTokenFile ? expandHome(rawTokenFile, home) : ''
+  return { dshApp, dshBin, dshHome, syncProfile, tokenFile }
 }
 
 // ---------------------------------------------------------------------------
@@ -679,6 +707,7 @@ export function resolveOrcaCli(env: Record<string, string | undefined>): string 
 
 export interface CliResult {
   ok: boolean
+  code?: string
   data?: Record<string, unknown>
   error?: string
 }
@@ -725,15 +754,33 @@ export function execOrcaCli(cli: string, args: string[], options: CliExecOptions
               const code = typeof info.code === 'string' ? info.code : ''
               const message = typeof info.message === 'string' ? info.message : ''
               const detail = [code, message].filter(Boolean).join(': ')
-              finish({ ok: false, error: redactSecrets(detail || 'Orca CLI 返回了失败结果。') })
+              finish({
+                ok: false,
+                ...(code ? { code } : {}),
+                error: redactSecrets(detail || 'Orca CLI 返回了失败结果。')
+              })
               return
             }
-            const exitCode = error && typeof error.code === 'number' ? `（退出码 ${error.code}）` : ''
+            const errorInfo = error as
+              | (Error & { code?: unknown; killed?: boolean; signal?: unknown })
+              | null
+            const wasKilled = errorInfo?.killed === true || errorInfo?.signal === 'SIGTERM'
+            const exitCode =
+              errorInfo && typeof errorInfo.code === 'number' ? `（退出码 ${errorInfo.code}）` : ''
+            if (wasKilled && (!errorInfo || typeof errorInfo.code !== 'number')) {
+              const seconds = Math.round((options.timeoutMs ?? CLI_TIMEOUT_MS) / 1000)
+              finish({ ok: false, code: 'timeout', error: `Orca CLI 调用超时（${seconds} 秒）。` })
+              return
+            }
             const tail =
               errorOutput.trim()
                 ? `：${truncateText(redactSecrets(errorOutput.trim()), 200)}`
                 : ''
-            finish({ ok: false, error: `Orca CLI 调用失败${exitCode}${tail}` })
+            finish({
+              ok: false,
+              error: `Orca CLI 调用失败${exitCode}${tail}`,
+              ...(errorInfo?.code === 'ETIMEDOUT' ? { code: 'timeout' } : {})
+            })
           }
         )
       })
@@ -763,11 +810,36 @@ export interface DshProcessHandle {
   kill(signal?: string): void
 }
 
-export function spawnDshProcess(config: MatterV3Config): DshProcessHandle {
-  const { env: childEnv, tokenResolved } = buildDshEnvironment(config)
+/** Terminate a process group / tree on POSIX; taskkill /T on Windows. Best effort. */
+function killProcessTree(pid: number, signal: string = 'SIGTERM'): void {
+  if (!Number.isInteger(pid) || pid <= 0) return
+  if (process.platform === 'win32') {
+    try {
+      execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', timeout: 3_000 })
+    } catch {
+      // Already gone or taskkill unavailable.
+    }
+    return
+  }
+  try {
+    process.kill(-pid, signal)
+  } catch {
+    // Not a group leader or already gone.
+  }
+  try {
+    process.kill(pid, signal)
+  } catch {
+    // Already gone.
+  }
+}
+
+export function spawnDshProcess(config: MatterV3Config, token: string | null = null): DshProcessHandle {
+  const { env: childEnv, tokenResolved } = buildDshEnvironment(config, { token })
   const child = spawn(config.dshApp, [config.dshBin, 'web', '--no-open', '--port', '0'], {
     env: childEnv,
-    stdio: ['ignore', 'pipe', 'pipe']
+    stdio: ['ignore', 'pipe', 'pipe'],
+    // Own process group on POSIX so stopping the worker can end any children too.
+    detached: process.platform !== 'win32'
   })
   const outputListeners: ((text: string) => void)[] = []
   const exitListeners: ((info: DshExitInfo) => void)[] = []
@@ -803,8 +875,16 @@ export function spawnDshProcess(config: MatterV3Config): DshProcessHandle {
       errorListeners.push(listener)
     },
     kill(signal) {
+      const sig = signal ?? 'SIGTERM'
+      if (child.pid) {
+        try {
+          if (process.platform !== 'win32') process.kill(-child.pid, sig)
+        } catch {
+          // Group already gone or not a group leader.
+        }
+      }
       try {
-        child.kill(signal ?? 'SIGTERM')
+        child.kill(sig)
       } catch {
         // Already gone.
       }
@@ -813,7 +893,7 @@ export function spawnDshProcess(config: MatterV3Config): DshProcessHandle {
 }
 
 // ---------------------------------------------------------------------------
-// Default process helpers
+// Default process helpers and state storage
 // ---------------------------------------------------------------------------
 
 function defaultIsProcessAlive(pid: number): boolean {
@@ -826,11 +906,7 @@ function defaultIsProcessAlive(pid: number): boolean {
 }
 
 function defaultKillPid(pid: number, signal: string = 'SIGTERM'): void {
-  try {
-    process.kill(pid, signal)
-  } catch {
-    // Already gone or not ours.
-  }
+  killProcessTree(pid, signal)
 }
 
 function defaultReadProcessCommand(pid: number): Promise<string | null> {
@@ -861,6 +937,19 @@ function defaultSleep(ms: number): Promise<void> {
   })
 }
 
+export interface StoredState {
+  pid: number | null
+  port: number | null
+  startedAt: number | null
+}
+
+/** Persistence for the current DSH Web pid/port/startedAt (Orca `storage:own` in production). */
+export interface StateStore {
+  read(): Promise<StoredState | null>
+  write(state: StoredState): Promise<void>
+  remove(expectedPid?: number | null): Promise<void>
+}
+
 // ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
@@ -869,30 +958,41 @@ export interface WorktreeTarget {
   selector: string | null
   workspaceId?: string
   error?: string
-  /** Where the selector came from: fixed settings/env config, discovered bot Home Chat, or focused fallback. */
-  source?: 'configured' | 'bot-home' | 'focused'
-  /** Display name for user-facing copy, such as `固定工作区（Matter team）`. */
+  errorCode?: MatterErrorCode
+  /** Where the selector came from: fixed plugin setting or the currently focused workspace. */
+  source?: 'configured' | 'focused'
+  /** Human-readable source used in errors and labels. */
+  origin?: string
+  /** Display name for user-facing copy. */
   label?: string
-  /** Chinese notice when the fixed target cannot be resolved and the focused workspace is used. */
-  notice?: string
+  /** Canonical ids/paths used to match tabs in the target workspace. */
+  matchKeys?: string[]
 }
 
 export interface SyncOutcome {
   warning?: string
+  info?: string
+}
+
+export interface TokenResolution {
+  token: string | null
+  source: TokenSource | null
 }
 
 export interface ServiceDeps {
   env: Record<string, string | undefined>
   home?: string
-  /** Plugin settings from `settings.get`; environment variables still win over these. */
+  /** Plugin settings from `settings.get`. */
   settings?: MatterPanelSettings
   now?: () => number
-  spawnDsh: (config: MatterV3Config) => DshProcessHandle
+  spawnDsh: (config: MatterV3Config, token: string | null) => DshProcessHandle
   runCli: (args: string[], timeoutMs?: number) => Promise<CliResult>
-  getWorktree: () => Promise<WorktreeTarget>
+  getWorktree: (settings: MatterPanelSettings) => Promise<WorktreeTarget>
   syncProfile: (config: MatterV3Config) => Promise<SyncOutcome>
+  resolveToken: (config: MatterV3Config) => Promise<TokenResolution>
+  stateStore: StateStore
   log: (message: string) => void
-  setStatusBar: (status: MatterLauncherStatus) => void
+  publishStatus?: (status: MatterLauncherStatus) => void
   wait?: (ms: number) => Promise<void>
   isProcessAlive?: (pid: number) => boolean
   readProcessCommand?: (pid: number) => Promise<string | null>
@@ -902,6 +1002,8 @@ export interface ServiceDeps {
 export interface MatterV3Service {
   status(): Promise<MatterLauncherStatus>
   open(): Promise<MatterOpenResult>
+  refresh(): Promise<MatterLauncherStatus>
+  updateSettings(settings: MatterPanelSettings): Promise<MatterLauncherStatus>
   dispose(): Promise<void>
 }
 
@@ -924,10 +1026,44 @@ interface TabInfo {
   worktreeId?: string
 }
 
-interface StoredState {
-  pid: number | null
-  port: number | null
-  startedAt: number | null
+interface TargetSummary {
+  label: string
+  selector: string
+  source?: 'configured' | 'focused'
+}
+
+class LauncherError extends Error {
+  readonly code: MatterErrorCode
+
+  constructor(code: MatterErrorCode, message: string) {
+    super(message)
+    this.name = 'LauncherError'
+    this.code = code
+  }
+}
+
+function isMatterErrorCode(value: string): value is MatterErrorCode {
+  return (
+    value === 'no_focused_workspace' ||
+    value === 'invalid_target' ||
+    value === 'selector_not_found' ||
+    value === 'workspace_lookup_failed' ||
+    value === 'unsupported_host' ||
+    value === 'cli_unavailable' ||
+    value === 'cli_timeout' ||
+    value === 'browser_tab_not_found' ||
+    value === 'dsh_start_failed' ||
+    value === 'disposed' ||
+    value === 'action_failed'
+  )
+}
+
+function failureCode(error: unknown, fallback: MatterErrorCode): MatterErrorCode {
+  if (error instanceof LauncherError) return error.code
+  if (isRecord(error) && typeof error.code === 'string' && isMatterErrorCode(error.code)) {
+    return error.code
+  }
+  return fallback
 }
 
 function parseTabs(data: Record<string, unknown> | undefined): TabInfo[] {
@@ -974,13 +1110,70 @@ function hasMatterTitle(tab: TabInfo): boolean {
   }
 }
 
+interface CliFailureInfo {
+  code: MatterErrorCode
+  raw: string
+}
+
+function classifyCliFailure(code: string | undefined, error: string | undefined): CliFailureInfo {
+  const rawCode = (code ?? '').trim()
+  const rawError = (error ?? '').trim()
+  const text = `${rawCode} ${rawError}`
+  if (rawCode === 'selector_not_found' || rawError.includes('selector_not_found')) {
+    return { code: 'selector_not_found', raw: rawError || rawCode }
+  }
+  if (rawCode === 'browser_tab_not_found' || rawError.includes('browser_tab_not_found')) {
+    return { code: 'browser_tab_not_found', raw: rawError || rawCode }
+  }
+  if (
+    rawCode === 'timeout' ||
+    rawCode === 'cli_timeout' ||
+    /timeout|timed out|ETIMEDOUT|超时/i.test(text)
+  ) {
+    return { code: 'cli_timeout', raw: rawError || rawCode || 'Orca CLI 调用超时' }
+  }
+  if (rawCode === 'cli_unavailable' || rawError.includes('找不到 Orca CLI')) {
+    return { code: 'cli_unavailable', raw: rawError || rawCode }
+  }
+  if (isMatterErrorCode(rawCode)) return { code: rawCode, raw: rawError || rawCode }
+  return { code: 'action_failed', raw: rawError || rawCode || '未知错误' }
+}
+
+function sourceLabel(source: WorktreeTarget['source']): string {
+  return source === 'configured' ? '插件设置「固定目标工作区」' : '当前聚焦工作区'
+}
+
+function targetDescriptor(target: WorktreeTarget): string {
+  const origin = target.origin ?? sourceLabel(target.source)
+  return `选择器：${target.selector ?? '无'}，来源：${origin}`
+}
+
+function cliFailureMessage(info: CliFailureInfo, target: WorktreeTarget, action: string): string {
+  const scope = targetDescriptor(target)
+  if (info.code === 'selector_not_found') {
+    return `${action}（selector_not_found）：目标工作区不存在（${scope}）。请在插件设置「固定目标工作区」重新选择工作区，或清空该设置以跟随当前聚焦工作区。`
+  }
+  if (info.code === 'browser_tab_not_found') {
+    return `${action}（browser_tab_not_found）：目标工作区中的标签页不存在或已关闭（${scope}）。请重试，插件会在目标工作区重新打开标签页。`
+  }
+  if (info.code === 'cli_timeout') {
+    return `${action}（cli_timeout）：Orca CLI 调用超时（${scope}）。请确认 Orca 窗口可响应后重试。`
+  }
+  if (info.code === 'cli_unavailable') {
+    return `${action}（cli_unavailable）：找不到 Orca CLI，无法操作内置浏览器标签页。请确认 Orca 已安装并正在运行（${scope}）。`
+  }
+  return `${action}（${info.code}）：${info.raw}（${scope}）。`
+}
+
 export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
-  const config = resolveConfig(deps.env, deps.home, deps.settings)
+  let settings: MatterPanelSettings = deps.settings ?? {}
+  let config = resolveConfig(deps.env, deps.home, settings)
   const now = deps.now ?? (() => Date.now())
   const wait = deps.wait ?? defaultSleep
   const isAlive = deps.isProcessAlive ?? defaultIsProcessAlive
   const readProcessCommand = deps.readProcessCommand ?? defaultReadProcessCommand
   const killPid = deps.killPid ?? defaultKillPid
+  const stateStore = deps.stateStore
 
   let phase: DshState = 'stopped'
   let runtime: Runtime | null = null
@@ -989,16 +1182,23 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
   let opening: Promise<MatterOpenResult> | null = null
   let currentTabId: string | null = null
   let tabState: TabState = 'unknown'
-  let detail: string | null = null
-  let warning: string | null = null
+  let syncWarning: string | null = null
+  let tokenWarning: string | null = null
+  let otherTabsWarning: string | null = null
+  let lastError: string | null = null
   let disposed = false
   let knownPorts: number[] = []
-  let lastTarget: { label: string; selector: string } | null = null
+  let lastTarget: TargetSummary | null = null
+  let tokenState: MatterTokenState = { configured: false, source: null }
 
-  function targetSummary(target: WorktreeTarget | null): { label: string; selector: string } | null {
+  function targetSummary(target: WorktreeTarget | null): TargetSummary | null {
     const label = target?.label?.trim()
     if (!target?.selector || !label) return null
-    return { label, selector: target.selector }
+    return {
+      label,
+      selector: target.selector,
+      ...(target.source ? { source: target.source } : {})
+    }
   }
 
   function currentDsh(): DshState {
@@ -1006,11 +1206,35 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     return phase
   }
 
-  function publishStatusBar(): void {
+  function currentWarnings(): string[] {
+    const parts = [syncWarning, tokenWarning, otherTabsWarning].filter(
+      (part): part is string => Boolean(part)
+    )
+    return [...new Set(parts.map((part) => redactSecrets(part)))]
+  }
+
+  function buildDetail(): string | null {
+    const parts = [lastError, ...currentWarnings()].filter((part): part is string => Boolean(part))
+    return parts.length ? redactSecrets(parts.join('；')) : null
+  }
+
+  function snapshotStatus(): MatterLauncherStatus {
+    return {
+      dsh: currentDsh(),
+      tab: tabState,
+      detail: buildDetail(),
+      error: lastError ? redactSecrets(lastError) : null,
+      warnings: currentWarnings(),
+      target: lastTarget,
+      token: { ...tokenState }
+    }
+  }
+
+  function publishSnapshot(): void {
     try {
-      deps.setStatusBar({ dsh: currentDsh(), tab: tabState, detail: detail ? redactSecrets(detail) : null })
+      deps.publishStatus?.(snapshotStatus())
     } catch {
-      // Status bar updates are cosmetic.
+      // Status updates are cosmetic.
     }
   }
 
@@ -1027,64 +1251,14 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     if (!knownPorts.includes(port)) knownPorts = [...knownPorts, port].slice(-4)
   }
 
-  function readStateFile(): StoredState | null {
-    if (!existsSync(config.stateFile)) return null
+  async function cleanupPreviousState(): Promise<number | null> {
+    let stored: StoredState | null = null
     try {
-      const parsed = JSON.parse(readFileSync(config.stateFile, 'utf8')) as unknown
-      if (!isRecord(parsed)) return null
-      const pid = typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) ? parsed.pid : null
-      const port = typeof parsed.port === 'number' && Number.isInteger(parsed.port) ? parsed.port : null
-      const startedAt =
-        typeof parsed.startedAt === 'number' && Number.isFinite(parsed.startedAt) ? parsed.startedAt : null
-      return { pid, port, startedAt }
-    } catch {
+      stored = await stateStore.read()
+    } catch (error) {
+      safeLog(`Matter v3: 读取持久化状态失败：${sanitizeError(error)}`)
       return null
     }
-  }
-
-  function writeStateFile(rt: Runtime): void {
-    try {
-      mkdirSync(dirname(config.stateFile), { recursive: true, mode: 0o700 })
-      writeFileSync(
-        config.stateFile,
-        JSON.stringify({ pid: rt.pid, port: rt.port, startedAt: rt.startedAt }),
-        { mode: 0o600 }
-      )
-      try {
-        chmodSync(config.stateFile, 0o600)
-      } catch {
-        // Best effort on filesystems without POSIX modes.
-      }
-    } catch {
-      // The state file only helps recover from a hard worker restart.
-    }
-  }
-
-  function removeStateFile(expectedPid?: number | null): void {
-    if (!existsSync(config.stateFile)) return
-    if (expectedPid !== undefined && expectedPid !== null) {
-      const stored = readStateFile()
-      if (stored?.pid !== expectedPid) return
-    }
-    try {
-      unlinkSync(config.stateFile)
-    } catch {
-      // Already gone.
-    }
-  }
-
-  function looksLikeOurDsh(command: string): boolean {
-    return (
-      command.includes('dsh') &&
-      /bin\.js\s+web(?:\s|$)/.test(command) &&
-      command.includes('--no-open') &&
-      command.includes('--port')
-    )
-  }
-
-  async function cleanupPreviousState(): Promise<number | null> {
-    if (!existsSync(config.stateFile)) return null
-    const stored = readStateFile()
     let previousPort: number | null = null
     if (stored) {
       previousPort = stored.port
@@ -1103,11 +1277,51 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
       }
     }
     try {
-      unlinkSync(config.stateFile)
+      await stateStore.remove()
     } catch {
-      // Already gone.
+      // Best effort cleanup.
     }
     return previousPort
+  }
+
+  function looksLikeOurDsh(command: string): boolean {
+    return (
+      command.includes('dsh') &&
+      /bin\.js\s+web(?:\s|$)/.test(command) &&
+      command.includes('--no-open') &&
+      command.includes('--port')
+    )
+  }
+
+  async function writeState(rt: Runtime): Promise<void> {
+    try {
+      await stateStore.write({ pid: rt.pid, port: rt.port, startedAt: rt.startedAt })
+    } catch (error) {
+      safeLog(`Matter v3: 写入插件状态失败：${sanitizeError(error)}`)
+    }
+  }
+
+  async function removeState(expectedPid?: number | null): Promise<void> {
+    try {
+      await stateStore.remove(expectedPid)
+    } catch (error) {
+      safeLog(`Matter v3: 清理插件状态失败：${sanitizeError(error)}`)
+    }
+  }
+
+  async function resolveTokenForConfig(): Promise<TokenResolution> {
+    try {
+      const resolved = await deps.resolveToken(config)
+      const token = resolved.token?.trim() || null
+      tokenState = { configured: Boolean(token), source: token ? resolved.source : null }
+      tokenWarning = token ? null : missingTokenWarning()
+      return { token, source: token ? resolved.source : null }
+    } catch (error) {
+      tokenState = { configured: false, source: null }
+      tokenWarning = missingTokenWarning()
+      safeLog(`Matter v3: 读取 Matter 令牌失败：${sanitizeError(error)}`)
+      return { token: null, source: null }
+    }
   }
 
   function ensureRuntime(): Promise<Runtime> {
@@ -1115,29 +1329,43 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     if (starting) return starting
     const attempt = (async (): Promise<Runtime> => {
       try {
-        if (disposed) throw new Error('插件正在停止，无法启动 DSH Web。')
+        if (disposed) throw new LauncherError('disposed', '插件正在停止，无法启动 DSH Web。')
         const previousPort = await cleanupPreviousState()
         rememberPort(previousPort)
-        warning = null
+        syncWarning = null
+        tokenWarning = null
         if (config.syncProfile) {
+          safeLog('Matter v3: 开始同步 DSH Web profile（syncProfile=true）。')
           const synced = await deps.syncProfile(config)
-          if (synced.warning) warning = redactSecrets(synced.warning)
+          if (synced.warning) {
+            syncWarning = redactSecrets(synced.warning)
+            safeLog(`Matter v3: ${syncWarning}`)
+          } else if (synced.info) {
+            safeLog(`Matter v3: ${synced.info}`)
+          }
+        } else {
+          safeLog('Matter v3: 已跳过 profile 同步（syncProfile=false，不写 $DSH_HOME/profiles/web）。')
         }
-        if (disposed) throw new Error('插件正在停止，无法启动 DSH Web。')
+        if (disposed) throw new LauncherError('disposed', '插件正在停止，无法启动 DSH Web。')
+
+        const tokenInfo = await resolveTokenForConfig()
+        if (tokenInfo.token) {
+          safeLog(`Matter v3: Matter 令牌已解析（来源：${tokenInfo.source ?? '未知'}），不记录令牌内容。`)
+        } else {
+          safeLog(`Matter v3: ${tokenWarning ?? missingTokenWarning()}`)
+        }
         phase = 'starting'
-        detail = warning
-        publishStatusBar()
+        publishSnapshot()
 
         let handle: DshProcessHandle
         try {
-          handle = deps.spawnDsh(config)
+          handle = deps.spawnDsh(config, tokenInfo.token)
         } catch (error) {
-          throw new Error(`无法启动 DSH Web：${sanitizeError(error)}`)
+          throw new LauncherError('dsh_start_failed', `无法启动 DSH Web：${sanitizeError(error)}`)
         }
-        if (handle.matterTokenResolved === false) {
-          const tokenWarning =
-            '未取得 MATTER_TOKEN（环境变量、/bin/launchctl 与 MATTER_PANEL_TOKEN_FILE 均不可用），Matter 的工单、项目与文档可能无法加载。'
-          warning = warning ? `${warning}；${tokenWarning}` : tokenWarning
+        if (handle.matterTokenResolved === false && !tokenInfo.token) {
+          tokenWarning = tokenWarning ?? missingTokenWarning()
+          safeLog(`Matter v3: ${tokenWarning}`)
         }
         startingChild = handle
         const tokenUrl = await new Promise<string>((resolveReady, rejectReady) => {
@@ -1160,7 +1388,7 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
             resolveReady(url)
           }
           timer = setTimeout(() => {
-            finishError(new Error('DSH Web 启动超时（60 秒）。'))
+            finishError(new LauncherError('dsh_start_failed', 'DSH Web 启动超时（60 秒）。'))
             try {
               handle.kill('SIGTERM')
             } catch {
@@ -1176,17 +1404,24 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
               finishReady(found)
               return
             }
-            tail = `${tail}${clean}`.slice(-1600)
+            tail = `${tail}${clean}`.slice(-EXIT_TAIL_LIMIT)
           })
           handle.onError((error) => {
-            finishError(new Error(`无法启动 DSH Web：${sanitizeError(error)}`))
+            finishError(new LauncherError('dsh_start_failed', `无法启动 DSH Web：${sanitizeError(error)}`))
           })
           handle.onExit((info) => {
             if (settled) return
-            const diagnostics = tail.trim()
-              ? `：${truncateText(redactSecrets(tail.trim()), 160)}`
+            const cleanTail = redactSecrets(tail.trim())
+            const diagnostics = cleanTail
+              ? `：${truncateText(cleanTail, EXIT_TAIL_DISPLAY_LIMIT)}`
               : ''
-            finishError(new Error(`DSH Web 启动失败（${describeExit(info)}）${diagnostics}`))
+            safeLog(`Matter v3: DSH Web 启动期间退出（${describeExit(info)}）${diagnostics}`)
+            finishError(
+              new LauncherError(
+                'dsh_start_failed',
+                `DSH Web 启动失败（${describeExit(info)}）${diagnostics}`
+              )
+            )
           })
         })
 
@@ -1198,7 +1433,7 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
           } catch {
             // Already gone.
           }
-          throw new Error('DSH Web 输出了无法识别的打开地址。')
+          throw new LauncherError('dsh_start_failed', 'DSH Web 输出了无法识别的打开地址。')
         }
         const rt: Runtime = {
           process: handle,
@@ -1214,42 +1449,36 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
         runtime = rt
         rememberPort(port)
         phase = 'running'
-        detail = warning
-        writeStateFile(rt)
-        publishStatusBar()
+        await writeState(rt)
+        publishSnapshot()
 
         handle.onExit((info) => {
           rt.exited = true
           if (rt.intentionalStop) return
+          safeLog(`Matter v3: DSH Web 已退出（${describeExit(info)}）。`)
           if (runtime === rt) {
             phase = 'error'
-            detail = `DSH Web 已退出（${describeExit(info)}）`
-            removeStateFile(rt.pid)
-            publishStatusBar()
-            safeLog(`Matter v3: ${detail}`)
+            lastError = `DSH Web 已退出（${describeExit(info)}）`
+            void removeState(rt.pid)
+            publishSnapshot()
           }
         })
         handle.onError((error) => {
           if (runtime !== rt || rt.exited) return
           rt.exited = true
+          safeLog(`Matter v3: DSH Web 出错：${sanitizeError(error)}`)
           phase = 'error'
-          detail = `DSH Web 出错：${sanitizeError(error)}`
-          removeStateFile(rt.pid)
-          publishStatusBar()
-          safeLog(`Matter v3: ${detail}`)
+          lastError = `DSH Web 出错：${sanitizeError(error)}`
+          void removeState(rt.pid)
+          publishSnapshot()
         })
         return rt
       } catch (error) {
-        const message = sanitizeError(error)
-        if (disposed) {
-          phase = 'stopped'
-          detail = null
-        } else {
-          phase = 'error'
-          detail = message
-          publishStatusBar()
-        }
-        throw new Error(message)
+        if (disposed) phase = 'stopped'
+        else phase = 'error'
+        throw error instanceof LauncherError
+          ? error
+          : new LauncherError(failureCode(error, 'dsh_start_failed'), sanitizeError(error))
       }
     })()
     starting = attempt
@@ -1264,10 +1493,18 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     return attempt
   }
 
-  async function listTabs(): Promise<{ ok: true; tabs: TabInfo[] } | { ok: false; error: string }> {
+  async function listTabs(): Promise<
+    { ok: true; tabs: TabInfo[] } | { ok: false; code?: string; error: string }
+  > {
     try {
       const result = await deps.runCli(['tab', 'list', '--worktree', 'all', '--json'], CLI_TIMEOUT_MS)
-      if (!result.ok) return { ok: false, error: result.error ?? 'Orca CLI 无法列出内置浏览器标签页。' }
+      if (!result.ok) {
+        return {
+          ok: false,
+          ...(result.code ? { code: result.code } : {}),
+          error: result.error ?? 'Orca CLI 无法列出内置浏览器标签页。'
+        }
+      }
       return { ok: true, tabs: parseTabs(result.data) }
     } catch (error) {
       return { ok: false, error: sanitizeError(error) }
@@ -1301,14 +1538,19 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     return tabs.filter((tab) => isMatterTab(tab) && !tabMatchesTarget(tab, target))
   }
 
+  function otherTabsMessage(others: TabInfo[]): string | null {
+    return others.length > 0 ? `另有 ${others.length} 个 Matter v3 标签页在其它工作区（未动它）。` : null
+  }
+
   async function getStatus(checkTab: boolean): Promise<MatterLauncherStatus> {
-    let dsh = currentDsh()
+    const dsh = currentDsh()
     let tab: TabState = tabState
+    if (!disposed) await resolveTokenForConfig()
     if (checkTab && !disposed) {
       const listed = await listTabs()
       let target: WorktreeTarget | null = null
       try {
-        target = await deps.getWorktree()
+        target = await deps.getWorktree(settings)
       } catch {
         target = null
       }
@@ -1317,105 +1559,103 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
         const found = target?.selector ? pickReusableTab(listed.tabs, target) : null
         tab = found ? 'open' : 'none'
         tabState = tab
+        otherTabsWarning =
+          target?.selector && target ? otherTabsMessage(pickOtherTabs(listed.tabs, target)) : null
       } else {
         tab = 'unknown'
         tabState = 'unknown'
       }
     }
-    return {
-      dsh,
-      tab,
-      detail: detail ? redactSecrets(detail) : null,
-      ...(lastTarget ? { target: lastTarget } : {})
-    }
+    return snapshotStatus()
   }
 
-  function recordFailure(message: string): MatterOpenResult {
+  function recordFailure(message: string, code: MatterErrorCode): MatterOpenResult {
     const safe = sanitizeError(message)
-    detail = safe
-    publishStatusBar()
-    safeLog(`Matter v3: ${safe}`)
+    lastError = safe
+    const status = snapshotStatus()
+    publishSnapshot()
+    safeLog(`Matter v3: ${safe}（${code}）`)
     return {
       outcome: 'error',
+      code,
       message: safe,
-      status: {
-        dsh: currentDsh(),
-        tab: tabState,
-        detail: safe,
-        ...(lastTarget ? { target: lastTarget } : {})
-      }
+      status
     }
   }
 
-  function tabMatchesTarget(tab: TabInfo, target: WorktreeTarget): boolean {
-    if (!tab.worktreeId) return false
-    if (target.workspaceId && tab.worktreeId === target.workspaceId) return true
-    if (tab.worktreeId === target.selector) return true
-    const tabSelector = selectorFromWorktreeId(tab.worktreeId)
-    return tabSelector !== null && tabSelector === target.selector
-  }
-
-  async function focusTab(pageId: string, targetSelector: string): Promise<void> {
+  async function focusTab(pageId: string, target: WorktreeTarget): Promise<void> {
     // Only in-target tabs reach here (pickReusableTab filters by the target workspace), so a
     // scoped switch is always the right ask and there is no global fallback to another worktree.
+    const selector = target.selector
+    if (!selector) throw new LauncherError('invalid_target', '目标工作区选择器为空。')
     const scoped = await deps.runCli(
-      ['tab', 'switch', '--page', pageId, '--focus', '--worktree', targetSelector, '--json'],
+      ['tab', 'switch', '--page', pageId, '--focus', '--worktree', selector, '--json'],
       CLI_TIMEOUT_MS
     )
     if (!scoped.ok) {
-      throw new Error(`无法聚焦 Matter v3 标签页：${scoped.error ?? '未知错误'}`)
+      const info = classifyCliFailure(scoped.code, scoped.error)
+      throw new LauncherError(
+        info.code,
+        cliFailureMessage(info, target, '无法聚焦目标工作区的 Matter v3 标签页')
+      )
     }
   }
 
-  async function openTabAt(selector: string, url: string): Promise<string> {
+  async function openTabAt(target: WorktreeTarget, url: string): Promise<string> {
+    const selector = target.selector
+    if (!selector) throw new LauncherError('invalid_target', '目标工作区选择器为空。')
     const result = await deps.runCli(
       ['tab', 'create', '--url', url, '--split', 'right', '--focus', '--worktree', selector, '--json'],
       CLI_TIMEOUT_MS
     )
-    if (!result.ok) throw new Error(`无法在 Orca 内置浏览器中打开标签页：${result.error ?? '未知错误'}`)
+    if (!result.ok) {
+      const info = classifyCliFailure(result.code, result.error)
+      throw new LauncherError(
+        info.code,
+        cliFailureMessage(info, target, '无法在 Orca 内置浏览器中打开标签页')
+      )
+    }
     const pageId = typeof result.data?.browserPageId === 'string' ? result.data.browserPageId : ''
-    if (!pageId) throw new Error('Orca 未返回内置浏览器标签页 ID。')
+    if (!pageId) throw new LauncherError('action_failed', 'Orca 未返回内置浏览器标签页 ID。')
     return pageId
   }
 
   async function doOpen(): Promise<MatterOpenResult> {
-    detail = null
+    lastError = null
     let target: WorktreeTarget
     try {
-      target = await deps.getWorktree()
+      target = await deps.getWorktree(settings)
     } catch (error) {
-      target = { selector: null, error: sanitizeError(error) }
+      target = {
+        selector: null,
+        error: `无法解析目标工作区（来源：当前聚焦工作区）：${sanitizeError(error)}`,
+        errorCode: 'invalid_target',
+        source: 'focused',
+        origin: '当前聚焦工作区'
+      }
     }
-    const fallbackNotice = target.notice?.trim() || null
     if (!target.selector) {
-      const base = target.error ?? '当前没有聚焦的 Orca 工作区；请先打开一个工作区再试。'
-      return recordFailure(fallbackNotice ? `${base}（${fallbackNotice}）` : base)
+      const base =
+        target.error ??
+        `无法解析目标工作区（来源：${target.origin ?? sourceLabel(target.source)}）。请先打开一个工作区，或在插件设置「固定目标工作区」中固定一个工作区。`
+      return recordFailure(base, target.errorCode ?? 'invalid_target')
     }
     const targetLabel = target.label?.trim() || '目标工作区'
     lastTarget = targetSummary(target)
-    const otherTabsNotice = (others: TabInfo[]): string | null => {
-      if (others.length === 0) return null
-      return `另有 ${others.length} 个 Matter v3 标签页在其它工作区（未动它）。`
-    }
-    let others: TabInfo[] = []
-    const detailForOpen = (): string | null => {
-      const parts = [warning, fallbackNotice, otherTabsNotice(others)].filter(
-        (part): part is string => Boolean(part)
-      )
-      return parts.length ? redactSecrets(parts.join('；')) : null
-    }
-    const notesFor = (othersList: TabInfo[]): string | null => {
-      const parts = [fallbackNotice, otherTabsNotice(othersList)].filter((part): part is string => Boolean(part))
-      return parts.length ? parts.join('；') : null
-    }
     const appendNote = (message: string, note: string | null): string =>
       note ? `${message} ${note}` : message
+    let others: TabInfo[] = []
     try {
       const listedBefore = await listTabs()
       if (!listedBefore.ok) {
-        throw new Error(`无法查询 Orca 内置浏览器标签页：${listedBefore.error}`)
+        const info = classifyCliFailure(listedBefore.code, listedBefore.error)
+        throw new LauncherError(
+          info.code,
+          cliFailureMessage(info, target, '无法查询 Orca 内置浏览器标签页')
+        )
       }
       others = pickOtherTabs(listedBefore.tabs, target)
+      otherTabsWarning = otherTabsMessage(others)
       const rt = await ensureRuntime()
       const existing = pickReusableTab(listedBefore.tabs, target)
       if (existing) {
@@ -1427,34 +1667,40 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
             CLI_TIMEOUT_MS
           )
           if (!navigated.ok) {
-            const reason = navigated.error ?? '未知错误'
-            if (reason.includes('browser_tab_not_found')) {
-              // The tab vanished between listing and navigating; create a new one below.
-            } else {
-              throw new Error(`无法在 Matter v3 标签页中打开页面：${reason}`)
+            const info = classifyCliFailure(navigated.code, navigated.error)
+            if (info.code !== 'browser_tab_not_found') {
+              throw new LauncherError(
+                info.code,
+                cliFailureMessage(info, target, '无法在 Matter v3 标签页中打开页面')
+              )
             }
           } else {
             rt.openedOnce = true
             currentTabId = existing.pageId
             tabState = 'open'
-            detail = detailForOpen()
-            await focusTab(existing.pageId, target.selector)
-            publishStatusBar()
+            lastError = null
+            publishSnapshot()
+            await focusTab(existing.pageId, target)
             return {
               outcome: 'reused',
-              message: appendNote(`已复用 ${targetLabel} 的 Matter v3 标签页并重新载入页面。`, notesFor(others)),
+              code: null,
+              message: appendNote(
+                `已复用 ${targetLabel} 的 Matter v3 标签页并重新载入页面。`,
+                otherTabsWarning
+              ),
               status: await getStatus(false)
             }
           }
         } else {
           currentTabId = existing.pageId
           tabState = 'open'
-          detail = detailForOpen()
-          await focusTab(existing.pageId, target.selector)
-          publishStatusBar()
+          lastError = null
+          publishSnapshot()
+          await focusTab(existing.pageId, target)
           return {
             outcome: 'reused',
-            message: appendNote(`已复用并聚焦 ${targetLabel} 的 Matter v3 标签页。`, notesFor(others)),
+            code: null,
+            message: appendNote(`已复用并聚焦 ${targetLabel} 的 Matter v3 标签页。`, otherTabsWarning),
             status: await getStatus(false)
           }
         }
@@ -1462,24 +1708,25 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
 
       const reopeningWithSession = rt.openedOnce
       const url = reopeningWithSession ? rt.baseUrl : rt.tokenUrl
-      const pageId = await openTabAt(target.selector, url)
+      const pageId = await openTabAt(target, url)
       rt.openedOnce = true
       currentTabId = pageId
       tabState = 'open'
-      detail = detailForOpen()
-      publishStatusBar()
+      lastError = null
+      publishSnapshot()
       return {
         outcome: 'opened',
+        code: null,
         message: appendNote(
           reopeningWithSession
             ? `Matter v3 已在 Orca 内置浏览器的新标签页中打开（${targetLabel}）。`
             : `Matter v3 已在 Orca 内置浏览器中打开（${targetLabel}）。`,
-          notesFor(others)
+          otherTabsWarning
         ),
         status: await getStatus(false)
       }
     } catch (error) {
-      return recordFailure(sanitizeError(error))
+      return recordFailure(sanitizeError(error), failureCode(error, 'action_failed'))
     }
   }
 
@@ -1487,13 +1734,9 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     if (disposed) {
       return Promise.resolve({
         outcome: 'error',
+        code: 'disposed',
         message: '插件正在停止，无法打开 Matter v3。',
-        status: {
-          dsh: currentDsh(),
-          tab: tabState,
-          detail: null,
-          ...(lastTarget ? { target: lastTarget } : {})
-        }
+        status: snapshotStatus()
       })
     }
     if (opening) return opening
@@ -1509,13 +1752,25 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
     try {
       return await getStatus(!disposed)
     } catch (error) {
-      return {
-        dsh: currentDsh(),
-        tab: 'unknown',
-        detail: sanitizeError(error),
-        ...(lastTarget ? { target: lastTarget } : {})
-      }
+      lastError = sanitizeError(error)
+      return snapshotStatus()
     }
+  }
+
+  async function refresh(): Promise<MatterLauncherStatus> {
+    const current = await status()
+    try {
+      deps.publishStatus?.(current)
+    } catch {
+      // Status updates are cosmetic.
+    }
+    return current
+  }
+
+  async function updateSettings(next: MatterPanelSettings): Promise<MatterLauncherStatus> {
+    settings = next
+    config = resolveConfig(deps.env, deps.home, settings)
+    return refresh()
   }
 
   async function dispose(): Promise<void> {
@@ -1544,7 +1799,7 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
           killPid(rt.pid, 'SIGKILL')
         }
       }
-      removeStateFile(rt.pid)
+      await removeState(rt.pid)
     }
     if (child) {
       try {
@@ -1554,57 +1809,135 @@ export function createMatterV3Service(deps: ServiceDeps): MatterV3Service {
       }
     }
     phase = 'stopped'
-    detail = null
+    lastError = null
     tabState = 'unknown'
   }
 
-  return { status, open, dispose }
+  return { status, open, refresh, updateSettings, dispose }
 }
 
 // ---------------------------------------------------------------------------
-// Worker wiring
+// Workspace selectors and target resolution
 // ---------------------------------------------------------------------------
 
-let activeService: MatterV3Service | null = null
+export interface WorkspaceRow {
+  id: string
+  kind: 'worktree' | 'folder'
+  name: string
+  path: string
+  branch: string | null
+  hostId: string | null
+  projectId?: string | null
+  project?: string | null
+}
 
-export async function resolveFocusedWorktree(orca: OrcaWorkerApi): Promise<WorktreeTarget> {
-  try {
-    const context = await orca.host.call('workspace.readContext', {})
-    const workspaceId = context && typeof context.workspaceId === 'string' ? context.workspaceId : ''
-    if (!workspaceId) {
-      return { selector: null, error: '当前没有聚焦的 Orca 工作区；请先打开一个工作区再试。' }
-    }
-    try {
-      const list = await orca.host.call('workspace.list', {})
-      const row = list.workspaces.find((item) => item.id === workspaceId)
-      if (row) {
-        if (row.hostId && row.hostId !== 'local') {
-          return { selector: null, error: '暂只支持在本机工作区打开 Matter v3。' }
-        }
-        if (row.kind === 'folder') {
-          const folderId = row.id.startsWith('folder:') ? row.id.slice('folder:'.length) : row.id
-          return { selector: `folder:${folderId}`, workspaceId: row.id }
-        }
-        if (row.id.includes('::')) return { selector: `id:${row.id}`, workspaceId: row.id }
-        return { selector: `path:${row.path}`, workspaceId: row.id }
-      }
-    } catch {
-      // Fall back to the id's own format when the workspace list cannot be read.
-    }
-    if (workspaceId.startsWith('folder:') || workspaceId.startsWith('id:')) {
-      return { selector: workspaceId, workspaceId }
-    }
-    if (workspaceId.includes('::')) return { selector: `id:${workspaceId}`, workspaceId }
-    return { selector: null, error: '无法把当前 Orca 工作区解析为内置浏览器标签页的目标位置。' }
-  } catch (error) {
-    return { selector: null, error: `无法读取当前 Orca 工作区：${sanitizeError(error)}` }
+function parseWorkspaceRows(data: unknown): WorkspaceRow[] {
+  if (!isRecord(data) || !Array.isArray(data.workspaces)) return []
+  const rows: WorkspaceRow[] = []
+  for (const item of data.workspaces) {
+    if (!isRecord(item) || typeof item.id !== 'string' || !item.id) continue
+    const kind = item.kind === 'folder' ? 'folder' : 'worktree'
+    rows.push({
+      id: item.id,
+      kind,
+      name: typeof item.name === 'string' ? item.name : '',
+      path: typeof item.path === 'string' ? item.path : '',
+      branch: typeof item.branch === 'string' ? item.branch : null,
+      hostId: typeof item.hostId === 'string' ? item.hostId : null,
+      ...(typeof item.projectId === 'string' ? { projectId: item.projectId } : {}),
+      ...(typeof item.project === 'string' ? { project: item.project } : {})
+    })
   }
+  return rows
 }
 
+function selectorPath(selector: string): string | null {
+  if (selector.startsWith('path:')) return normalizePathKey(selector.slice(5))
+  if (selector.startsWith('id:')) {
+    const split = splitRepoPath(selector.slice(3))
+    return split ? normalizePathKey(split.path) : null
+  }
+  if (selector.startsWith('identity:') || selector.startsWith('folder:')) return null
+  if (selector.startsWith('name:') || selector.startsWith('branch:')) return null
+  const split = splitRepoPath(selector)
+  if (split) return normalizePathKey(split.path)
+  if (selector.startsWith('/') || selector.startsWith('~')) return normalizePathKey(selector)
+  return null
+}
+
+/** Normalize one workspace id/selector into comparable forms (prefix and path forms). */
+function selectorForms(raw: string): string[] {
+  const value = raw.trim()
+  if (!value) return []
+  const forms = new Set<string>([value])
+  const selector = selectorFromWorktreeId(value)
+  if (selector) {
+    forms.add(selector)
+    const path = selectorPath(selector)
+    if (path) forms.add(`path:${path}`)
+  }
+  return [...forms]
+}
+
+/**
+ * Converts a workspace id from `workspace.readContext` / `workspace.list` into an Orca CLI
+ * `--worktree` selector without guessing from `kind`. Existing prefixes are kept; a
+ * `<repoId>::<path>` id becomes `id:<repoId>::<path>`; project-group folder workspaces keep
+ * their `folder:<uuid>` id.
+ */
+export function selectorForWorkspaceId(rawId: string, path?: string): string | null {
+  const id = rawId.trim()
+  if (!id) return null
+  if (/^(?:identity|folder|id|path|name|branch):/.test(id)) return id
+  if (id.includes('::')) return `id:${id}`
+  if (id === 'active' || id === 'current') return id
+  if (id.startsWith('/') || id.startsWith('~')) return `path:${id}`
+  if (path && path.trim()) return `path:${normalizePathKey(path)}`
+  return null
+}
+
+function workspaceMatchKeys(row: WorkspaceRow): string[] {
+  const keys = new Set<string>([row.id])
+  const selector = selectorForWorkspaceId(row.id, row.path)
+  if (selector) keys.add(selector)
+  if (row.projectId && row.path) keys.add(`id:${row.projectId}::${row.path}`)
+  if (row.path) keys.add(`path:${normalizePathKey(row.path)}`)
+  return [...keys]
+}
+
+function workspaceRowMatchesSelector(row: WorkspaceRow, selector: string): boolean {
+  if (selector.startsWith('name:')) return row.name === selector.slice(5)
+  if (selector.startsWith('branch:')) return row.branch === selector.slice(7)
+  if (selector === 'active' || selector === 'current') return false
+  const rowForms = new Set<string>()
+  for (const key of workspaceMatchKeys(row)) {
+    for (const form of selectorForms(key)) rowForms.add(form)
+  }
+  for (const form of selectorForms(selector)) {
+    if (rowForms.has(form)) return true
+  }
+  return false
+}
+
+function rowMatchesFocusedId(row: WorkspaceRow, workspaceId: string): boolean {
+  if (row.id === workspaceId) return true
+  const forms = new Set(selectorForms(workspaceId))
+  for (const form of forms) {
+    if (selectorForms(row.id).includes(form)) return true
+  }
+  return false
+}
+
+/**
+ * Maps a workspace id (and any tab `worktreeId` form) to an Orca CLI selector:
+ * existing `identity:`/`folder:`/`id:`/`path:` prefixes are used as-is;
+ * `<repoId>::<path>` becomes `id:<repoId>::<path>`.
+ */
 export function selectorFromWorktreeId(worktreeId: string): string | null {
   const id = worktreeId.trim()
   if (!id) return null
-  if (/^(?:folder|id|path):/.test(id)) return id
+  if (/^(?:identity|folder|id|path|name|branch):/.test(id)) return id
+  if (id === 'active' || id === 'current') return id
   if (id.includes('::')) return `id:${id}`
   if (id.startsWith('/') || id.startsWith('~')) return `path:${id}`
   return null
@@ -1613,149 +1946,235 @@ export function selectorFromWorktreeId(worktreeId: string): string | null {
 export function normalizeConfiguredSelector(raw: string): string | null {
   const value = raw.trim()
   if (!value) return null
-  if (/^(?:folder|id|path|name|branch|issue|identity):/.test(value)) return value
+  if (/^(?:identity|folder|id|path|name|branch):/.test(value)) return value
   if (value === 'active' || value === 'current') return value
+  if (value.includes('::')) return `id:${value}`
   if (value.startsWith('/') || value.startsWith('~')) return `path:${value}`
   return null
 }
 
-function findHomeChat(data: Record<string, unknown> | undefined): Record<string, unknown> | null {
-  const raw = data && Array.isArray(data.chats) ? data.chats : []
-  const homes = raw.filter(
-    (item): item is Record<string, unknown> =>
-      isRecord(item) && item.home === true && typeof item.id === 'string' && item.id.length > 0
-  )
-  if (homes.length === 0) return null
-  return (
-    homes.find((item) => item.homeOf === 'owner' && item.closed === false) ??
-    homes.find((item) => item.closed === false) ??
-    homes.find((item) => item.homeOf === 'owner') ??
-    homes[0]
-  )
+/** Whether a browser tab belongs to the target workspace, using canonical ids/paths. */
+export function tabMatchesTarget(
+  tab: { worktreeId?: string },
+  target: Pick<WorktreeTarget, 'selector' | 'workspaceId' | 'matchKeys'>
+): boolean {
+  const worktreeId = tab.worktreeId?.trim()
+  if (!worktreeId) return false
+  const keys = [
+    ...(target.selector ? [target.selector] : []),
+    ...(target.workspaceId ? [target.workspaceId] : []),
+    ...(target.matchKeys ?? [])
+  ]
+  if (keys.length === 0) return false
+  const tabForms = new Set(selectorForms(worktreeId))
+  for (const key of keys) {
+    for (const form of selectorForms(key)) {
+      if (tabForms.has(form)) return true
+    }
+  }
+  return false
 }
 
-async function discoverBotHomeWorktree(
-  bot: string,
-  runCli: (args: string[], timeoutMs?: number) => Promise<CliResult>
-): Promise<{ selector: string; worktreeId: string } | null> {
-  const chatsResult = await runCli(['bot', 'chats', '--bot', bot, '--json'], CLI_TIMEOUT_MS)
-  if (!chatsResult.ok) {
-    throw new Error(`无法查询 ${bot} 的聊天列表：${chatsResult.error ?? '未知错误'}`)
-  }
-  let home = findHomeChat(chatsResult.data)
-  if (!home) {
-    const allChats = await runCli(['bot', 'chats', '--bot', bot, '--all', '--json'], CLI_TIMEOUT_MS)
-    if (allChats.ok) home = findHomeChat(allChats.data)
-  }
-  if (!home) {
-    throw new Error(`未找到 ${bot} 的 Home Chat`)
-  }
-  const chatId = home.id as string
-  const agentsResult = await runCli(['agent', 'list', '--json'], CLI_TIMEOUT_MS)
-  if (!agentsResult.ok) {
-    throw new Error(`无法查询 Orca agent 列表：${agentsResult.error ?? '未知错误'}`)
-  }
-  const rawAgents = agentsResult.data && Array.isArray(agentsResult.data.agents)
-    ? agentsResult.data.agents
-    : []
-  const agent = rawAgents.find((item) => isRecord(item) && item.orcaSessionId === chatId)
-  const worktreeId =
-    agent && typeof agent.worktreeId === 'string' ? agent.worktreeId.trim() : ''
-  const selector = selectorFromWorktreeId(worktreeId)
-  if (!selector) {
-    throw new Error(`未在 Orca agent 列表中找到 ${bot} 的 Home Chat 工作区`)
-  }
-  return { selector, worktreeId }
-}
-
-export interface ResolveTargetOptions {
-  env: Record<string, string | undefined>
-  runCli: (args: string[], timeoutMs?: number) => Promise<CliResult>
-  /** Plugin settings from `settings.get`; env variables still win over them. */
-  settings?: MatterPanelSettings
-}
-
-const TARGET_HINT = '可在插件设置「固定目标工作区」或环境变量 MATTER_PANEL_WORKTREE 中配置固定工作区选择器。'
-
-/**
- * Resolves the fixed worktree where new Matter v3 tabs open. Precedence:
- * 1. `MATTER_PANEL_WORKTREE` env (legacy override),
- * 2. `settings.worktree` (plugin setting; default is the Matter team group-chat folder),
- * 3. the Home Chat worktree of the bot (`MATTER_PANEL_BOT` env > `settings.bot` > `linmo`),
- *    discovered through `orca bot chats --bot <bot> --json` and `orca agent list --json`,
- * 4. the currently focused worktree, with a Chinese notice explaining the fallback.
- */
-export async function resolveTargetWorktree(
-  orca: OrcaWorkerApi,
-  options: ResolveTargetOptions
-): Promise<WorktreeTarget> {
-  const env = options.env
-  const settings = options.settings === undefined ? { ...DEFAULT_SETTINGS } : options.settings
-  const envBot = env.MATTER_PANEL_BOT?.trim()
-  const settingBot = settings.bot?.trim()
-  const bot = envBot || settingBot || DEFAULT_TARGET_BOT
-  const envWorktree = env.MATTER_PANEL_WORKTREE?.trim()
-  const settingWorktree = settings.worktree?.trim()
-  const configuredRaw = envWorktree || settingWorktree
-  if (configuredRaw) {
-    const label =
-      envWorktree
-        ? '固定工作区（MATTER_PANEL_WORKTREE 指定）'
-        : configuredRaw === DEFAULT_TARGET_WORKTREE
-          ? '固定工作区（Matter team）'
-          : '固定工作区（插件设置）'
-    const selector = normalizeConfiguredSelector(configuredRaw)
+export async function resolveFocusedWorktree(orca: OrcaWorkerApi): Promise<WorktreeTarget> {
+  const origin = '当前聚焦工作区'
+  try {
+    const context = await orca.host.call('workspace.readContext', {})
+    const workspaceId = context && typeof context.workspaceId === 'string' ? context.workspaceId.trim() : ''
+    if (!workspaceId) {
+      return {
+        selector: null,
+        error:
+          '当前没有聚焦的 Orca 工作区（来源：当前聚焦工作区）。请先打开一个工作区，或在插件设置「固定目标工作区」中固定一个工作区。',
+        errorCode: 'no_focused_workspace',
+        source: 'focused',
+        origin,
+        label: '当前聚焦工作区'
+      }
+    }
+    try {
+      const list = await orca.host.call('workspace.list', {})
+      const rows = parseWorkspaceRows(list)
+      const row = rows.find((item) => rowMatchesFocusedId(item, workspaceId))
+      if (row) {
+        const selector = selectorForWorkspaceId(row.id, row.path)
+        if (!selector) {
+          return {
+            selector: null,
+            error: `无法把当前 Orca 工作区解析为内置浏览器标签页的目标位置（workspaceId：${workspaceId}，来源：${origin}）。`,
+            errorCode: 'invalid_target',
+            source: 'focused',
+            origin,
+            label: '当前聚焦工作区'
+          }
+        }
+        if (row.hostId && row.hostId !== 'local') {
+          return {
+            selector: null,
+            error: `暂只支持在本机工作区打开 Matter v3（选择器：${selector}，来源：${origin}）。`,
+            errorCode: 'unsupported_host',
+            source: 'focused',
+            origin,
+            label: '当前聚焦工作区'
+          }
+        }
+        return {
+          selector,
+          workspaceId: row.id,
+          source: 'focused',
+          origin,
+          label: '当前聚焦工作区',
+          matchKeys: workspaceMatchKeys(row)
+        }
+      }
+    } catch {
+      // Fall back to the id's own format when the workspace list cannot be read.
+    }
+    const selector = selectorForWorkspaceId(workspaceId)
     if (selector) {
       return {
         selector,
-        workspaceId: selector,
-        source: 'configured',
-        label
-      }
-    }
-    const fallback = await resolveFocusedWorktree(orca)
-    const settingName = envWorktree ? 'MATTER_PANEL_WORKTREE' : '插件设置「固定目标工作区」'
-    const notice = `${settingName} 不是有效的 Orca 工作区选择器（示例：folder:<id>、id:<repo>::<path>、path:/abs/path）；已回退到当前聚焦工作区打开 Matter v3。`
-    if (!fallback.selector) {
-      return {
-        ...fallback,
+        workspaceId,
         source: 'focused',
-        notice
+        origin,
+        label: '当前聚焦工作区',
+        matchKeys: selectorForms(workspaceId)
       }
     }
-    return { ...fallback, source: 'focused', label: '当前聚焦工作区', notice }
-  }
-
-  let discoveryError = ''
-  try {
-    const discovered = await discoverBotHomeWorktree(bot, options.runCli)
-    if (discovered) {
-      return {
-        selector: discovered.selector,
-        workspaceId: discovered.worktreeId,
-        source: 'bot-home',
-        label: `${bot} 工作区（Home Chat 所在文件夹）`
-      }
+    return {
+      selector: null,
+      error: `无法把当前 Orca 工作区解析为内置浏览器标签页的目标位置（workspaceId：${workspaceId}，来源：${origin}）。`,
+      errorCode: 'invalid_target',
+      source: 'focused',
+      origin,
+      label: '当前聚焦工作区'
     }
   } catch (error) {
-    discoveryError = sanitizeError(error)
-  }
-  const fallback = await resolveFocusedWorktree(orca)
-  const detail = discoveryError || `未找到 ${bot} 的 Home Chat 工作区`
-  if (!fallback.selector) {
     return {
-      ...fallback,
+      selector: null,
+      error: `无法读取当前 Orca 工作区（来源：${origin}）：${sanitizeError(error)}`,
+      errorCode: 'workspace_lookup_failed',
       source: 'focused',
-      notice: `无法定位 ${bot} 的固定工作区（Home Chat）：${detail}；${TARGET_HINT}`
+      origin,
+      label: '当前聚焦工作区'
+    }
+  }
+}
+
+export interface ResolveTargetOptions {
+  /** Plugin settings from `settings.get`; empty `worktree` means follow the focused workspace. */
+  settings?: MatterPanelSettings
+}
+
+/**
+ * Resolves the worktree where new Matter v3 tabs open:
+ * 1. `settings.worktree` when non-empty: a fixed Orca selector validated against `workspace.list`;
+ * 2. otherwise the currently focused workspace.
+ * Unresolvable or invalid selectors return an explicit error with the selector and its source;
+ * the launcher never falls back to an unrelated workspace.
+ */
+export async function resolveTargetWorktree(
+  orca: OrcaWorkerApi,
+  options: ResolveTargetOptions = {}
+): Promise<WorktreeTarget> {
+  const settings = options.settings ?? DEFAULT_SETTINGS
+  const raw = settings.worktree?.trim() ?? ''
+  if (!raw) {
+    const focused = await resolveFocusedWorktree(orca)
+    return {
+      ...focused,
+      source: 'focused',
+      origin: focused.origin ?? '当前聚焦工作区',
+      label: focused.label ?? '当前聚焦工作区'
+    }
+  }
+
+  const origin = '插件设置「固定目标工作区」'
+  const configuredLabel = '固定工作区（插件设置）'
+  if (raw === 'active' || raw === 'current') {
+    const focused = await resolveFocusedWorktree(orca)
+    return {
+      ...focused,
+      source: 'focused',
+      origin,
+      label: focused.label ?? '当前聚焦工作区',
+      ...(focused.error ? { error: `${focused.error}` } : {})
+    }
+  }
+  const selector = normalizeConfiguredSelector(raw)
+  if (!selector) {
+    return {
+      selector: null,
+      error: `插件设置「固定目标工作区」的选择器无效：${raw}（来源：${origin}）。支持 identity:<id>、folder:<id>、id:<repo>::<path>、path:<abs>，或清空该设置以跟随当前聚焦工作区。`,
+      errorCode: 'invalid_target',
+      source: 'configured',
+      origin,
+      label: configuredLabel
+    }
+  }
+
+  let rows: WorkspaceRow[]
+  try {
+    const list = await orca.host.call('workspace.list', {})
+    rows = parseWorkspaceRows(list)
+  } catch (error) {
+    return {
+      selector: null,
+      error: `无法读取 Orca 工作区列表以校验选择器 ${selector}（来源：${origin}）：${sanitizeError(error)}`,
+      errorCode: 'workspace_lookup_failed',
+      source: 'configured',
+      origin,
+      label: configuredLabel
+    }
+  }
+  const matches = rows.filter((row) => workspaceRowMatchesSelector(row, selector))
+  if (matches.length === 0) {
+    return {
+      selector: null,
+      error: `在 Orca 工作区列表中找不到固定目标工作区（选择器：${selector}，来源：${origin}）。请在插件设置「固定目标工作区」重新选择工作区，或清空该设置以跟随当前聚焦工作区。`,
+      errorCode: 'selector_not_found',
+      source: 'configured',
+      origin,
+      label: configuredLabel
+    }
+  }
+  if (matches.length > 1) {
+    return {
+      selector: null,
+      error: `选择器 ${selector} 匹配到多个 Orca 工作区（${matches.length} 个，来源：${origin}）。请改用更精确的 identity:、folder:、id: 或 path: 选择器。`,
+      errorCode: 'invalid_target',
+      source: 'configured',
+      origin,
+      label: configuredLabel
+    }
+  }
+  const row = matches[0]
+  const resolvedSelector = selectorForWorkspaceId(row.id, row.path) ?? selector
+  if (row.hostId && row.hostId !== 'local') {
+    return {
+      selector: null,
+      error: `暂只支持在本机工作区打开 Matter v3（选择器：${resolvedSelector}，来源：${origin}）。`,
+      errorCode: 'unsupported_host',
+      source: 'configured',
+      origin,
+      label: configuredLabel
     }
   }
   return {
-    ...fallback,
-    source: 'focused',
-    label: '当前聚焦工作区',
-    notice: `无法定位 ${bot} 的固定工作区（Home Chat）：${detail}；已回退到当前聚焦工作区打开 Matter v3。${TARGET_HINT}`
+    selector: resolvedSelector,
+    workspaceId: row.id,
+    source: 'configured',
+    origin,
+    label: row.name ? `固定工作区（${row.name}）` : configuredLabel,
+    matchKeys: [...new Set([selector, ...workspaceMatchKeys(row)])]
   }
 }
+
+// ---------------------------------------------------------------------------
+// Worker wiring
+// ---------------------------------------------------------------------------
+
+let activeService: MatterV3Service | null = null
+let activeDisposables: { dispose(): void }[] = []
 
 function statusBarText(status: MatterLauncherStatus): string {
   if (status.dsh === 'starting') return 'Matter v3 · 启动中…'
@@ -1766,43 +2185,92 @@ function statusBarText(status: MatterLauncherStatus): string {
 
 function createWorkerDeps(orca: OrcaWorkerApi, settings: MatterPanelSettings = {}): ServiceDeps {
   const env = process.env
+  const logLine = (message: string): void => {
+    try {
+      orca.log(redactSecrets(message))
+    } catch {
+      // Logging is cosmetic.
+    }
+  }
   const runCli = async (args: string[], timeoutMs?: number): Promise<CliResult> => {
     const cli = resolveOrcaCli(env)
     if (!cli) {
       return {
         ok: false,
-        error: '找不到 Orca CLI，无法打开内置浏览器标签页。请确认 Orca 已安装或设置 ORCA_CLI_COMMAND。'
+        code: 'cli_unavailable',
+        error: '找不到 Orca CLI，无法操作内置浏览器标签页。请确认 Orca 已安装并正在运行。'
       }
     }
     return execOrcaCli(cli, args, { timeoutMs, env })
+  }
+  const stateStore: StateStore = {
+    async read() {
+      try {
+        const value = await orca.storage.get(STATE_STORAGE_KEY)
+        if (!isRecord(value)) return null
+        const pid = typeof value.pid === 'number' && Number.isInteger(value.pid) ? value.pid : null
+        const port = typeof value.port === 'number' && Number.isInteger(value.port) ? value.port : null
+        const startedAt =
+          typeof value.startedAt === 'number' && Number.isFinite(value.startedAt) ? value.startedAt : null
+        return { pid, port, startedAt }
+      } catch {
+        return null
+      }
+    },
+    async write(state) {
+      await orca.storage.set(STATE_STORAGE_KEY, state as unknown as { [key: string]: number | null })
+    },
+    async remove(expectedPid) {
+      try {
+        if (expectedPid !== undefined && expectedPid !== null) {
+          const current = await stateStore.read()
+          if (current?.pid !== expectedPid) return
+        }
+        await orca.storage.delete(STATE_STORAGE_KEY)
+      } catch {
+        // Best effort cleanup.
+      }
+    }
   }
   return {
     env,
     home: homedir(),
     settings,
     now: () => Date.now(),
-    spawnDsh: spawnDshProcess,
+    spawnDsh: (config, token) => spawnDshProcess(config, token),
     runCli,
-    getWorktree: () => resolveTargetWorktree(orca, { env, runCli, settings }),
+    getWorktree: (currentSettings) => resolveTargetWorktree(orca, { settings: currentSettings }),
     syncProfile: async (config) => {
       if (!config.syncProfile) return {}
       try {
         const synced = syncWebProfile({ dshHome: config.dshHome })
         return synced.skipped
           ? { warning: `检测到 ${PROFILE_PLACEHOLDER_SUFFIX} 占位，已跳过 profile 同步，继续使用现有 Web 配置。` }
-          : {}
+          : { info: synced.summary }
       } catch (error) {
         return { warning: `配置同步失败，已使用现有 Web 配置：${sanitizeError(error)}` }
       }
     },
-    log: (message) => {
+    resolveToken: async (config) => {
+      let secret: string | null = null
       try {
-        orca.log(message)
-      } catch {
-        // Logging is cosmetic.
+        if (typeof orca.secrets?.get === 'function') {
+          secret = await orca.secrets.get(MATTER_TOKEN_SECRET_KEY)
+        }
+      } catch (error) {
+        logLine(`Matter v3: 读取 secrets:own 中的 MATTER_TOKEN 失败：${sanitizeError(error)}`)
       }
+      const platform = process.platform
+      return resolveMatterToken({
+        secret,
+        tokenFile: config.tokenFile,
+        platform,
+        ...(platform === 'darwin' ? { runLaunchctl: () => launchctlGetenv('MATTER_TOKEN') } : {})
+      })
     },
-    setStatusBar: (status) => {
+    stateStore,
+    log: logLine,
+    publishStatus: (status) => {
       const tone: 'neutral' | 'accent' | 'success' | 'danger' =
         status.dsh === 'error'
           ? 'danger'
@@ -1813,7 +2281,7 @@ function createWorkerDeps(orca: OrcaWorkerApi, settings: MatterPanelSettings = {
               : 'neutral'
       const tooltip = status.detail
         ? `Matter v3：${truncateText(status.detail, 120)}`
-        : '打开 Matter v3（固定开在设置的固定工作区，默认 Matter team）'
+        : '打开 Matter v3（默认在当前聚焦工作区；可在插件设置固定目标工作区）'
       try {
         void orca.host
           .call('statusBar.update', {
@@ -1826,23 +2294,118 @@ function createWorkerDeps(orca: OrcaWorkerApi, settings: MatterPanelSettings = {
       } catch {
         // Status bar updates are cosmetic.
       }
+      try {
+        if (typeof orca.panels?.post === 'function') {
+          orca.panels.post('matter.status.changed', status)
+        }
+      } catch {
+        // Panel posts are cosmetic.
+      }
     }
   }
 }
 
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
-  const settings = await loadPanelSettings(orca)
+  let settings = await loadPanelSettings(orca)
   const service = createMatterV3Service(createWorkerDeps(orca, settings))
   activeService = service
+
   orca.panels.handle('matter.status', () => service.status())
   orca.panels.handle('matter.open', () => service.open())
+  orca.panels.handle('matter.saveToken', async (input) => {
+    const token = typeof input?.token === 'string' ? input.token.trim() : ''
+    if (!token) {
+      return { ok: false, message: '令牌不能为空。', status: await service.refresh() }
+    }
+    try {
+      await orca.secrets.set(MATTER_TOKEN_SECRET_KEY, token)
+      orca.log('Matter v3: 已在 secrets:own 保存 Matter 令牌（不记录令牌内容）。')
+    } catch (error) {
+      return {
+        ok: false,
+        message: `无法保存令牌：${sanitizeError(error)}。如果当前环境无法使用 secrets:own（例如无 OS keyring），请在插件设置中指定权限为 0600 的 tokenFile。`,
+        status: await service.refresh()
+      }
+    }
+    return {
+      ok: true,
+      message: '已保存 Matter 令牌；下次启动或重启 DSH Web 时生效。',
+      status: await service.refresh()
+    }
+  })
+  orca.panels.handle('matter.clearToken', async () => {
+    try {
+      await orca.secrets.delete(MATTER_TOKEN_SECRET_KEY)
+      orca.log(`Matter v3: 已在 secrets:own 清除 Matter 令牌（${MATTER_TOKEN_SECRET_KEY}）。`)
+    } catch (error) {
+      return { ok: false, message: `无法清除令牌：${sanitizeError(error)}`, status: await service.refresh() }
+    }
+    return {
+      ok: true,
+      message: '已清除保存的 Matter 令牌；下次启动 DSH Web 时生效。',
+      status: await service.refresh()
+    }
+  })
+  orca.panels.handle('matter.pinWorktree', async () => {
+    const focused = await resolveFocusedWorktree(orca)
+    if (!focused.selector) {
+      return {
+        ok: false,
+        message: focused.error ?? '当前没有可固定的聚焦工作区。',
+        status: await service.refresh()
+      }
+    }
+    try {
+      await orca.settings.set('worktree', focused.selector)
+    } catch (error) {
+      return {
+        ok: false,
+        message: `无法保存固定目标工作区：${sanitizeError(error)}`,
+        status: await service.refresh()
+      }
+    }
+    settings = { ...settings, worktree: focused.selector }
+    const status = await service.updateSettings(settings)
+    return {
+      ok: true,
+      message: `已把当前工作区设为固定目标：${focused.selector}`,
+      status
+    }
+  })
   orca.commands.register('matter.open', async () => {
     const result = await service.open()
     return result.message
   })
+
+  if (typeof orca.events?.on === 'function') {
+    activeDisposables.push(
+      orca.events.on('workspace.changed', () => {
+        void service.refresh().catch(() => {})
+      })
+    )
+  }
+  if (typeof orca.settings?.onDidChange === 'function') {
+    activeDisposables.push(
+      orca.settings.onDidChange(() => {
+        void (async () => {
+          settings = await loadPanelSettings(orca)
+          await service.updateSettings(settings)
+        })().catch(() => {})
+      })
+    )
+  }
 }
 
 export async function deactivate(): Promise<void> {
+  const disposables = activeDisposables
+  activeDisposables = []
+  for (const disposable of disposables) {
+    try {
+      disposable.dispose()
+    } catch {
+      // Already disposed.
+    }
+  }
   const service = activeService
   activeService = null
   if (service) await service.dispose()

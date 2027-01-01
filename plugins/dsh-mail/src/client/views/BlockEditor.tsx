@@ -1,16 +1,21 @@
 /**
  * Lightweight block editor for mail drafts.
  *
+ * The body is one editing surface with a compact toolbar for the active block:
+ * type, heading level, todo state, move and delete live in the toolbar, and new
+ * blocks come from the "add block" menu instead of a row of permanent buttons.
+ *
  * Pure React + CSS Modules: no vendor stylesheet, no document head/body writes,
  * no global registry and no component library. All visible copy comes through
  * the injected translator so the editor follows the host language.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Block } from '../../vendor/blocks/index.ts'
 import {
-  editorBlocksToHost, hostToEditorBlocks, type EditorBlock,
+  editorBlocksToHost, hostToEditorBlocks, retargetEditorBlock, type EditorBlock,
 } from '../domain/editor-blocks.ts'
-import { Button, IconButton, Select, TextArea } from './ui.tsx'
+import { Button, Checkbox, IconButton, Input, Select, TextArea } from './ui.tsx'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import styles from './BlockEditor.module.css'
 
@@ -25,6 +30,7 @@ export interface BlockEditorProps {
 }
 
 const TYPES: EditorBlock['type'][] = ['paragraph', 'heading', 'bulletList', 'orderedList', 'todo', 'quote', 'code', 'image', 'divider']
+const ADD_TYPES: EditorBlock['type'][] = ['paragraph', 'heading', 'bulletList', 'orderedList', 'todo', 'quote', 'code', 'image', 'divider']
 
 let serial = 0
 function nextId(): string {
@@ -49,19 +55,16 @@ function blank(type: EditorBlock['type']): EditorBlock {
 
 export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLabel, tr }: BlockEditorProps) {
   const rootRef = useRef<HTMLDivElement>(null)
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  const toolbarFocusRef = useRef<HTMLElement | null>(null)
   const [rows, setRows] = useState<EditorBlock[]>(() => hostToEditorBlocks(blocks))
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const pendingFocus = useRef<number | null>(null)
   const lastEmitted = useRef<string>(JSON.stringify(blocks))
   const previous = useRef<readonly Block[]>(blocks)
   // The parent's blocks ref can be one render behind the latest edit; always resolve quote ownership from the newest emission.
   const latestBlocks = useRef<readonly Block[]>(blocks)
-
-  // Opening the editor puts the caret in the first editable paragraph so typing works immediately.
-  useEffect(() => {
-    const first = rootRef.current?.querySelector<HTMLTextAreaElement>('section:not([data-block-readonly]) textarea')
-    if (first && editable && document.activeElement === document.body) first.focus()
-    // Focus once on mount; later block updates must not steal focus.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   // Adopt server-side blocks (for example a restored reply quote) unless the
   // incoming value is the exact tree this editor just emitted.
@@ -73,6 +76,16 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
     latestBlocks.current = blocks
     setRows(hostToEditorBlocks(blocks))
   }, [blocks])
+
+  // Focus a newly added block once its row is mounted; the host dialog owns initial focus.
+  useEffect(() => {
+    const index = pendingFocus.current
+    if (index === null) return
+    pendingFocus.current = null
+    const section = rootRef.current?.querySelectorAll<HTMLElement>('[data-block-id]')[index]
+    const target = section?.querySelector<HTMLElement>('textarea, input')
+    target?.focus()
+  }, [rows])
 
   const commit = (next: EditorBlock[]): void => {
     setRows(next)
@@ -91,9 +104,9 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
   const changeType = (index: number, type: EditorBlock['type']): void => {
     const current = rows[index]
     if (!current) return
-    const replacement = blank(type)
-    const keepId = { ...replacement, id: current.id, rev: current.rev } as EditorBlock
-    commit(rows.map((row, i) => i === index ? keepId : row))
+    // Preserve compatible content instead of replacing the row with a blank block.
+    const replacement = retargetEditorBlock(current, type)
+    commit(rows.map((row, i) => i === index ? replacement : row))
   }
 
   const move = (index: number, delta: -1 | 1): void => {
@@ -103,120 +116,206 @@ export function BlockEditor({ blocks, onChange, editable, readOnlyBlock, ariaLab
     const [item] = next.splice(index, 1)
     if (item) next.splice(target, 0, item)
     commit(next)
+    setActiveIndex(target)
   }
 
   const remove = (index: number): void => {
-    commit(rows.filter((_, i) => i !== index))
+    const next = rows.filter((_, i) => i !== index)
+    commit(next)
+    setActiveIndex(Math.max(0, Math.min(index, next.length - 1)))
   }
 
   const add = (type: EditorBlock['type']): void => {
+    const index = rows.length
     commit([...rows, blank(type)])
+    setActiveIndex(index)
+    pendingFocus.current = index
+    setMenuOpen(false)
   }
 
+  const safeIndex = rows.length === 0 ? -1 : Math.min(activeIndex, rows.length - 1)
+  const activeRow = safeIndex >= 0 ? rows[safeIndex] : undefined
+  const activeHostBlock = activeRow === undefined ? undefined : latestBlocks.current.find(block => block.id === activeRow.id)
+  const activeLocked = activeHostBlock !== undefined && readOnlyBlock !== undefined && readOnlyBlock(activeHostBlock)
+  const activeWritable = editable && activeRow !== undefined && !activeLocked
+  const toolbarItems = (): HTMLElement[] => {
+    const root = toolbarRef.current
+    if (!root) return []
+    return [...root.querySelectorAll<HTMLElement>('button:not(:disabled):not([role="menuitem"]), select:not(:disabled), input:not(:disabled)')]
+  }
+  const syncToolbarTabStop = (preferred?: HTMLElement | null): void => {
+    const items = toolbarItems()
+    if (items.length === 0) return
+    const remembered = preferred ?? toolbarFocusRef.current
+    const active = remembered !== null && items.includes(remembered) ? remembered : items[0]!
+    for (const item of items) item.tabIndex = item === active ? 0 : -1
+  }
+  // Roving tabindex: the toolbar is one Tab stop; arrows move between its enabled controls.
+  useEffect(() => {
+    if (editable) syncToolbarTabStop()
+  })
+  const onToolbarFocus = (event: ReactFocusEvent<HTMLDivElement>): void => {
+    const target = event.target as HTMLElement
+    if (!toolbarItems().includes(target)) return
+    toolbarFocusRef.current = target
+    syncToolbarTabStop(target)
+  }
+  const onToolbarKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return
+    const items = toolbarItems()
+    const current = items.indexOf(event.target as HTMLElement)
+    if (current < 0 || items.length === 0) return
+    event.preventDefault()
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+        : (current + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length
+    const target = items[next]
+    if (!target) return
+    toolbarFocusRef.current = target
+    syncToolbarTabStop(target)
+    target.focus()
+  }
   return <div ref={rootRef} className={styles.editor} aria-label={ariaLabel} role="group" data-mail-block-editor>
-    <p className={styles.hint}>{tr('compose.inlineHint')}</p>
+    {editable ? <div ref={toolbarRef} className={styles.toolbar} role="toolbar" aria-label={tr('compose.editorToolbar')} data-block-toolbar
+      onFocusCapture={onToolbarFocus} onKeyDown={onToolbarKeyDown}>
+      <Select
+        className={styles.typeSelect}
+        aria-label={tr('compose.blockType')}
+        value={activeRow?.type ?? 'paragraph'}
+        disabled={!activeWritable}
+        onChange={event => { if (safeIndex >= 0) changeType(safeIndex, event.currentTarget.value as EditorBlock['type']) }}
+      >
+        {TYPES.map(type => <option key={type} value={type}>{tr(`compose.block.${type}`)}</option>)}
+      </Select>
+      {activeRow?.type === 'heading' ? <Select
+        className={styles.levelSelect}
+        aria-label={tr('compose.headingLevel')}
+        value={String(activeRow.level)}
+        disabled={!activeWritable}
+        onChange={event => { if (safeIndex >= 0) patchRow(safeIndex, { level: Number(event.currentTarget.value) } as Partial<EditorBlock>) }}
+      >
+        {[1, 2, 3, 4, 5, 6].map(level => <option key={level} value={level}>H{level}</option>)}
+      </Select> : null}
+      {activeRow?.type === 'todo' ? <Checkbox
+        className={styles.check}
+        checked={activeRow.checked}
+        disabled={!activeWritable}
+        label={tr('compose.todoChecked')}
+        onChange={checked => { if (safeIndex >= 0) patchRow(safeIndex, { checked } as Partial<EditorBlock>) }}
+      /> : null}
+      <span className={styles.spacer} />
+      <IconButton size="sm" label={tr('compose.moveUp')} disabled={!activeWritable || safeIndex <= 0} onClick={() => { if (safeIndex >= 0) move(safeIndex, -1) }}><ArrowUp size={14} aria-hidden /></IconButton>
+      <IconButton size="sm" label={tr('compose.moveDown')} disabled={!activeWritable || safeIndex < 0 || safeIndex >= rows.length - 1} onClick={() => { if (safeIndex >= 0) move(safeIndex, 1) }}><ArrowDown size={14} aria-hidden /></IconButton>
+      <IconButton size="sm" variant="danger" label={tr('compose.removeBlock')} disabled={!activeWritable || safeIndex < 0} onClick={() => { if (safeIndex >= 0) remove(safeIndex) }}><Trash2 size={14} aria-hidden /></IconButton>
+      <Menu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        autoFocus
+        items={ADD_TYPES.map(type => ({ id: type, label: tr(`compose.block.${type}`) }))}
+        onSelect={id => { add(id as EditorBlock['type']); setMenuOpen(false) }}
+        anchor={<Button
+          variant="ghost"
+          size="sm"
+          icon={<Plus size={14} aria-hidden />}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          disabled={!editable}
+          onClick={() => setMenuOpen(open => !open)}
+        >{tr('compose.addBlock')}</Button>}
+      />
+    </div> : null}
     <div className={styles.rows}>
       {rows.map((row, index) => {
         const hostBlock = latestBlocks.current.find(block => block.id === row.id)
         const locked = hostBlock !== undefined && readOnlyBlock !== undefined && readOnlyBlock(hostBlock)
         const writable = editable && !locked
-        return <section key={row.id} className={styles.row} data-block-type={row.type} data-block-readonly={locked || undefined}>
-        <div className={styles.rowTools}>
-          <Select
-            className={styles.typeSelect}
-            aria-label={tr('compose.blockType')}
-            value={row.type}
-            disabled={!writable}
-            onChange={event => changeType(index, event.currentTarget.value as EditorBlock['type'])}
-          >
-            {TYPES.map(type => <option key={type} value={type}>{tr(`compose.block.${type}`)}</option>)}
-          </Select>
-          {row.type === 'heading' ? <Select
-            className={styles.levelSelect}
-            aria-label={tr('compose.headingLevel')}
-            value={String(row.level)}
-            disabled={!writable}
-            onChange={event => patchRow(index, { level: Number(event.currentTarget.value) } as Partial<EditorBlock>)}
-          >
-            {[1, 2, 3, 4, 5, 6].map(level => <option key={level} value={level}>H{level}</option>)}
-          </Select> : null}
-          {row.type === 'todo' ? <label className={styles.check}>
-            <input type="checkbox" checked={row.checked} disabled={!writable} onChange={event => patchRow(index, { checked: event.currentTarget.checked } as Partial<EditorBlock>)} />
-            <span>{tr('compose.todoChecked')}</span>
-          </label> : null}
-          <span className={styles.spacer} />
-          <IconButton size="sm" label={tr('compose.moveUp')} disabled={!writable || index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} aria-hidden /></IconButton>
-          <IconButton size="sm" label={tr('compose.moveDown')} disabled={!writable || index === rows.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} aria-hidden /></IconButton>
-          <IconButton size="sm" variant="danger" label={tr('compose.removeBlock')} disabled={!writable} onClick={() => remove(index)}><Trash2 size={14} aria-hidden /></IconButton>
-        </div>
+        const readonlyNoteId = `${row.id}-readonly`
+        const soloParagraph = rows.length === 1 && row.type === 'paragraph'
+        return <section
+          key={row.id}
+          className={soloParagraph ? `${styles.row} ${styles.singleRow}` : styles.row}
+          data-block-type={row.type}
+          data-block-id={row.id}
+          data-block-readonly={locked || undefined}
+          data-block-active={index === safeIndex || undefined}
+          onFocusCapture={() => setActiveIndex(index)}
+          onClick={() => setActiveIndex(index)}
+        >
         {row.type === 'paragraph' || row.type === 'heading' ? <TextArea
-          rows={row.type === 'heading' ? 1 : 2}
+          className={row.type === 'paragraph' ? `${styles.textArea} ${styles.paragraphArea}` : `${styles.textArea} ${styles.headingArea}`}
+          rows={row.type === 'heading' ? 1 : 4}
           value={row.text}
           readOnly={!writable}
           aria-label={tr('compose.blockText')}
+          aria-describedby={locked ? readonlyNoteId : undefined}
+          aria-readonly={!writable || undefined}
+          placeholder={row.type === 'paragraph' ? tr('compose.bodyPlaceholder') : undefined}
           onChange={event => patchRow(index, { text: event.currentTarget.value } as Partial<EditorBlock>)}
         /> : null}
         {row.type === 'todo' || row.type === 'quote' ? <TextArea
+          className={styles.textArea}
           rows={2}
           value={row.text}
           readOnly={!writable}
           aria-label={tr('compose.blockText')}
+          aria-describedby={locked ? readonlyNoteId : undefined}
+          aria-readonly={!writable || undefined}
           onChange={event => patchRow(index, { text: event.currentTarget.value } as Partial<EditorBlock>)}
         /> : null}
         {row.type === 'bulletList' || row.type === 'orderedList' ? <TextArea
+          className={styles.textArea}
           rows={Math.max(2, row.items.length + 1)}
           value={row.items.join('\n')}
           readOnly={!writable}
           aria-label={tr('compose.listItems')}
+          aria-describedby={locked ? readonlyNoteId : undefined}
+          aria-readonly={!writable || undefined}
           placeholder={tr('compose.listItemsPlaceholder')}
           onChange={event => patchRow(index, { items: event.currentTarget.value.split('\n') } as Partial<EditorBlock>)}
         /> : null}
         {row.type === 'code' ? <div className={styles.codeRow}>
           <TextArea
+            className={`${styles.textArea} ${styles.codeArea}`}
             rows={4}
             value={row.code}
             readOnly={!writable}
             aria-label={tr('compose.code')}
+            aria-describedby={locked ? readonlyNoteId : undefined}
+            aria-readonly={!writable || undefined}
             onChange={event => patchRow(index, { code: event.currentTarget.value } as Partial<EditorBlock>)}
           />
-          <input
-            className={styles.language}
+          <Input
             value={row.language ?? ''}
             disabled={!writable}
             aria-label={tr('compose.codeLanguage')}
+            aria-describedby={locked ? readonlyNoteId : undefined}
             placeholder={tr('compose.codeLanguagePlaceholder')}
             onChange={event => patchRow(index, { language: event.currentTarget.value } as Partial<EditorBlock>)}
           />
         </div> : null}
         {row.type === 'image' ? <div className={styles.imageRow}>
-          <input
-            className={styles.url}
+          <Input
             value={row.url}
             disabled={!writable}
             aria-label={tr('compose.imageUrl')}
+            aria-describedby={locked ? readonlyNoteId : undefined}
             placeholder="https://…"
             onChange={event => patchRow(index, { url: event.currentTarget.value } as Partial<EditorBlock>)}
           />
-          <input
-            className={styles.caption}
+          <Input
             value={row.caption ?? ''}
             disabled={!writable}
             aria-label={tr('compose.imageCaption')}
+            aria-describedby={locked ? readonlyNoteId : undefined}
             placeholder={tr('compose.imageCaptionPlaceholder')}
             onChange={event => patchRow(index, { caption: event.currentTarget.value } as Partial<EditorBlock>)}
           />
         </div> : null}
+        {locked ? <p id={readonlyNoteId} className={styles.readonlyNote}>{tr('compose.quoteReadonly')}</p> : null}
       </section>
       })}
     </div>
-    {editable ? <div className={styles.addRow}>
-      <Button variant="secondary" size="sm" icon={<Plus size={14} aria-hidden />} onClick={() => add('paragraph')}>{tr('compose.addParagraph')}</Button>
-      <Button variant="ghost" size="sm" icon={<Plus size={14} aria-hidden />} onClick={() => add('heading')}>{tr('compose.addHeading')}</Button>
-      <Button variant="ghost" size="sm" icon={<Plus size={14} aria-hidden />} onClick={() => add('bulletList')}>{tr('compose.addBulletList')}</Button>
-      <Button variant="ghost" size="sm" icon={<Plus size={14} aria-hidden />} onClick={() => add('quote')}>{tr('compose.addQuote')}</Button>
-      <Button variant="ghost" size="sm" icon={<Plus size={14} aria-hidden />} onClick={() => add('code')}>{tr('compose.addCode')}</Button>
-      <Button variant="ghost" size="sm" icon={<Plus size={14} aria-hidden />} onClick={() => add('image')}>{tr('compose.addImage')}</Button>
-    </div> : null}
   </div>
 }
 

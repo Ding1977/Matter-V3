@@ -10,9 +10,12 @@
  * @module @matter/team
  */
 
+import { decideRequest } from "@matter/authorize"
+import { hasResourceGrant } from "@matter/identity"
 import {
   StorageError,
   type ActorContext,
+  type DocumentRecord,
   type MatterDb,
   type MatterTransaction,
   type TeamMemberInsert,
@@ -249,6 +252,46 @@ export function teamScopeVisible(db: MatterDb, ctx: TeamAccessContext, teamId: s
  * @param entityId - event entity id.
  * @returns whether the event may be delivered.
  */
+/** Caller facts for one document visibility decision. */
+export interface DocumentViewer {
+  /** Workspace the caller acts in. */
+  readonly workspaceId: string
+  /** Account id used for team predicates and per-resource grants. */
+  readonly userId: string
+  /** Workspace role. */
+  readonly role: MemberRole
+  /** Non-empty token scopes; absent means the full role. */
+  readonly scopes?: readonly string[]
+}
+
+/**
+ * Whether one caller may read one document row: the role-matrix action for the
+ * row's visibility, an explicit `document.viewPrivate` grant for private rows,
+ * and the team scope the row belongs to.
+ * @param db - database handle.
+ * @param viewer - resolved caller facts.
+ * @param document - document row.
+ * @returns whether the caller may read the row.
+ */
+export function documentVisible(db: MatterDb, viewer: DocumentViewer, document: DocumentRecord): boolean {
+  if (document.workspaceId !== viewer.workspaceId) return false
+  const action = document.visibility === "private" ? "document.viewPrivate" : "resource.view"
+  const granted = document.visibility === "private"
+    && hasResourceGrant(db, {
+      workspaceId: document.workspaceId,
+      resourceKind: "document",
+      resourceId: document.id,
+      memberId: viewer.userId,
+      action: "document.viewPrivate",
+    })
+  return decideRequest({
+    role: viewer.role,
+    action,
+    ...(viewer.scopes === undefined ? {} : { scopes: viewer.scopes }),
+    ...(granted ? { granted: true } : {}),
+  }).allowed && teamScopeVisible(db, { workspaceId: viewer.workspaceId, userId: viewer.userId, role: viewer.role }, document.teamId)
+}
+
 export function entityTeamVisible(db: MatterDb, ctx: TeamAccessContext, entityKind: string, entityId: string): boolean {
   if (entityKind !== "project" && entityKind !== "issue" && entityKind !== "document" && entityKind !== "team") return true
   return db.read((tx) => {

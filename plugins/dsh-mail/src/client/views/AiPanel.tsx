@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ClipboardCopy, FilePenLine, Settings, Sparkles, X } from 'lucide-react'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MailApi } from '../contract/api.ts'
 import type {
   AiAction, AiActionResponse, AiDraftReplyResult, AiReviewIssue, AiStatus, AiTargetLanguage, AiTone,
@@ -58,7 +59,7 @@ function ResultView({ response, onDraft, tr }: { response: AiActionResponse; onD
         <span className={styles.resultLabel}>{tr('ai.todos')}</span>
         <ul className={styles.bulletList}>{result.todos.map((todo, index) => <li key={index}>{rawCopy(todo)}</li>)}</ul>
       </div> : null}
-      <div className={styles.badges}><span className={styles.badge}>{result.needsReply ? tr('ai.needsReply') : tr('ai.noReplyNeeded')}</span></div>
+      <div className={styles.badges}><Tag tone={result.needsReply ? 'info' : 'neutral'}>{result.needsReply ? tr('ai.needsReply') : tr('ai.noReplyNeeded')}</Tag></div>
     </div>
   }
   if (response.action === 'translate') {
@@ -81,7 +82,7 @@ function ResultView({ response, onDraft, tr }: { response: AiActionResponse; onD
   }
   const { result } = response
   return <div className={styles.resultStack}>
-    <span className={styles.badge}>{result.verdict === 'ok' ? tr('ai.verdict.ok') : tr('ai.verdict.revise')}</span>
+    <Tag tone={result.verdict === 'ok' ? 'success' : 'warning'}>{result.verdict === 'ok' ? tr('ai.verdict.ok') : tr('ai.verdict.revise')}</Tag>
     {result.issues.map((issue, index) => <div key={index} className={styles.issueItem}>
       <span className={styles.issueTitle}>{`[${severity(issue.severity)}] ${rawCopy(issue.title)}`}</span>
       <p className={styles.issueDetail}>{rawCopy(issue.detail)}</p>

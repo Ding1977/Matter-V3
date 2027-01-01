@@ -240,6 +240,9 @@ importers:
       '@matter/identity':
         specifier: workspace:*
         version: link:../../identity/identity
+      '@matter/matter-http-client':
+        specifier: workspace:*
+        version: link:../matter-http-client
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -271,9 +274,6 @@ importers:
 
   packages/api/comment-controller:
     dependencies:
-      '@matter/authorize':
-        specifier: workspace:*
-        version: link:../../identity/authorize
       '@matter/blocks':
         specifier: workspace:*
         version: link:../../storage/blocks
@@ -314,9 +314,6 @@ importers:
 
   packages/api/document-controller:
     dependencies:
-      '@matter/authorize':
-        specifier: workspace:*
-        version: link:../../identity/authorize
       '@matter/blocks':
         specifier: workspace:*
         version: link:../../storage/blocks
@@ -444,67 +441,6 @@ importers:
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
 
-  packages/api/llm-accounting-controller:
-    dependencies:
-      '@matter/llm-accounting':
-        specifier: workspace:*
-        version: link:../../llm/llm-accounting
-      '@matter/llm-balance':
-        specifier: workspace:*
-        version: link:../../llm/llm-balance
-      '@matter/llm-catalog':
-        specifier: workspace:*
-        version: link:../../llm/llm-catalog
-      '@matter/llm-catalog-kit':
-        specifier: workspace:*
-        version: link:../../llm/llm-catalog-kit
-      '@matter/llm-ledger':
-        specifier: workspace:*
-        version: link:../../llm/llm-ledger
-      '@matter/llm-pricing':
-        specifier: workspace:*
-        version: link:../../llm/llm-pricing
-      '@matter/llm-serving':
-        specifier: workspace:*
-        version: link:../../llm/llm-serving
-
-  packages/api/llm-controller:
-    dependencies:
-      '@matter/llm-accounting':
-        specifier: workspace:*
-        version: link:../../llm/llm-accounting
-      '@matter/llm-accounting-controller':
-        specifier: workspace:*
-        version: link:../llm-accounting-controller
-      '@matter/llm-balance':
-        specifier: workspace:*
-        version: link:../../llm/llm-balance
-      '@matter/llm-catalog':
-        specifier: workspace:*
-        version: link:../../llm/llm-catalog
-      '@matter/llm-catalog-kit':
-        specifier: workspace:*
-        version: link:../../llm/llm-catalog-kit
-      '@matter/llm-ledger':
-        specifier: workspace:*
-        version: link:../../llm/llm-ledger
-      '@matter/llm-pricing':
-        specifier: workspace:*
-        version: link:../../llm/llm-pricing
-      zod:
-        specifier: 4.6.6
-        version: 4.6.6
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: ~4.3.0
-        version: 4.3.0
-      '@deepseek-ai/dsh-typert-generator':
-        specifier: 0.3.0-rc.2
-        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.3.0)
-      '@deepseek-ai/dsh-typert-protocol':
-        specifier: 0.4.0-rc.1
-        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0))
-
   packages/api/matter-http-client: {}
 
   packages/api/matter-server:
@@ -616,6 +552,9 @@ importers:
 
   packages/api/realtime-controller:
     dependencies:
+      '@matter/agent-channel':
+        specifier: workspace:*
+        version: link:../../agent/agent-channel
       '@matter/authorize':
         specifier: workspace:*
         version: link:../../identity/authorize
@@ -824,49 +763,6 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
 
-  packages/client/ui-llm:
-    dependencies:
-      '@matter/llm-controller':
-        specifier: workspace:*
-        version: link:../../api/llm-controller
-      '@matter/llm-ledger':
-        specifier: workspace:*
-        version: link:../../llm/llm-ledger
-      '@uiw/react-heat-map':
-        specifier: ^2.3.5
-        version: 2.3.5(@babel/runtime@7.29.17)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      recharts:
-        specifier: ^3.11.3
-        version: 3.11.3(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1)
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: ~4.3.0
-        version: 4.3.0
-      '@deepseek-ai/dsh-client-ui-settings':
-        specifier: 0.4.0-rc.1
-        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
-      '@deepseek-ai/dsh-client-ui-slots':
-        specifier: 0.4.0-rc.1
-        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
-      '@deepseek-ai/dsh-typert-protocol':
-        specifier: 0.4.0-rc.1
-        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0))
-      '@types/react':
-        specifier: ^19.3.3
-        version: 19.3.3
-      '@types/react-dom':
-        specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.3)
-      esbuild:
-        specifier: 0.28.2
-        version: 0.28.2
-      react:
-        specifier: 19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: 19.3.1
-        version: 19.3.1(react@19.3.1)
-
   packages/client/ui-matter:
     dependencies:
       '@blocknote/core':
@@ -1041,6 +937,12 @@ importers:
 
   packages/identity/team:
     dependencies:
+      '@matter/authorize':
+        specifier: workspace:*
+        version: link:../authorize
+      '@matter/identity':
+        specifier: workspace:*
+        version: link:../identity
       '@matter/storage':
         specifier: workspace:*
         version: link:../../storage/storage
@@ -1048,9 +950,6 @@ importers:
         specifier: workspace:*
         version: link:../../storage/vocab
     devDependencies:
-      '@matter/identity':
-        specifier: workspace:*
-        version: link:../identity
       '@matter/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
@@ -1096,8 +995,6 @@ importers:
       '@matter/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
-
-  packages/interaction/presence: {}
 
   packages/kb/document:
     dependencies:
@@ -1150,21 +1047,6 @@ importers:
         specifier: workspace:*
         version: link:../../storage/storage-sqlite
 
-  packages/llm/llm-accounting:
-    dependencies:
-      '@matter/llm-balance':
-        specifier: workspace:*
-        version: link:../llm-balance
-      '@matter/llm-catalog-kit':
-        specifier: workspace:*
-        version: link:../llm-catalog-kit
-      '@matter/llm-ledger':
-        specifier: workspace:*
-        version: link:../llm-ledger
-      '@matter/llm-pricing':
-        specifier: workspace:*
-        version: link:../llm-pricing
-
   packages/llm/llm-agent:
     dependencies:
       '@deepseek-ai/dsh-attachment':
@@ -1180,21 +1062,6 @@ importers:
       '@deepseek-ai/dsh-error':
         specifier: 0.4.0-rc.1
         version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
-
-  packages/llm/llm-agent-host:
-    dependencies:
-      '@matter/llm-agent':
-        specifier: workspace:*
-        version: link:../llm-agent
-      '@matter/llm-agent-qoder':
-        specifier: workspace:*
-        version: link:../llm-agent-qoder
-      '@matter/llm-agent-trae':
-        specifier: workspace:*
-        version: link:../llm-agent-trae
-      '@matter/llm-agent-workbuddy':
-        specifier: workspace:*
-        version: link:../llm-agent-workbuddy
 
   packages/llm/llm-agent-qoder:
     dependencies:
@@ -1230,9 +1097,6 @@ importers:
 
   packages/llm/llm-gateway:
     dependencies:
-      '@matter/llm-accounting':
-        specifier: workspace:*
-        version: link:../llm-accounting
       '@matter/llm-agent':
         specifier: workspace:*
         version: link:../llm-agent
@@ -1258,27 +1122,7 @@ importers:
         specifier: workspace:*
         version: link:../llm-pricing
 
-  packages/llm/llm-ledger:
-    dependencies:
-      '@matter/llm-catalog-kit':
-        specifier: workspace:*
-        version: link:../llm-catalog-kit
-
-  packages/llm/llm-price-modelsdev:
-    dependencies:
-      '@matter/llm-pricing':
-        specifier: workspace:*
-        version: link:../llm-pricing
-
-  packages/llm/llm-price-upstream:
-    dependencies:
-      '@matter/llm-pricing':
-        specifier: workspace:*
-        version: link:../llm-pricing
-
   packages/llm/llm-pricing: {}
-
-  packages/llm/llm-serving: {}
 
   packages/pm/issue:
     dependencies:
@@ -1378,45 +1222,6 @@ importers:
         version: 4.3.0
 
   packages/storage/vocab: {}
-
-  packages/test-support/llm-e2e:
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: ~4.3.0
-        version: 4.3.0
-      '@deepseek-ai/dsh-llm':
-        specifier: 0.4.0-rc.1
-        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0))
-      '@matter/llm-accounting':
-        specifier: workspace:*
-        version: link:../../llm/llm-accounting
-      '@matter/llm-accounting-controller':
-        specifier: workspace:*
-        version: link:../../api/llm-accounting-controller
-      '@matter/llm-agent':
-        specifier: workspace:*
-        version: link:../../llm/llm-agent
-      '@matter/llm-catalog':
-        specifier: workspace:*
-        version: link:../../llm/llm-catalog
-      '@matter/llm-catalog-kit':
-        specifier: workspace:*
-        version: link:../../llm/llm-catalog-kit
-      '@matter/llm-controller':
-        specifier: workspace:*
-        version: link:../../api/llm-controller
-      '@matter/llm-ledger':
-        specifier: workspace:*
-        version: link:../../llm/llm-ledger
-      '@matter/llm-price-upstream':
-        specifier: workspace:*
-        version: link:../../llm/llm-price-upstream
-      '@matter/llm-pricing':
-        specifier: workspace:*
-        version: link:../../llm/llm-pricing
-      '@matter/ui-llm':
-        specifier: workspace:*
-        version: link:../../client/ui-llm
 
 packages:
 
@@ -1643,16 +1448,6 @@ packages:
 
   '@deepseek-ai/dsh-client-ui-primitives@0.4.0-rc.1':
     resolution: {integrity: sha512-fKZwl2C+Cc0oigrO0iN5xOP0NcRfneGpQzSXj+CdBDvGXS5CMkHxL4m69YfukWKhZxrFGz2yRisbkBJD4si51w==}
-    peerDependencies:
-      '@deepseek-ai/cordis': ~4.3.0
-
-  '@deepseek-ai/dsh-client-ui-settings@0.4.0-rc.1':
-    resolution: {integrity: sha512-UkpUepxij6Z+6TxThWXbc5hTrll3k933RrHj7YI9fdJW/GsemFZv3s9nX8EwNO03wm4DlqkPo6NISHKMD5f/cw==}
-    peerDependencies:
-      '@deepseek-ai/cordis': ~4.3.0
-
-  '@deepseek-ai/dsh-client-ui-slots@0.4.0-rc.1':
-    resolution: {integrity: sha512-f9vfHlde/tCQP0lJW9ZzsLHxCRA6DW8hNL51fzVpkGSrMNNS0o4h1CL9qY8RMibu4BLT7o2Nm4k4PvuG4hm2ng==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.0
 
@@ -2174,20 +1969,6 @@ packages:
     resolution: {integrity: sha512-4EDEmvxWtgsCnnVeBvtFIFZtUhPPt1+bA9JrSwU4Sa//6oKtzCSlGGXYJr44OD9aGISymbieJ4mCKHUygUDU+g==}
     engines: {node: '>=18'}
 
-  '@reduxjs/toolkit@2.16.0':
-    resolution: {integrity: sha512-MZAZNNvsNJrMttw/+rfBhay3+/zxPZNmuK/lFmahE+SAJTemxW643i+USptYg69guUohrtUu/4/XXbocOxVFIA==}
-    peerDependencies:
-      '@types/react': '*'
-      react: ^16.9.0 || ^17.0.0 || ^18 || ^19
-      react-redux: ^7.2.1 || ^8.1.3 || ^9.0.0
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
-      react:
-        optional: true
-      react-redux:
-        optional: true
-
   '@rollup/rollup-android-arm-eabi@4.70.2':
     resolution: {integrity: sha512-t2ZuK7AkeKqvSJFy2O48RnHVSCap7dx8B6F4WX31qNixIzjA5W/6y8biD/TYzQIUS1RGXULS9aN/QTladNYvBg==}
     cpu: [arm]
@@ -2368,9 +2149,6 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
-
-  '@standard-schema/utils@0.3.0':
-    resolution: {integrity: sha512-e7Mew686owMaPJVNNLs55PUvgz371nKgwsc4vxE49zsODpJEnxgxRo2y/OKrqueavXgZNMDVj3DdHFlaSAeU8g==}
 
   '@tiptap/core@3.35.2':
     resolution: {integrity: sha512-6Fndv0Pz1pEMneVUzwtf+RpwrU+6YzjR9Ic7JOdSJzHsI+Q6LJwT7Q/hTvkmYdYQLr9FnG4F4VSUO7Gznqalqw==}
@@ -2635,13 +2413,6 @@ packages:
 
   '@types/use-sync-external-store@1.5.0':
     resolution: {integrity: sha512-5dyB8nLC/qogMrlCizZnYWQTA4lnb/v+It+sqNl5YnSRAPMlIqY/X0Xn+gZw8vOL+TgTTr28VEbn3uf8fUtAkw==}
-
-  '@uiw/react-heat-map@2.3.5':
-    resolution: {integrity: sha512-cmSkQ5zBhvS484Em15SqVIirI5DshEaqGgzX8hVU/Gklsshuq0VErw4wEi8F43BuaiRua0b32qCoyDVADntQYw==}
-    peerDependencies:
-      '@babel/runtime': '>=7.10.0'
-      react: '>=16.9.0'
-      react-dom: '>=16.9.0'
 
   '@upsetjs/venn.js@2.0.0':
     resolution: {integrity: sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw==}
@@ -2993,9 +2764,6 @@ packages:
       supports-color:
         optional: true
 
-  decimal.js-light@2.5.1:
-    resolution: {integrity: sha512-qIMFpTMZmny+MMIitAB6D7iVPEorVw6YQRWkvarTkT4tBeSLLiHzcwj6q0MmYSFCiVpiqPJTJEYIrpcPzVEIvg==}
-
   decimal.js@10.6.0:
     resolution: {integrity: sha512-YpgQiITW3JXGntzdUmyUR1V812Hn8T1YVXhCu+wO3OpS4eU9l4YdD3qjyiKdV6mvV29zapkMeD390UVEf2lkUg==}
 
@@ -3083,9 +2851,6 @@ packages:
 
   estree-walker@3.0.3:
     resolution: {integrity: sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g==}
-
-  eventemitter3@5.0.4:
-    resolution: {integrity: sha512-mlsTRyGaPBjPedk6Bvw+aqbsXDtoAyAzm5MO7JgU+yVRyMQ5O8bD4Kcci7BS85f93veegeCPkL8R4GLClnjLFw==}
 
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
@@ -3216,9 +2981,6 @@ packages:
   iconv-lite@0.6.3:
     resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
     engines: {node: '>=0.10.0'}
-
-  immer@11.2.14:
-    resolution: {integrity: sha512-Xujh/D+NWN1mM/eJb30ASOOTrI74DA6BV+SdkvfeIvHt8Pk70h0lP5l4LRIvBcEujxbw7LbVTFvcxgGg6pgvKA==}
 
   import-meta-resolve@4.2.0:
     resolution: {integrity: sha512-Iqv2fzaTQN28s/FwZAoFq0ZSs/7hMAHJVX+w8PZl3cY19Pxk6jFFalxQoIfW2826i/fDLXv8IiEZRIT0lDuWcg==}
@@ -3778,26 +3540,11 @@ packages:
     peerDependencies:
       react: ^19.3.1
 
-  react-is@19.3.1:
-    resolution: {integrity: sha512-RRieF6IyxQBkcK6pP8xOHprLTPW6QjRkbGdImtqNme+/hYVwCZkLQLdlZGOhUqXwkS9IEynaGvPJtv6XB/cz0Q==}
-
   react-number-format@5.4.5:
     resolution: {integrity: sha512-y8O2yHHj3w0aE9XO8d2BCcUOOdQTRSVq+WIuMlLVucAm5XNjJAy+BoOJiuQMldVYVOKTMyvVNfnbl2Oqp+YxGw==}
     peerDependencies:
       react: ^0.14 || ^15.0.0 || ^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^0.14 || ^15.0.0 || ^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-
-  react-redux@9.3.1:
-    resolution: {integrity: sha512-vxMLT0lalUjbZPkoTepWyKAZbjIIFssNx/CEL9lTfwQBU6XpkGSmCNdcCIrkOBUgB68uftZMnbXVb6DwGnhRKQ==}
-    peerDependencies:
-      '@types/react': ^18.2.25 || ^19
-      react: ^18.0 || ^19
-      redux: ^5.0.0
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
-      redux:
-        optional: true
 
   react-remove-scroll-bar@2.3.9:
     resolution: {integrity: sha512-U6bw41y+wEfQ0cIkoAsQOjJh1X73O4QA9HukDUY3wFeFyFWfKMHt4P7l44hfM6WesWeOH3gR3zHyInHNvKKcXg==}
@@ -3838,29 +3585,6 @@ packages:
   react@19.3.1:
     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
     engines: {node: '>=0.10.0'}
-
-  recharts@3.11.3:
-    resolution: {integrity: sha512-W/ofl60Bw7Catpq1RkAHqHTbYCddYj4zDno/ay4HOy4vYd3rvD+RmwFifNbs3XaU5s8Exbv2w5iLERBeCCrLeQ==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      '@types/react': '*'
-      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-      react-dom: ^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-      react-is: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
-
-  redux-thunk@3.1.0:
-    resolution: {integrity: sha512-NW2r5T6ksUKXCabzhL9z+h206HQw/NJkcLm1GPImRQ8IzfXwRGqjVhKJGauHirT0DAuyy6hjdnMZaRoAcy0Klw==}
-    peerDependencies:
-      redux: ^5.0.0
-
-  redux@5.0.1:
-    resolution: {integrity: sha512-M9/ELqF6fy8FwmkpnF0S3YKOqMyoWJ4+CS5Efg2ct3oY9daQvd/Pc71FpGZsVsbl3Cpb+IIcjBDUnnyBdQbq4w==}
-
-  reselect@5.2.0:
-    resolution: {integrity: sha512-AgZ3UOZm3YndfrJ4OYjgrT7bmCm/1iqkjvEfH/oYjzh6PD2qw4QuT3jjnXIrpdt4MTpMXclMT3lXbmRY+XRakw==}
 
   retry@0.13.1:
     resolution: {integrity: sha512-XQBQ3I8W1Cge0Seh+6gjj03LbmRFWuoszgK9ooCpwYIrhhoO80pfq4cUkU5DkknwfOfFteRwlZ56PYOGYyFWdg==}
@@ -3979,9 +3703,6 @@ packages:
   test-exclude@7.0.2:
     resolution: {integrity: sha512-u9E6A+ZDYdp7a4WnarkXPZOx8Ilz46+kby6p1yZ8zsGTz9gYa6FIS7lj2oezzNKmtdyyJNNmmXDppga5GB7kSw==}
     engines: {node: '>=18'}
-
-  tiny-invariant@1.3.3:
-    resolution: {integrity: sha512-+FbBPE1o9QAYvviau/qC5SE3caw21q3xkvWKBtja5vgqOWIHHJ3ioaq1VPfn/Szqctz2bU/oYeKd9/z5BL+PVg==}
 
   tinybench@2.9.0:
     resolution: {integrity: sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg==}
@@ -4151,9 +3872,6 @@ packages:
   vary@1.1.2:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
-
-  victory-vendor@38.2.0:
-    resolution: {integrity: sha512-mgaQhuPudLlQ7EhCNbv2zjcr2NrLlaSB6dbcIk834E0wWuBcic4ROYZ+onNQS0o8MvHGm+RgiD8lyR2RgjH3og==}
 
   vite-node@3.2.4:
     resolution: {integrity: sha512-EbKSKh+bh1E1IFxeO0pg1n4dvoOTt0UDiXMd/qn++r98+jPO1xtJilvXldeuQ8giIB5IkpjCgMleHMNEsGH6pg==}
@@ -4663,15 +4381,6 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.3.0
 
-  '@deepseek-ai/dsh-client-ui-settings@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)':
-    dependencies:
-      '@deepseek-ai/cordis': 4.3.0
-      '@deepseek-ai/schemastery': 3.21.0
-
-  '@deepseek-ai/dsh-client-ui-slots@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)':
-    dependencies:
-      '@deepseek-ai/cordis': 4.3.0
-
   '@deepseek-ai/dsh-client-ui-theme@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)':
     dependencies:
       '@deepseek-ai/cordis': 4.3.0
@@ -5084,19 +4793,6 @@ snapshots:
     dependencies:
       tinyexec: 1.5.1
 
-  '@reduxjs/toolkit@2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)':
-    dependencies:
-      '@standard-schema/spec': 1.1.0
-      '@standard-schema/utils': 0.3.0
-      immer: 11.2.14
-      redux: 5.0.1
-      redux-thunk: 3.1.0(redux@5.0.1)
-      reselect: 5.2.0
-    optionalDependencies:
-      '@types/react': 19.3.3
-      react: 19.3.1
-      react-redux: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
-
   '@rollup/rollup-android-arm-eabi@4.70.2':
     optional: true
 
@@ -5222,8 +4918,6 @@ snapshots:
       tslib: 2.9.1
 
   '@standard-schema/spec@1.1.0': {}
-
-  '@standard-schema/utils@0.3.0': {}
 
   '@tiptap/core@3.35.2(@tiptap/pm@3.35.2)':
     dependencies:
@@ -5551,12 +5245,6 @@ snapshots:
 
   '@types/use-sync-external-store@1.5.0':
     optional: true
-
-  '@uiw/react-heat-map@2.3.5(@babel/runtime@7.29.17)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@babel/runtime': 7.29.17
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
 
   '@upsetjs/venn.js@2.0.0':
     optionalDependencies:
@@ -5934,8 +5622,6 @@ snapshots:
     dependencies:
       ms: 2.1.3
 
-  decimal.js-light@2.5.1: {}
-
   decimal.js@10.6.0: {}
 
   decode-named-character-reference@1.3.0:
@@ -6026,8 +5712,6 @@ snapshots:
   estree-walker@3.0.3:
     dependencies:
       '@types/estree': 1.0.11
-
-  eventemitter3@5.0.4: {}
 
   expect-type@1.4.0: {}
 
@@ -6177,8 +5861,6 @@ snapshots:
   iconv-lite@0.6.3:
     dependencies:
       safer-buffer: 2.1.2
-
-  immer@11.2.14: {}
 
   import-meta-resolve@4.2.0: {}
 
@@ -6949,21 +6631,10 @@ snapshots:
       react: 19.3.1
       scheduler: 0.28.0
 
-  react-is@19.3.1: {}
-
   react-number-format@5.4.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-
-  react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1):
-    dependencies:
-      '@types/use-sync-external-store': 0.0.6
-      react: 19.3.1
-      use-sync-external-store: 1.7.0(react@19.3.1)
-    optionalDependencies:
-      '@types/react': 19.3.3
-      redux: 5.0.1
 
   react-remove-scroll-bar@2.3.9(@types/react@19.3.3)(react@19.3.1):
     dependencies:
@@ -7002,34 +6673,6 @@ snapshots:
       - '@types/react'
 
   react@19.3.1: {}
-
-  recharts@3.11.3(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1):
-    dependencies:
-      '@reduxjs/toolkit': 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
-      decimal.js-light: 2.5.1
-      es-toolkit: 1.53.2
-      eventemitter3: 5.0.4
-      immer: 11.2.14
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-      react-is: 19.3.1
-      react-redux: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
-      reselect: 5.2.0
-      tiny-invariant: 1.3.3
-      use-sync-external-store: 1.7.0(react@19.3.1)
-      victory-vendor: 38.2.0
-    optionalDependencies:
-      '@types/react': 19.3.3
-    transitivePeerDependencies:
-      - redux
-
-  redux-thunk@3.1.0(redux@5.0.1):
-    dependencies:
-      redux: 5.0.1
-
-  redux@5.0.1: {}
-
-  reselect@5.2.0: {}
 
   retry@0.13.1: {}
 
@@ -7157,8 +6800,6 @@ snapshots:
       '@istanbuljs/schema': 0.1.6
       glob: 10.5.0
       minimatch: 10.2.6
-
-  tiny-invariant@1.3.3: {}
 
   tinybench@2.9.0: {}
 
@@ -7289,23 +6930,6 @@ snapshots:
   uuid@14.0.3: {}
 
   vary@1.1.2: {}
-
-  victory-vendor@38.2.0:
-    dependencies:
-      '@types/d3-array': 3.2.2
-      '@types/d3-ease': 3.0.2
-      '@types/d3-interpolate': 3.0.4
-      '@types/d3-scale': 4.0.9
-      '@types/d3-shape': 3.2.0
-      '@types/d3-time': 3.0.4
-      '@types/d3-timer': 3.0.2
-      d3-array: 3.2.5
-      d3-ease: 3.0.2
-      d3-interpolate: 3.0.2
-      d3-scale: 4.0.3
-      d3-shape: 3.2.1
-      d3-time: 3.1.1
-      d3-timer: 3.0.2
 
   vite-node@3.2.4(@types/node@24.19.4)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:

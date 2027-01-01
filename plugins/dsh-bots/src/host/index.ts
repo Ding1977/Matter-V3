@@ -52,6 +52,7 @@ import { WorkerRuns } from './worker.ts'
 import { DshAdapter } from './worker-dsh.ts'
 import { ExternalCliAdapter } from './worker-cli.ts'
 import { createWorkerTools, WORKER_TOOL_NAMES } from './worker-tools.ts'
+import { ASK_TOOL_NAMES, createAskTools } from './ask-tools.ts'
 import type { WorkerAdapter, WorkerAdapterKind } from './worker-types.ts'
 import { WorktreeManager } from './worktree.ts'
 
@@ -282,6 +283,9 @@ export type {
 } from './worker-types.ts'
 export { WORKER_TOOL_NAMES, createWorkerTools } from './worker-tools.ts'
 export type { WorkerToolDeps } from './worker-tools.ts'
+export { ASK_TOOL_NAMES, DIRECT_BOT_STATES, createAskTools } from './ask-tools.ts'
+export type { AskToolDeps } from './ask-tools.ts'
+export { composeIssueSecondaryStates, resolveIssueBot, resolveIssueBotId, NON_TERMINAL_WORKER_STATUSES } from './secondary-state.ts'
 export { BotsMetrics } from './metrics.ts'
 export type { BotsLogger } from './metrics.ts'
 export {
@@ -569,10 +573,17 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
   })
   const workerTools = createWorkerTools({ store, workers: workerRuns })
   const workerByName = new Map(workerTools.map(definition => [definition.name, definition]))
+  const askTools = createAskTools({
+    store,
+    matter,
+    ready: domain.ready,
+    now,
+    ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
+  })
+  const askByName = new Map(askTools.map(definition => [definition.name, definition]))
   // Every retained tool is a Bot Home action; the preset row installs them on
-  // each qualifying Home agent's `agent.ctx`. R5 leaves `dispatch_worker` as the
-  // single Bot Home tool (the self-built `bot_group_*` tools are deleted;
-  // Agent Channel MCP/Remote carries group communication).
+  // each qualifying Home agent's `agent.ctx`: `dispatch_worker` plus the
+  // secondary-state/owner-ask tools `ask_owner`, `set_state`, and `read_answer`.
   const toolkit: BotToolkit = createBotToolkit({
     ctx,
     ready: domain.ready,
@@ -580,6 +591,10 @@ export function apply(ctx: Context, input: Partial<Config> = {}): void {
     homeTools: [
       ...WORKER_TOOL_NAMES.flatMap(name => {
         const definition = workerByName.get(name)
+        return definition === undefined ? [] : [definition]
+      }),
+      ...ASK_TOOL_NAMES.flatMap(name => {
+        const definition = askByName.get(name)
         return definition === undefined ? [] : [definition]
       }),
     ],

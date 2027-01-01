@@ -10,10 +10,9 @@
  */
 
 import type { Context } from "@deepseek-ai/cordis"
-import { decide } from "@matter/authorize"
-import { actorOfInvocation, hasResourceGrant } from "@matter/identity"
+import { actorOfInvocation } from "@matter/identity"
 import { createMatterHttpClient } from "@matter/matter-http-client"
-import { teamScopeVisible } from "@matter/team"
+import { documentVisible } from "@matter/team"
 import type { ActorContext, DocumentRecord, MatterDb } from "@matter/storage"
 import type { MemberRole } from "@matter/vocab"
 import { commentCallerOf, roleOfActor } from "./caller.ts"
@@ -61,17 +60,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const visibility = (actor: ActorContext, document: DocumentRecord): boolean => {
       if (actor.kind === "owner") return true
       const role: MemberRole = roleOfActor(actor)
-      const action = document.visibility === "private" ? "document.viewPrivate" : "resource.view"
-      const granted = document.visibility === "private" && actor.kind === "member"
-        && hasResourceGrant(db, {
-          workspaceId: document.workspaceId,
-          resourceKind: "document",
-          resourceId: document.id,
-          memberId: actor.actorId,
-          action: "document.viewPrivate",
-        })
-      return decide({ role, action, ...(granted ? { granted: true } : {}) }).allowed
-        && teamScopeVisible(db, { workspaceId: actor.workspaceId, userId: actor.actorId, role }, document.teamId)
+      return documentVisible(db, { workspaceId: actor.workspaceId, userId: actor.actorId, role }, document)
     }
     mount(new CommentControllerService(db, config.now, visibility))
   }

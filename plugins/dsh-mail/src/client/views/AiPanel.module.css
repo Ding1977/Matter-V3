@@ -206,18 +206,6 @@
   gap: 6px;
 }
 
-.badge {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  padding: 2px 8px;
-  border-radius: 100px;
-  corner-shape: round;
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-state-business-primary);
-  font: var(--dsw-font-xxs-strong-12);
-}
-
 .resultActions {
   display: flex;
   flex-wrap: wrap;

@@ -24,12 +24,8 @@
     "verify-doc-budgets": "tsx scripts/verify-doc-budgets.ts",
     "test:gates": "vitest run scripts",
     "typecheck": "tsc --noEmit",
-    "typecheck:llm": "node scripts/typecheck-llm.mjs",
     "typecheck:packages": "tsx scripts/typecheck-packages.ts",
     "generate:typert": "node scripts/generate-typert.mjs",
-    "test:llm": "vitest run packages",
-    "demo:llm": "tsx scripts/llm-demo.ts",
-    "smoke:live-price": "tsx scripts/live-price-smoke.ts",
     "smoke:qoder": "tsx scripts/qoder-live-smoke.ts",
     "smoke:trae": "tsx scripts/trae-live-smoke.ts",
     "smoke:workbuddy": "tsx scripts/workbuddy-live-smoke.ts",
@@ -40,7 +36,7 @@
     "project:llm-gateway-dsh": "tsx scripts/llm-gateway-dsh-project.ts",
     "check-all": "tsx scripts/run-gates.ts check-all",
     "build:web": "vite build --config apps/web/vite.config.ts",
-    "desktop:live": "tsx scripts/llm-admin-server.ts"
+    "test:packages": "vitest run packages"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.2",

@@ -17,7 +17,7 @@ if (globalThis.ResizeObserver === undefined) {
 
 interface FakeState {
   readonly providers: { provider: string; displayName: string; kind: string; enabled: boolean; modelCount: number; availableCount: number; credential: string; credentialSource?: string; stale: boolean; baseURL: string | null; apiKeyEnv: string[] }[]
-  readonly models: { id: string; provider: string; model: string; name: string; displayName: string; hidden: boolean; blocked: boolean; alias?: string; served: boolean; selectable: boolean; providerEnabled: boolean; inCatalog: boolean; contextWindow: number; maxTokens?: number; commercial?: unknown }[]
+  readonly models: { id: string; provider: string; model: string; name: string; displayName: string; hidden: boolean; blocked: boolean; alias?: string; served: boolean; selectable: boolean; providerEnabled: boolean; inCatalog: boolean; contextWindow: number; maxTokens?: number; reasoning_efforts?: Record<string, string | null>; commercial?: unknown }[]
   readonly keys: { id: string; agent: string; label: string; allow: string[]; keyHint: string; createdAt: string; revokedAt?: string }[]
 }
 
@@ -819,6 +819,7 @@ describe("GatewayPanel", () => {
     fake.state.models.push({
       id: "workbuddy-agent/deepseek-v4-pro", provider: "workbuddy-agent", model: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", displayName: "DeepSeek-V4-Pro",
       hidden: false, blocked: false, served: true, selectable: true, providerEnabled: true, inCatalog: true, contextWindow: 300000,
+      reasoning_efforts: { low: "low", high: "high", max: "max" },
       commercial: { price: { currency: "credit", unit: "per_credit", input: 0.51, output: 0.51, source: "price-book" } },
     })
     const container = await render(fake.fetchImpl)
@@ -828,6 +829,8 @@ describe("GatewayPanel", () => {
     expect(hover).not.toBeNull()
     expect(hover?.textContent).toContain("积分倍率")
     expect(hover?.textContent).toContain("×0.51")
+    expect(hover?.textContent).toContain("思考档位")
+    expect(hover?.textContent).toContain("low / high / max")
     expect(hover?.textContent).not.toContain("/ 1M")
   })
 

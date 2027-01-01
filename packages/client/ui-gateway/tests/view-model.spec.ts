@@ -427,6 +427,7 @@ describe("model commercial view", () => {
       },
     })
     expect(model.commercial?.price).toMatchObject({ currency: "CNY", unit: "per_million_tokens", input: 9.33, output: 29.33, cacheRead: 1.73 })
+    expect(model.reasoningEfforts).toEqual(["low", "high"])
     expect(model.commercial?.offer).toMatchObject({ featured: true, planLimits: { go: 200, "go-plus": 400 } })
     const balance = toBalanceView({
       checkedAt: "2027-01-01T00:00:00.000Z",

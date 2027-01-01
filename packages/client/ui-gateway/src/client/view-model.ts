@@ -86,6 +86,8 @@ export interface ModelView {
   readonly input?: readonly string[]
   /** Whether the model exposes reasoning depth variants. */
   readonly reasoning: boolean
+  /** Reasoning effort ids in upstream order. */
+  readonly reasoningEfforts?: readonly string[]
   /** Whether upstream declares tool-call support. */
   readonly toolCall?: boolean
   /** Commercial facts: price, plan limits, multipliers, promotions. */
@@ -458,7 +460,8 @@ export function toModelView(raw: unknown): ModelView {
   const maxTokens = numberOrUndefined(row.maxTokens ?? row.max_tokens)
   const status = textOf(row.status).trim()
   const reasoningRaw = recordOf(row.reasoningEfforts ?? row.reasoning_efforts)
-  const reasoning = Object.keys(reasoningRaw).length > 0
+  const reasoningEfforts = Object.keys(reasoningRaw)
+  const reasoning = reasoningEfforts.length > 0
   const toolsRaw = row.toolCall ?? row.tool_call ?? row.tools
   const toolCall = typeof toolsRaw === "boolean" ? toolsRaw : undefined
   const commercial = modelCommercialOf(row.commercial)
@@ -480,6 +483,7 @@ export function toModelView(raw: unknown): ModelView {
     ...(maxTokens === undefined ? {} : { maxTokens }),
     ...(input.length === 0 ? {} : { input }),
     reasoning,
+    ...(reasoningEfforts.length === 0 ? {} : { reasoningEfforts }),
     ...(toolCall === undefined ? {} : { toolCall }),
     ...(commercial === undefined ? {} : { commercial }),
   }

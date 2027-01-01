@@ -1566,6 +1566,9 @@ function ModelHoverPanel(props: {
         {model.contextWindow === undefined ? null : (
           <div><dt>{t("model_context_label")}</dt><dd>{formatCount(model.contextWindow)}</dd></div>
         )}
+        {model.reasoningEfforts === undefined ? null : (
+          <div data-gateway-model-reasoning-efforts={model.id}><dt>{t("model_hover_reasoning_levels")}</dt><dd>{model.reasoningEfforts.join(" / ")}</dd></div>
+        )}
       </dl>
       {hasPriceSection ? (
         <section className={css.hoverSection} data-gateway-hover-section="price">
@@ -1575,9 +1578,9 @@ function ModelHoverPanel(props: {
               <div><dt>{t("model_hover_credit_rate")}</dt><dd>×{formatMultiplier(price.input)}</dd></div>
             ) : (
               <>
-                <div><dt>{t("model_hover_input")}</dt><dd>{formatRate(price.input, price.currency)} / 1M</dd></div>
-                <div><dt>{t("model_hover_output")}</dt><dd>{formatRate(price.output, price.currency)} / 1M</dd></div>
-                {price.cacheRead === undefined ? null : <div><dt>{t("model_hover_cache")}</dt><dd>{formatRate(price.cacheRead, price.currency)} / 1M</dd></div>}
+                <div><dt>{t("model_hover_input")}</dt><dd>{formatRate(price.input, price.currency)} {t("model_hover_per_m")}</dd></div>
+                <div><dt>{t("model_hover_output")}</dt><dd>{formatRate(price.output, price.currency)} {t("model_hover_per_m")}</dd></div>
+                {price.cacheRead === undefined ? null : <div><dt>{t("model_hover_cache")}</dt><dd>{formatRate(price.cacheRead, price.currency)} {t("model_hover_per_m")}</dd></div>}
               </>
             )}
             {tierLabels.length === 0 ? null : <div><dt>{t("model_hover_tiers")}</dt><dd>{tierLabels.join("；")}</dd></div>}
@@ -1711,6 +1714,7 @@ function ModelDetailDialog(props: {
           <li>{t("model_flag_selectable", { value: yesNo(model.selectable, t) })}</li>
           {model.contextWindow === undefined ? null : <li>{t("model_context", { value: formatCount(model.contextWindow) })}</li>}
           {model.maxTokens === undefined ? null : <li>{t("model_max", { value: formatCount(model.maxTokens) })}</li>}
+          {model.reasoningEfforts === undefined ? null : <li>{t("model_reasoning_levels", { value: model.reasoningEfforts.join(" / ") })}</li>}
           <li>{t("model_provider_enabled", { value: yesNo(model.providerEnabled, t) })}</li>
         </ul>
       </div>

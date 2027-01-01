@@ -1058,6 +1058,11 @@ async function handleAdminModels(runtime: Runtime, req: IncomingMessage, res: Se
           ...(row.contextWindow === undefined ? {} : { contextWindow: row.contextWindow }),
           ...(row.maxTokens === undefined ? {} : { maxTokens: row.maxTokens }),
           ...(row.inputModalities === undefined ? {} : { input: row.inputModalities }),
+          ...(row.outputModalities === undefined ? {} : { output: row.outputModalities }),
+          ...(row.toolCall === undefined ? {} : { tool_call: row.toolCall, toolCall: row.toolCall }),
+          ...(row.family === undefined ? {} : { family: row.family }),
+          ...(row.releaseDate === undefined ? {} : { releaseDate: row.releaseDate }),
+          ...(row.description === undefined ? {} : { description: row.description }),
           ...(reasoningEffortsOf(row) === undefined ? {} : { reasoning_efforts: reasoningEffortsOf(row) }),
           ...(row.referenceCost === undefined ? {} : { cost: row.referenceCost }),
         }

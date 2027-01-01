@@ -25,7 +25,7 @@ function liveFetch(state: { failCommandCode?: boolean; calls: { url: string; hea
     if (url === `${OC_BASE}/models`) {
       return jsonResponse(200, {
         data: [
-          { id: "deepseek-v4.1-flash", type: "chat", name: "DeepSeek V4.1 Flash", description: "flash", limit: { context: 1_000_000, output: 384_000 }, input: ["text", "image"], cost: { text: { input: { price: 0.5, cache: { read: 0.1 } }, output: { price: 1.5 } } } },
+          { id: "deepseek-v4.1-flash", type: "chat", name: "DeepSeek V4.1 Flash 1214", description: "flash", family: "deepseek-flash", release_date: "2026-12-14", modalities: { input: ["text", "image/jpeg", "image/png", "video/mp4"], output: ["text"] }, capabilities: { tools: { supported: true }, reasoning: { supported: true, effort: ["none", "low", "high"] } }, limit: { context: 1_000_000, output: 384_000 }, cost: { text: { input: { price: 0.5, cache: { read: 0.1 } }, output: { price: 1.5 } } } },
           { id: "hidden-embedding", type: "embedding", name: "Skip me" },
         ],
       })
@@ -153,9 +153,12 @@ describe("gateway catalog", () => {
       expect(oc.contextWindow).toBe(1_000_000)
       expect(oc.max_tokens).toBe(384_000)
       expect(oc.maxTokens).toBe(384_000)
-      expect(oc.input).toEqual(["text", "image"])
+      expect(oc.input).toEqual(["text", "image", "video"])
+      expect(oc.output).toEqual(["text"])
+      expect(oc.tool_call).toBe(true)
+      expect(oc.reasoning_efforts).toEqual({ none: "none", low: "low", high: "high" })
       expect(oc.cost).toMatchObject({ input: 0.5, output: 1.5, cacheRead: 0.1, currency: "USD" })
-      expect(oc.name).toBe("OpenCode Go/DeepSeek V4.1 Flash")
+      expect(oc.name).toBe("OpenCode Go/DeepSeek V4.1 Flash 1214")
 
       const cc = entries.find((entry) => entry.id === "commandcode/deepseek/deepseek-v4.1-flash")!
       expect(cc.reasoning_efforts).toEqual({ low: "low", high: "high" })

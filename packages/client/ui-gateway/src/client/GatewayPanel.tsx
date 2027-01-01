@@ -1344,7 +1344,7 @@ function ModelHoverPanel(props: {
     { key: "audio", label: t("model_cap_audio"), icon: <IconSpeakerOutlineRegular size={14} />, on: input.includes("audio") },
     { key: "video", label: t("model_cap_video"), icon: <IconPlayOutlineRegular size={14} />, on: input.includes("video") },
     { key: "reasoning", label: t("model_cap_reasoning"), icon: <IconThinkOutlineRegular size={14} />, on: model.reasoning },
-    { key: "tools", label: t("model_cap_tools"), icon: <IconTerminalOutlineRegular size={14} />, on: model.served || model.selectable },
+    { key: "tools", label: t("model_cap_tools"), icon: <IconTerminalOutlineRegular size={14} />, on: model.toolCall ?? (model.served || model.selectable) },
   ]
   return (
     <div className={css.modelHover} data-gateway-model-hover={model.id}>

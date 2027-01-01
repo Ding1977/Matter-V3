@@ -34,6 +34,10 @@ export interface GatewayModel {
   readonly max_tokens?: number
   readonly maxTokens?: number
   readonly input?: readonly string[]
+  readonly output?: readonly string[]
+  readonly tools?: boolean
+  readonly tool_call?: boolean
+  readonly toolCall?: boolean
   /** Effort id → vendor wire value; the gateway resolves ids to wire values itself. */
   readonly reasoning_efforts?: Readonly<Record<string, string | null>>
   readonly reasoningEfforts?: Readonly<Record<string, string | null>>
@@ -161,6 +165,14 @@ export async function fetchGatewayModels(
       ...(typeof raw.max_tokens === "number" ? { max_tokens: raw.max_tokens } : {}),
       ...(typeof raw.maxTokens === "number" ? { maxTokens: raw.maxTokens } : {}),
       ...(Array.isArray(raw.input) ? { input: raw.input.filter((item): item is string => typeof item === "string") } : {}),
+      ...(Array.isArray(raw.output) ? { output: raw.output.filter((item): item is string => typeof item === "string") } : {}),
+      ...(typeof raw.tools === "boolean"
+        ? { tools: raw.tools }
+        : typeof raw.tool_call === "boolean"
+          ? { tools: raw.tool_call }
+          : typeof raw.toolCall === "boolean"
+            ? { tools: raw.toolCall }
+            : {}),
       ...(reasoningEfforts === undefined ? {} : { reasoning_efforts: reasoningEfforts }),
     })
   }
@@ -195,12 +207,13 @@ export function toOpenCodeModels(models: readonly GatewayModel[], providerId: st
   return models.map((model) => {
     const name = model.display_name ?? model.name ?? model.id
     const input = model.input !== undefined && model.input.length > 0 ? [...model.input] : ["text"]
+    const output = model.output !== undefined && model.output.length > 0 ? [...model.output] : ["text"]
     return {
       id: model.id,
       modelID: model.id,
       providerID: providerId,
       name,
-      capabilities: { tools: true, input, output: ["text"] },
+      capabilities: { tools: model.tools ?? true, input, output },
       variants: variantsOf(model),
       time: { released: 0 },
       cost: [],

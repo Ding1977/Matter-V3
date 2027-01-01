@@ -47,6 +47,9 @@ export interface GatewayModelEntry {
   readonly max_tokens?: number
   readonly maxTokens?: number
   readonly input?: readonly string[]
+  readonly output?: readonly string[]
+  readonly tool_call?: boolean
+  readonly toolCall?: boolean
   readonly reasoning_efforts?: Readonly<Record<string, string | null>>
   readonly reasoningEfforts?: Readonly<Record<string, string | null>>
   readonly cost?: GatewayModelCost
@@ -310,6 +313,8 @@ export class GatewayCatalog {
       ...(row.contextWindow === undefined ? {} : { context_window: row.contextWindow, contextWindow: row.contextWindow }),
       ...(row.maxTokens === undefined ? {} : { max_tokens: row.maxTokens, maxTokens: row.maxTokens }),
       ...(row.inputModalities === undefined ? {} : { input: row.inputModalities }),
+      ...(row.outputModalities === undefined ? {} : { output: row.outputModalities }),
+      ...(row.toolCall === undefined ? {} : { tool_call: row.toolCall, toolCall: row.toolCall }),
       ...(reasoning === undefined ? {} : { reasoning_efforts: reasoning, reasoningEfforts: reasoning }),
       ...(cost === undefined ? {} : { cost }),
     }

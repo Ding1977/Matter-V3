@@ -81,14 +81,31 @@ function decimalOf(value: unknown): number | undefined {
 
 function modalitiesOf(value: unknown): readonly ModelModality[] | undefined {
   if (!Array.isArray(value)) return undefined
-  const known = value.filter((item): item is ModelModality => (
-    typeof item === "string" && ["text", "image", "audio", "video", "file"].includes(item)
-  ))
+  const found = new Set<ModelModality>()
+  for (const item of value) {
+    if (typeof item !== "string") continue
+    const normalized = item.trim().toLowerCase()
+    if (normalized === "text") found.add("text")
+    else if (normalized === "image" || normalized.startsWith("image/")) found.add("image")
+    else if (normalized === "audio" || normalized.startsWith("audio/")) found.add("audio")
+    else if (normalized === "video" || normalized.startsWith("video/")) found.add("video")
+    else if (normalized === "file" || normalized === "application/pdf" || normalized.startsWith("application/")) found.add("file")
+  }
+  const order: readonly ModelModality[] = ["text", "image", "audio", "video", "file"]
+  const known = order.filter(item => found.has(item))
   return known.length === 0 ? undefined : known
 }
 
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const
+function openCodeReasoningOf(value: unknown): CatalogReasoning | undefined {
+  if (value === null || typeof value !== "object") return undefined
+  const reasoning = value as Record<string, unknown>
+  if (reasoning.supported === false) return undefined
+  return reasoningFromLevels(reasoning.effort)
+}
+
+const THINKING_LEVELS = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const
 const THINKING_LABELS: Readonly<Record<string, string>> = {
+  none: "None",
   off: "Off",
   minimal: "Minimal",
   low: "Low",
@@ -140,7 +157,15 @@ function parseOpenCodeModels(body: unknown): CatalogModel[] {
     const limit = entry.limit !== null && typeof entry.limit === "object" ? entry.limit as Record<string, unknown> : {}
     const contextWindow = numberOf(limit.context) ?? numberOf(entry.context_window)
     const maxTokens = numberOf(limit.output) ?? numberOf(entry.max_output_tokens)
-    const input = modalitiesOf(entry.input)
+    const modalities = entry.modalities !== null && typeof entry.modalities === "object" ? entry.modalities as Record<string, unknown> : {}
+    const input = modalitiesOf(modalities.input ?? entry.input)
+    const output = modalitiesOf(modalities.output ?? entry.output)
+    const capabilities = entry.capabilities !== null && typeof entry.capabilities === "object" ? entry.capabilities as Record<string, unknown> : {}
+    const reasoning = openCodeReasoningOf(capabilities.reasoning)
+    const tools = capabilities.tools !== null && typeof capabilities.tools === "object" ? capabilities.tools as Record<string, unknown> : undefined
+    const toolCall = tools !== undefined && typeof tools.supported === "boolean" ? tools.supported : undefined
+    const family = stringOf(entry.family)
+    const releaseDate = stringOf(entry.release_date)
     const cost = opencodeCostOf(entry.cost)
     const description = stringOf(entry.description)
     models.push(withFactsHash({
@@ -153,9 +178,14 @@ function parseOpenCodeModels(body: unknown): CatalogModel[] {
       baseUrl: "https://opencode.ai/inference/go/openai/v1",
       source: "live",
       ...(description === undefined ? {} : { description }),
+      ...(family === undefined ? {} : { family }),
+      ...(releaseDate === undefined ? {} : { releaseDate }),
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
       ...(input === undefined ? {} : { inputModalities: input }),
+      ...(output === undefined ? {} : { outputModalities: output }),
+      ...(reasoning === undefined ? {} : { reasoning }),
+      ...(toolCall === undefined ? {} : { toolCall }),
       ...(cost === undefined ? {} : { cost }),
     }))
   }

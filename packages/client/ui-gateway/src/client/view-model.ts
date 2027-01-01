@@ -49,6 +49,8 @@ export interface ModelView {
   readonly input?: readonly string[]
   /** Whether the model exposes reasoning depth variants. */
   readonly reasoning: boolean
+  /** Whether upstream declares tool-call support. */
+  readonly toolCall?: boolean
 }
 
 /** One provider group of models. */
@@ -329,6 +331,8 @@ export function toModelView(raw: unknown): ModelView {
   const status = textOf(row.status).trim()
   const reasoningRaw = recordOf(row.reasoningEfforts ?? row.reasoning_efforts)
   const reasoning = Object.keys(reasoningRaw).length > 0
+  const toolsRaw = row.toolCall ?? row.tool_call ?? row.tools
+  const toolCall = typeof toolsRaw === "boolean" ? toolsRaw : undefined
   return {
     id,
     provider,
@@ -347,6 +351,7 @@ export function toModelView(raw: unknown): ModelView {
     ...(maxTokens === undefined ? {} : { maxTokens }),
     ...(input.length === 0 ? {} : { input }),
     reasoning,
+    ...(toolCall === undefined ? {} : { toolCall }),
   }
 }
 

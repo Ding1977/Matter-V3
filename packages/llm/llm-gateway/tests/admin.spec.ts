@@ -63,7 +63,7 @@ describe("admin API", () => {
       const healthBody = JSON.parse(healthText) as { ok: boolean; version: string; providers: { provider: string; credential: string }[]; keys: Record<string, number> }
       expect(healthBody.ok).toBe(true)
       expect(healthBody.version).toBe("0.1.0")
-      expect(healthBody.providers).toHaveLength(9)
+      expect(healthBody.providers).toHaveLength(12)
       expect(healthBody.providers.find((provider) => provider.provider === "deepseek")?.credential).toBe("ready")
       expect(healthBody.providers.find((provider) => provider.provider === "minimax")?.credential).toBe("missing")
       expect(healthBody.keys).toMatchObject({ total: 0, active: 0, revoked: 0 })
@@ -219,7 +219,7 @@ describe("admin API", () => {
       expect(overviewText).not.toContain(wide)
       const overviewBody = JSON.parse(overviewText) as { models: { id: string }[]; providers: unknown[]; keys: { keyHint: string }[]; usage: { totals: { calls: number } }; generatedAt: string }
       expect(overviewBody.models.map((entry) => entry.id)).toContain("zai/glm-5.4")
-      expect(overviewBody.providers).toHaveLength(9)
+      expect(overviewBody.providers).toHaveLength(12)
       expect(overviewBody.keys.length).toBeGreaterThan(0)
       expect(overviewBody.keys[0]).not.toHaveProperty("key")
       expect(overviewBody.usage.totals.calls).toBeGreaterThan(0)
@@ -342,7 +342,7 @@ describe("admin API", () => {
       expect(overview.cost).toMatchObject({ days: 1, costCny: 94, costUsd: 0, unpriced: 2 })
       expect(overview.usage.totals).toMatchObject({ costCny: 94, costUsd: 0, unpriced: 2 })
       expect(overview.balance.checkedAt).toBe("2026-12-24T04:00:00.000Z")
-      expect(overview.balance.providers).toHaveLength(9)
+      expect(overview.balance.providers).toHaveLength(12)
     } finally {
       await gateway.close()
     }
@@ -423,7 +423,7 @@ describe("admin API", () => {
       }
       const body = JSON.parse(text) as BalanceSummary
       expect(body.checkedAt).toBe("2026-12-24T00:00:00.000Z")
-      expect(body.providers).toHaveLength(9)
+      expect(body.providers).toHaveLength(12)
       const row = (provider: string) => body.providers.find((entry) => entry.provider === provider)
       // Real adapter + fake fetch success.
       expect(row("deepseek")).toMatchObject({ available: true, currency: "CNY", remaining: 88.5 })

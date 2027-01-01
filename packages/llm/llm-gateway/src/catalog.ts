@@ -263,6 +263,16 @@ export class GatewayCatalog {
     return this.bus.patchOverlay(provider, model, patch)
   }
 
+  /**
+   * Patch overlays for several models of one provider in one write.
+   * @returns the stored overlays, or undefined when any model is unknown.
+   */
+  patchOverlays(provider: GatewayProviderId, models: readonly string[], patch: CatalogOverlayPatch): readonly CatalogOverlay[] | undefined {
+    if (models.length === 0) return undefined
+    if (models.some(model => !this.hasModel(provider, model))) return undefined
+    return this.bus.patchOverlays(provider, models, patch)
+  }
+
   /** Alias of modelsFor(), named for server/admin call sites. */
   modelEntries(options: ListModelsOptions = {}): GatewayModelEntry[] {
     return this.modelsFor(options)

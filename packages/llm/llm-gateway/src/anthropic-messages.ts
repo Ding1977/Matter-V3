@@ -34,7 +34,7 @@ import {
 } from "./openai.ts"
 import type { PriceCatalog } from "./pricing.ts"
 import { isAbortError, mapPrivateFailure } from "./private.ts"
-import { classifyStatus, recordGatewayCall, type UsageCode } from "./usage.ts"
+import { cachedTokensOf, classifyStatus, recordGatewayCall, type UsageCode } from "./usage.ts"
 
 const JSON_HEADERS: Readonly<Record<string, string>> = {
   "Content-Type": "application/json; charset=utf-8",
@@ -515,6 +515,7 @@ export class AnthropicSseTranslator {
   private finishReason: string | undefined
   private inputTokens: number | undefined
   private outputTokens: number | undefined
+  private cacheReadTokens: number | undefined
 
   constructor(options: { readonly model: string; readonly id?: string }) {
     this.model = options.model
@@ -532,10 +533,11 @@ export class AnthropicSseTranslator {
   }
 
   /** Token counts observed so far. */
-  get usageOut(): { readonly inputTokens: number | null; readonly outputTokens: number | null } {
+  get usageOut(): { readonly inputTokens: number | null; readonly outputTokens: number | null; readonly cacheReadTokens: number | null } {
     return {
       inputTokens: this.inputTokens ?? null,
       outputTokens: this.outputTokens ?? null,
+      cacheReadTokens: this.cacheReadTokens ?? null,
     }
   }
 
@@ -633,6 +635,8 @@ export class AnthropicSseTranslator {
       const usage = openAiUsageNumbers(chunk.usage)
       this.inputTokens = usage.inputTokens
       this.outputTokens = usage.outputTokens
+      const cache = cachedTokensOf(chunk.usage)
+      if (cache !== undefined) this.cacheReadTokens = cache
     }
     const choices = Array.isArray(chunk.choices) ? chunk.choices : []
     for (const rawChoice of choices) {
@@ -753,6 +757,7 @@ interface AnthropicState {
   firstByteMs: number | null
   inputTokens: number | null
   outputTokens: number | null
+  cacheTokens: number | null
   seenStatus: number
 }
 
@@ -791,6 +796,8 @@ function relayOpenAiResponse(ctx: AnthropicContext, data: unknown): boolean {
     const usage = data.usage
     if (typeof usage.prompt_tokens === "number") ctx.state.inputTokens = usage.prompt_tokens
     if (typeof usage.completion_tokens === "number") ctx.state.outputTokens = usage.completion_tokens
+    const cache = cachedTokensOf(usage)
+    if (cache !== undefined) ctx.state.cacheTokens = cache
   }
   ctx.state.seenStatus = 200
   ctx.state.firstByteMs ??= ctx.elapsed()
@@ -917,6 +924,7 @@ async function proxyOpenAiChat(ctx: AnthropicContext, provider: GatewayProviderI
   const usage = translator.usageOut
   if (ctx.state.inputTokens === null) ctx.state.inputTokens = usage.inputTokens
   if (ctx.state.outputTokens === null) ctx.state.outputTokens = usage.outputTokens
+  if (ctx.state.cacheTokens === null) ctx.state.cacheTokens = usage.cacheReadTokens
   if (!ctx.res.writableEnded && !ctx.res.destroyed) ctx.res.end()
 }
 
@@ -988,6 +996,7 @@ async function proxyAnthropicChat(ctx: AnthropicContext, provider: GatewayProvid
     }
     ctx.state.inputTokens = converted.usage.inputTokens
     ctx.state.outputTokens = converted.usage.outputTokens
+    ctx.state.cacheTokens = converted.usage.cacheReadTokens
     relayOpenAiResponse(ctx, converted.completion)
     return
   }
@@ -1033,6 +1042,9 @@ async function proxyAnthropicChat(ctx: AnthropicContext, provider: GatewayProvid
   const usage = translator.usageOut
   if (ctx.state.inputTokens === null) ctx.state.inputTokens = usage.inputTokens ?? upstreamTranslator.usageOut.inputTokens
   if (ctx.state.outputTokens === null) ctx.state.outputTokens = usage.outputTokens ?? upstreamTranslator.usageOut.outputTokens
+  if (ctx.state.cacheTokens === null) {
+    ctx.state.cacheTokens = usage.cacheReadTokens ?? upstreamTranslator.usageOut.cacheReadTokens
+  }
   if (upstreamTranslator.errorSeen) ctx.fail("upstream_error", "upstream stream error event")
   if (!ctx.res.writableEnded && !ctx.res.destroyed) ctx.res.end()
 }
@@ -1193,6 +1205,7 @@ export async function handleAnthropicMessages(runtime: AnthropicMessagesRuntime,
     firstByteMs: null,
     inputTokens: null,
     outputTokens: null,
+    cacheTokens: null,
     seenStatus: 0,
   }
   let clientState: { clientGone: boolean } = { clientGone: false }
@@ -1310,8 +1323,9 @@ export async function handleAnthropicMessages(runtime: AnthropicMessagesRuntime,
     const at = runtime.now()
     const inTok = state.inputTokens
     const outTok = state.outputTokens
+    const cacheTok = state.cacheTokens
     const cost = state.provider !== null && state.model !== null
-      ? runtime.pricing.costOf(state.provider, state.model, inTok, outTok, at)
+      ? runtime.pricing.costOf(state.provider, state.model, inTok, outTok, at, cacheTok)
       : undefined
     recordGatewayCall(runtime.dataDir, {
       kid: state.kid,
@@ -1327,6 +1341,7 @@ export async function handleAnthropicMessages(runtime: AnthropicMessagesRuntime,
       firstByteMs: state.firstByteMs,
       inTok,
       outTok,
+      cacheTok,
       ...(cost === undefined ? {} : { cost }),
     }, { now: () => at.getTime() })
   }

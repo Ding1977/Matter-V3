@@ -127,6 +127,11 @@ export class GatewayCatalogStore implements CatalogStore {
     return row === undefined ? undefined : structuredClone(row)
   }
 
+  putOverlays(overlays: readonly CatalogOverlay[]): void {
+    for (const overlay of overlays) this.overlays.set(modelKeyOf(overlay.provider, overlay.model), structuredClone(overlay))
+    this.flush()
+  }
+
   putOverlay(overlay: CatalogOverlay): void {
     this.overlays.set(modelKeyOf(overlay.provider, overlay.model), structuredClone(overlay))
     this.flush()

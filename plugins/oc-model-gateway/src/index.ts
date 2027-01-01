@@ -34,6 +34,9 @@ export interface GatewayModel {
   readonly max_tokens?: number
   readonly maxTokens?: number
   readonly input?: readonly string[]
+  /** Effort id → vendor wire value; the gateway resolves ids to wire values itself. */
+  readonly reasoning_efforts?: Readonly<Record<string, string | null>>
+  readonly reasoningEfforts?: Readonly<Record<string, string | null>>
 }
 
 /** Validated plugin options. */
@@ -79,6 +82,16 @@ export interface ModelGatewayHandle {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
+/** Read a gateway reasoning-effort map, rejecting malformed entries. */
+function effortsOf(value: unknown): Readonly<Record<string, string | null>> | undefined {
+  if (!isRecord(value)) return undefined
+  const entries = Object.entries(value).filter(
+    (entry): entry is [string, string | null] =>
+      entry[0].trim() !== "" && (entry[1] === null || typeof entry[1] === "string"),
+  )
+  return entries.length === 0 ? undefined : Object.fromEntries(entries)
 }
 
 /**
@@ -136,6 +149,7 @@ export async function fetchGatewayModels(
     if (!isRecord(raw)) continue
     const id = typeof raw.id === "string" ? raw.id.trim() : ""
     if (id === "") continue
+    const reasoningEfforts = effortsOf(raw.reasoning_efforts) ?? effortsOf(raw.reasoningEfforts)
     models.push({
       id,
       ...(typeof raw.name === "string" ? { name: raw.name } : {}),
@@ -147,6 +161,7 @@ export async function fetchGatewayModels(
       ...(typeof raw.max_tokens === "number" ? { max_tokens: raw.max_tokens } : {}),
       ...(typeof raw.maxTokens === "number" ? { maxTokens: raw.maxTokens } : {}),
       ...(Array.isArray(raw.input) ? { input: raw.input.filter((item): item is string => typeof item === "string") } : {}),
+      ...(reasoningEfforts === undefined ? {} : { reasoning_efforts: reasoningEfforts }),
     })
   }
   return models
@@ -154,6 +169,21 @@ export async function fetchGatewayModels(
 
 function positiveInt(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : fallback
+}
+
+/**
+ * Map gateway reasoning efforts to OpenCode variants. The gateway takes an
+ * effort id in `reasoning_effort` and resolves it to the vendor wire value
+ * itself, so every variant sends its id (for example `off`), never the wire
+ * value (`none`).
+ * @param model - gateway model entry.
+ */
+function variantsOf(model: GatewayModel): Record<string, unknown>[] {
+  const efforts = model.reasoning_efforts ?? model.reasoningEfforts
+  if (efforts === undefined) return []
+  return Object.keys(efforts)
+    .filter((id) => id.trim() !== "")
+    .map((id) => ({ id, settings: { reasoningEffort: id } }))
 }
 
 /**
@@ -171,7 +201,7 @@ export function toOpenCodeModels(models: readonly GatewayModel[], providerId: st
       providerID: providerId,
       name,
       capabilities: { tools: true, input, output: ["text"] },
-      variants: [],
+      variants: variantsOf(model),
       time: { released: 0 },
       cost: [],
       status: "active",

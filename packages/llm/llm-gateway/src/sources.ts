@@ -87,9 +87,10 @@ function modalitiesOf(value: unknown): readonly ModelModality[] | undefined {
   return known.length === 0 ? undefined : known
 }
 
-const THINKING_LEVELS = ["off", "low", "medium", "high", "xhigh", "max"] as const
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const
 const THINKING_LABELS: Readonly<Record<string, string>> = {
   off: "Off",
+  minimal: "Minimal",
   low: "Low",
   medium: "Medium",
   high: "High",
@@ -478,9 +479,59 @@ function agentModelToCatalog(provider: PrivateProviderId, model: AgentModel, ups
  * Build all gateway catalog sources.
  * @param options - config, credentials, fetch, and injected upstreams.
  */
+const AMR_REASONING_WIRES: Readonly<Record<string, string>> = {
+  off: "none", minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max",
+}
+
+/** Parse an OpenAI-style listing for AMR, Gemini, and Vercel live catalogs. */
+function parseOpenAiModels(provider: "amr" | "gemini" | "vercel", body: unknown, providerConfig: ProviderConfig): CatalogModel[] {
+  const data = (body as { data?: unknown } | null)?.data
+  if (!Array.isArray(data)) throw new Error(`${provider} model listing has no data array`)
+  const seeds = staticSeedIndex(provider, providerConfig)
+  const models: CatalogModel[] = []
+  for (const raw of data) {
+    if (raw === null || typeof raw !== "object") continue
+    const entry = raw as Record<string, unknown>
+    let id = stringOf(entry.id)
+    if (id === undefined) continue
+    if (provider === "amr" && typeof entry.kind === "string" && entry.kind !== "chat") continue
+    if (provider === "gemini" && id.startsWith("models/")) id = id.slice("models/".length)
+    const name = stringOf(entry.display_name) ?? stringOf(entry.name)
+    const architecture = entry.architecture !== null && typeof entry.architecture === "object" && !Array.isArray(entry.architecture)
+      ? entry.architecture as Record<string, unknown>
+      : undefined
+    const contextWindow = numberOf(entry.context_length) ?? numberOf(entry.context_window) ?? numberOf(entry.contextWindow) ?? numberOf(entry.inputTokenLimit)
+    const maxTokens = numberOf(entry.max_completion_tokens) ?? numberOf(entry.max_output_tokens) ?? numberOf(entry.maxTokens) ?? numberOf(entry.outputTokenLimit)
+    const input = modalitiesOf(architecture?.input_modalities) ?? modalitiesOf(entry.input_modalities) ?? modalitiesOf(entry.input)
+    let reasoning: CatalogReasoning | undefined
+    if (provider === "amr" && entry.supports_reasoning === true) {
+      const efforts = Object.entries(AMR_REASONING_WIRES).map(([effortId, wire]) => ({ id: effortId, name: THINKING_LABELS[effortId] ?? effortId, wire }))
+      const metadata = entry.metadata !== null && typeof entry.metadata === "object" && !Array.isArray(entry.metadata)
+        ? entry.metadata as Record<string, unknown>
+        : undefined
+      const defaultEffort = stringOf(metadata?.reasoning_effort)
+      reasoning = {
+        supported: true,
+        efforts,
+        ...(defaultEffort !== undefined && efforts.some(effort => effort.id === defaultEffort) ? { defaultEffort } : {}),
+      }
+    }
+    models.push(liveModelOf(provider, providerConfig, {
+      id,
+      ...(name === undefined ? {} : { name, displayName: name }),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
+      ...(maxTokens === undefined ? {} : { maxTokens }),
+      ...(input === undefined ? {} : { input }),
+      ...(reasoning === undefined ? {} : { reasoning }),
+    }, seeds.get(id)))
+  }
+  if (models.length === 0) throw new Error(`${provider} model listing has no models`)
+  return models.sort((left, right) => left.id.localeCompare(right.id))
+}
+
 export function createGatewayCatalogSources(options: CatalogSourceOptions): GatewayCatalogSources {
   const { config, credentials, fetchImpl, timeoutMs, upstreams, now } = options
-  const liveProviders = ["opencode-go", "commandcode", "zai", "minimax", "deepseek", "openrouter"] as const
+  const liveProviders = ["opencode-go", "commandcode", "zai", "minimax", "deepseek", "openrouter", "vercel", "amr", "gemini"] as const
   const fallbackProviders = ["zai", "minimax", "deepseek"] as const
   const caches = new Map<PrivateProviderId, AgentCatalogCache>()
   const fallbackErrors = new Map<GatewayProviderId, string>()
@@ -558,6 +609,13 @@ export function createGatewayCatalogSources(options: CatalogSourceOptions): Gate
           })
           if (!response.ok) throw new Error(`OpenRouter model listing answered ${String(response.status)}`)
           models = parseOpenRouterModels(await response.json(), providerConfig)
+        } else if (id === "vercel" || id === "amr" || id === "gemini") {
+          const response = await fetchImpl(`${baseURL}/models`, {
+            headers: { authorization: `Bearer ${apiKey}` },
+            signal,
+          })
+          if (!response.ok) throw new Error(`${PROVIDER_LABELS[id]} model listing answered ${String(response.status)}`)
+          models = parseOpenAiModels(id, await response.json(), providerConfig)
         } else {
           const url = id === "minimax" ? anthropicModelsUrl(baseURL) : `${baseURL}/models`
           const response = await fetchImpl(url, {

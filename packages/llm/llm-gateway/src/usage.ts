@@ -54,6 +54,8 @@ export interface UsageRow {
   readonly firstByteMs: number | null
   readonly inTok: number | null
   readonly outTok: number | null
+  /** Prompt-cache-read tokens included in `inTok`; legacy rows omit it. */
+  readonly cacheTok?: number | null
   /** Present only when a configured price book priced the call; legacy rows omit it. */
   readonly cost?: UsageCost
 }
@@ -75,8 +77,28 @@ export interface UsageRecordInput {
   readonly firstByteMs?: number | null
   readonly inTok?: number | null
   readonly outTok?: number | null
+  /** Prompt-cache-read tokens included in `inTok`; null when upstream did not report. */
+  readonly cacheTok?: number | null
   /** Cost estimate computed from the configured price book; omitted when unpriced. */
   readonly cost?: UsageCost | null
+}
+
+/**
+ * Extract prompt-cache-read tokens from OpenAI- or Anthropic-shaped usage.
+ * @param usage - upstream usage object.
+ * @returns cached token count, or undefined when not reported.
+ */
+export function cachedTokensOf(usage: unknown): number | undefined {
+  if (usage === null || typeof usage !== "object") return undefined
+  const record = usage as Record<string, unknown>
+  const details = record.prompt_tokens_details ?? record.input_tokens_details
+  if (details !== null && typeof details === "object") {
+    const cached = (details as Record<string, unknown>).cached_tokens
+    if (typeof cached === "number" && Number.isFinite(cached) && cached >= 0) return cached
+  }
+  const cacheRead = record.cache_read_input_tokens
+  if (typeof cacheRead === "number" && Number.isFinite(cacheRead) && cacheRead >= 0) return cacheRead
+  return undefined
 }
 
 function normalizeCost(value: UsageCost | null | undefined): UsageCost | undefined {
@@ -208,6 +230,7 @@ export function recordGatewayCall(
       firstByteMs: typeof input.firstByteMs === "number" ? Math.max(0, Math.round(input.firstByteMs)) : null,
       inTok: typeof input.inTok === "number" ? input.inTok : null,
       outTok: typeof input.outTok === "number" ? input.outTok : null,
+      cacheTok: typeof input.cacheTok === "number" ? input.cacheTok : null,
       ...(cost === undefined ? {} : { cost }),
     }
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -306,7 +329,12 @@ function clampDays(raw: unknown, fallback = 7): number {
  */
 export function readGatewayUsage(
   dir: string,
-  options: { readonly days?: number; readonly now?: number } = {},
+  options: {
+    readonly days?: number
+    readonly now?: number
+    /** Re-price rows that were recorded without a cost, using the current price books. */
+    readonly costOf?: (row: UsageRow) => UsageCost | undefined
+  } = {},
 ): GatewayUsageSummary {
   const days = clampDays(options.days ?? 7)
   const now = options.now ?? Date.now()
@@ -321,7 +349,14 @@ export function readGatewayUsage(
       ok: dayRows.filter((row) => row.code === "ok").length,
       failed: dayRows.filter((row) => row.code !== "ok").length,
     })
-    rows.push(...dayRows)
+    for (const row of dayRows) {
+      if (row.cost !== undefined || options.costOf === undefined) {
+        rows.push(row)
+        continue
+      }
+      const cost = options.costOf(row)
+      rows.push(cost === undefined ? row : { ...row, cost })
+    }
   }
   const hourStart = new Date(now)
   hourStart.setMinutes(0, 0, 0)
@@ -449,13 +484,25 @@ export function readGatewayUsage(
 /** Read-only SSE usage tap. Never mutates output and never throws. */
 export interface UsageTap {
   push(chunkText: string): void
-  result(): { readonly inputTokens: number | null; readonly outputTokens: number | null }
+  result(): { readonly inputTokens: number | null; readonly outputTokens: number | null; readonly cacheTokens: number | null }
 }
 
 /** Create a usage tap for an OpenAI-compatible SSE byte stream. */
 export function createUsageTap(): UsageTap {
   let buffer = ""
-  const out: { inputTokens: number | null; outputTokens: number | null } = { inputTokens: null, outputTokens: null }
+  const out: { inputTokens: number | null; outputTokens: number | null; cacheTokens: number | null } = {
+    inputTokens: null,
+    outputTokens: null,
+    cacheTokens: null,
+  }
+  const applyUsage = (raw: unknown): void => {
+    if (raw === null || typeof raw !== "object") return
+    const usage = raw as Record<string, unknown>
+    if (typeof usage.prompt_tokens === "number") out.inputTokens = usage.prompt_tokens
+    if (typeof usage.completion_tokens === "number") out.outputTokens = usage.completion_tokens
+    const cache = cachedTokensOf(usage)
+    if (cache !== undefined) out.cacheTokens = cache
+  }
   return {
     push(chunkText: string): void {
       try {
@@ -467,11 +514,8 @@ export function createUsageTap(): UsageTap {
           if (!line.startsWith("data:") || !line.includes('"usage"')) continue
           const payload = line.slice(5).trim()
           if (payload === "" || payload === "[DONE]") continue
-          const parsed = JSON.parse(payload) as { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown }; choices?: { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } }[] }
-          const usage = parsed.usage ?? parsed.choices?.[0]?.usage
-          if (usage === undefined || usage === null) continue
-          if (typeof usage.prompt_tokens === "number") out.inputTokens = usage.prompt_tokens
-          if (typeof usage.completion_tokens === "number") out.outputTokens = usage.completion_tokens
+          const parsed = JSON.parse(payload) as { usage?: unknown; choices?: { usage?: unknown }[] }
+          applyUsage(parsed.usage ?? parsed.choices?.[0]?.usage)
         }
       } catch {
         // Usage extraction never affects forwarding.

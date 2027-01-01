@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest"
 import {
+  amrBalance,
   commandcodeBalance,
   deepseekBalance,
   minimaxBalance,
   opencodeBalance,
   opencodeGoBalance,
   openrouterBalance,
+  vercelBalance,
   zaiBalance,
 } from "../src/adapters.ts"
 import { dueProviders, fetchBalance, nextRefreshAt, refreshAllBalances, type BalanceFetchDeps } from "../src/fetch.ts"
-import type { BalanceCredential } from "../src/types.ts"
+import { BalanceReadError, type BalanceAdapter, type BalanceCredential } from "../src/types.ts"
 
 const credential: BalanceCredential = { resolve: async () => "key" }
 const now = new Date("2026-12-10T12:00:00.000Z")
@@ -114,8 +116,10 @@ describe("balance adapters", () => {
         weekly: { cap: 500, used: 100 },
       },
     })
-    expect(windows[0]).toMatchObject({ id: "month", unit: "credit", quotaRemaining: 50 })
-    expect(windows[1]).toMatchObject({ id: "5h", quotaTotal: 100, quotaUsed: 20, quotaRemaining: 80 })
+    expect(windows.map(window => window.id)).toEqual(["5h", "week", "month"])
+    expect(windows[0]).toMatchObject({ id: "5h", quotaTotal: 100, quotaUsed: 20, quotaRemaining: 80 })
+    expect(windows[1]).toMatchObject({ id: "week", quotaTotal: 500, quotaUsed: 100, quotaRemaining: 400 })
+    expect(windows[2]).toMatchObject({ id: "month", unit: "credit", quotaRemaining: 50 })
   })
 
   it("adds the plan's monthly total to the CommandCode month window", () => {
@@ -156,6 +160,120 @@ describe("balance adapters", () => {
       model_remains: [{ model_name: "general", current_interval_remaining_percent: 130, current_weekly_remaining_percent: -10 }],
     })
     expect(clamped.map((window) => window.quotaUsed)).toEqual([0, 100])
+  })
+
+  it("reads OpenRouter reported spend windows alongside credits", async () => {
+    const result = await fetchBalance(openrouterBalance(), deps(async (input: string | URL | Request) => {
+      if (String(input).endsWith("/key")) {
+        return new Response(JSON.stringify({ data: { usage_daily: "0.25", usage_weekly: "2.5" } }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ data: { total_credits: "10", total_usage: "9.5" } }), { status: 200 })
+    }))
+    expect(result).toMatchObject({
+      ok: true,
+      provider: "openrouter",
+      spend: [
+        { days: 0, currency: "USD", amount: 9.5, scope: "lifetime", source: "credits" },
+        { days: 1, currency: "USD", amount: 0.25, scope: "rolling", source: "key" },
+        { days: 7, currency: "USD", amount: 2.5, scope: "rolling", source: "key" },
+      ],
+    })
+  })
+
+  it("parses Vercel AI Gateway credits and Token Pass windows", () => {
+    const adapter = vercelBalance()
+    expect(adapter).toMatchObject({ id: "vercel-balance", provider: "vercel", billingMode: "plan", credentialRef: "AI_GATEWAY_API_KEY", timeoutMs: 25_000 })
+    expect(adapter.plan?.({
+      balance: "1.25",
+      token_pass: { granted: "5", remaining: "4.5", resets_at: "2027-01-29T08:00:00.000Z" },
+    })).toEqual({ name: "Token Pass", amount: 5, currency: "USD", interval: "monthly", status: "active", renewsAt: "2027-01-29T08:00:00.000Z" })
+    const windows = adapter.parse({
+      balance: "1.25",
+      token_pass: {
+        granted: "5", remaining: "4.5", resets_at: "2027-01-29T08:00:00.000Z",
+        window: { limit: "1", resets_at: "2026-12-24T05:00:00.000Z", used: "0.5" },
+      },
+    })
+    expect(windows.map(window => window.id)).toEqual(["USD", "token_pass", "token_pass_day"])
+    expect(windows[0]).toMatchObject({ currency: "USD", quotaRemaining: 1.25 })
+    expect(windows[1]).toMatchObject({ quotaTotal: 5, quotaUsed: 0.5, quotaRemaining: 4.5, resetAt: "2027-01-29T08:00:00.000Z" })
+    expect(windows[2]).toMatchObject({ quotaTotal: 1, quotaUsed: 0.5, quotaRemaining: 0.5, resetAt: "2026-12-24T05:00:00.000Z" })
+    expect(() => adapter.parse(null)).toThrow(/vercel balance: missing payload/)
+  })
+
+  it("parses AMR coding-plan windows and the USD wallet fallback", () => {
+    const adapter = amrBalance()
+    expect(adapter).toMatchObject({
+      id: "amr-balance", provider: "amr", billingMode: "plan", credentialRef: "AMR_CONTROL_KEY", credentialMode: "reference",
+    })
+    const windows = adapter.parse({
+      balanceUsd: "1.2692",
+      codingPlan: {
+        eligible: true, tier: "go",
+        windows: [
+          { durationSeconds: 18000, usedCredits: "1", limitCredits: "50000", remainingCredits: "49999", resetsAt: "2026-10-13T11:02:48.000Z" },
+          { durationSeconds: 604800, usedCredits: "1974", limitCredits: "150000", remainingCredits: "148026", resetsAt: "2026-10-20T01:02:48.000Z" },
+        ],
+      },
+    })
+    expect(windows.map(window => [window.id, window.label, window.unit])).toEqual([["w18000", "5h", "credit"], ["w604800", "week", "credit"]])
+    expect(windows[0]).toMatchObject({ quotaTotal: 50000, quotaUsed: 1, quotaRemaining: 49999 })
+    expect(adapter.parse({ balanceUsd: "3.5", codingPlan: { eligible: false, windows: [] } })).toEqual([
+      { id: "USD", label: "Balance USD", unit: "money", currency: "USD", quotaRemaining: 3.5, raw: expect.anything() },
+    ])
+    expect(() => adapter.parse({ codingPlan: { eligible: false, windows: [] } })).toThrow(/not eligible/)
+  })
+
+  it("adds the CommandCode month reset and plan facts from the subscription", () => {
+    const adapter = commandcodeBalance()
+    const windows = adapter.parse({
+      credits: { monthlyCredits: 41.2 },
+      windowLimits: { fiveHour: { cap: 14, used: 0, resetAt: 0 }, weekly: { cap: 35, used: 0, resetAt: 0 } },
+    })
+    expect(windows.find(window => window.id === "5h")?.resetAt).toBeUndefined()
+    const payload = {
+      data: {
+        planId: "individual-goat",
+        status: "active",
+        createdAt: "2026-08-18T04:03:36.000Z",
+        currentPeriodStart: "2026-12-18T04:03:36.000Z",
+        currentPeriodEnd: "2027-01-18T04:03:36.000Z",
+      },
+    }
+    expect(adapter.refine?.merge(windows, payload).find(window => window.id === "month")).toMatchObject({
+      quotaTotal: 70,
+      resetAt: "2027-01-18T04:03:36.000Z",
+    })
+    expect(adapter.refine?.plan?.(payload)).toEqual({
+      name: "GOAT", amount: 10, currency: "USD", interval: "monthly", status: "active",
+      subscribedAt: "2026-08-18T04:03:36.000Z", renewsAt: "2027-01-18T04:03:36.000Z",
+    })
+  })
+
+  it("declares each adapter's billing mode", () => {
+    expect(deepseekBalance().billingMode).toBe("payg")
+    expect(openrouterBalance().billingMode).toBe("payg")
+    expect(vercelBalance().billingMode).toBe("plan")
+    expect(opencodeBalance().billingMode).toBe("plan")
+    expect(opencodeGoBalance().billingMode).toBe("plan")
+    expect(opencodeGoBalance().plan?.({})).toEqual({ name: "Go", amount: 10, currency: "USD", interval: "monthly" })
+    expect(opencodeGoBalance().plan?.({
+      usage: { monthly: { resetsAt: "2027-01-27T02:38:32.000Z" } },
+    })).toMatchObject({ name: "Go", subscribedAt: "2027-01-27T02:38:32.000Z" })
+    expect(commandcodeBalance().billingMode).toBe("plan")
+    expect(zaiBalance().billingMode).toBe("plan")
+    expect(zaiBalance().plan?.({ data: { level: "lite", limits: [] } })).toEqual({ name: "Lite", amount: 118, currency: "CNY", interval: "monthly" })
+    expect(minimaxBalance().plan?.({})).toEqual({
+      name: "Explore",
+      amount: 119,
+      currency: "CNY",
+      interval: "monthly",
+      status: "active",
+      subscribedAt: "2026-12-06T00:00:00.000Z",
+      renewsAt: "2027-01-04T00:00:00.000Z",
+    })
+    expect(minimaxBalance().billingMode).toBe("plan")
+    expect(amrBalance().billingMode).toBe("plan")
   })
 
   it("throws on malformed payloads", () => {

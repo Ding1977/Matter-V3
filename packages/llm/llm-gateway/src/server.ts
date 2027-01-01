@@ -60,6 +60,7 @@ import {
 import { PriceCatalog } from "./pricing.ts"
 import { createPrivateUpstreams, isAbortError, mapPrivateFailure } from "./private.ts"
 import {
+  cachedTokensOf,
   classifyStatus,
   createUsageTap,
   readGatewayUsage,
@@ -336,6 +337,7 @@ interface ChatState {
   firstByteMs: number | null
   inputTokens: number | null
   outputTokens: number | null
+  cacheTokens: number | null
   seenStatus: number
 }
 
@@ -485,6 +487,8 @@ async function handleOpenAiChat(chat: ChatContext, provider: GatewayProviderId):
       const usage = data.usage
       if (typeof usage.prompt_tokens === "number") chat.state.inputTokens = usage.prompt_tokens
       if (typeof usage.completion_tokens === "number") chat.state.outputTokens = usage.completion_tokens
+      const cache = cachedTokensOf(usage)
+      if (cache !== undefined) chat.state.cacheTokens = cache
     }
     chat.state.firstByteMs ??= chat.elapsed()
     chat.respond(200, data)
@@ -515,6 +519,7 @@ async function handleOpenAiChat(chat: ChatContext, provider: GatewayProviderId):
   const tapped = chat.tap.result()
   if (chat.state.inputTokens === null) chat.state.inputTokens = tapped.inputTokens
   if (chat.state.outputTokens === null) chat.state.outputTokens = tapped.outputTokens
+  if (chat.state.cacheTokens === null) chat.state.cacheTokens = tapped.cacheTokens
   if (!chat.res.writableEnded && !chat.res.destroyed) chat.res.end()
 }
 
@@ -595,6 +600,7 @@ async function handleAnthropicChat(chat: ChatContext, provider: GatewayProviderI
     }
     chat.state.inputTokens = converted.usage.inputTokens
     chat.state.outputTokens = converted.usage.outputTokens
+    chat.state.cacheTokens = converted.usage.cacheReadTokens
     chat.state.firstByteMs ??= chat.elapsed()
     chat.respond(200, converted.completion)
     return
@@ -633,6 +639,7 @@ async function handleAnthropicChat(chat: ChatContext, provider: GatewayProviderI
   const usage = translator.usageOut
   if (chat.state.inputTokens === null) chat.state.inputTokens = usage.inputTokens
   if (chat.state.outputTokens === null) chat.state.outputTokens = usage.outputTokens
+  if (chat.state.cacheTokens === null) chat.state.cacheTokens = usage.cacheReadTokens
   if (translator.errorSeen) chat.fail("upstream_error", "upstream stream error event")
   if (!chat.res.writableEnded && !chat.res.destroyed) chat.res.end()
 }
@@ -781,6 +788,7 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
     firstByteMs: null,
     inputTokens: null,
     outputTokens: null,
+    cacheTokens: null,
     seenStatus: 0,
   }
   const tap = createUsageTap()
@@ -889,8 +897,9 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
     const at = runtime.now()
     const inTok = state.inputTokens ?? tap.result().inputTokens
     const outTok = state.outputTokens ?? tap.result().outputTokens
+    const cacheTok = state.cacheTokens ?? tap.result().cacheTokens
     const cost = state.provider !== null && state.model !== null
-      ? runtime.pricing.costOf(state.provider, state.model, inTok, outTok, at)
+      ? runtime.pricing.costOf(state.provider, state.model, inTok, outTok, at, cacheTok)
       : undefined
     recordGatewayCall(runtime.dataDir, {
       kid: state.kid,
@@ -906,6 +915,7 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
       firstByteMs: state.firstByteMs,
       inTok,
       outTok,
+      cacheTok,
       ...(cost === undefined ? {} : { cost }),
     }, { now: () => at.getTime() })
   }
@@ -1059,9 +1069,16 @@ async function handleAdminModels(runtime: Runtime, req: IncomingMessage, res: Se
     const body = await readJsonBody(req)
     if (!isRecord(body)) throw httpError(400, "invalid_request", "request body must be a JSON object")
     if (!isGatewayProviderId(body.provider)) throw httpError(400, "invalid_provider", "provider must be a known gateway provider")
-    if (typeof body.model !== "string" || body.model.trim() === "") throw httpError(400, "invalid_request", "model must be a non-empty string")
-    if (!runtime.catalog.hasModel(body.provider, body.model)) {
-      throw httpError(404, "unknown_model", `未知模型: ${body.provider}/${body.model}`)
+    const bulk = body.models !== undefined
+    if (bulk) {
+      if (!Array.isArray(body.models) || body.models.length === 0 || body.models.some(item => typeof item !== "string" || item.trim() === "")) {
+        throw httpError(400, "invalid_request", "models must be a non-empty array of model ids")
+      }
+    } else {
+      if (typeof body.model !== "string" || body.model.trim() === "") throw httpError(400, "invalid_request", "model must be a non-empty string")
+      if (!runtime.catalog.hasModel(body.provider, body.model)) {
+        throw httpError(404, "unknown_model", `未知模型: ${body.provider}/${body.model}`)
+      }
     }
     for (const field of ["hidden", "blocked"] as const) {
       if (body[field] !== undefined && typeof body[field] !== "boolean") throw httpError(400, "invalid_request", `${field} must be a boolean`)
@@ -1077,8 +1094,15 @@ async function handleAdminModels(runtime: Runtime, req: IncomingMessage, res: Se
       ...(body.note === undefined ? {} : { note: body.note as string }),
     }
     if (Object.keys(patch).length === 0) throw httpError(400, "invalid_request", "no overlay field supplied (hidden, blocked, alias, pinned, note)")
-    const overlay = runtime.catalog.patchOverlay(body.provider, body.model, patch)
-    if (overlay === undefined) throw httpError(404, "unknown_model", `未知模型: ${body.provider}/${body.model}`)
+    if (bulk) {
+      const models = [...new Set((body.models as string[]).map(model => model.trim()))]
+      const overlays = runtime.catalog.patchOverlays(body.provider, models, patch)
+      if (overlays === undefined) throw httpError(404, "unknown_model", `未知模型: ${body.provider} 列表中有模型不存在`)
+      sendJson(res, 200, { ok: true, updated: overlays.length })
+      return
+    }
+    const overlay = runtime.catalog.patchOverlay(body.provider, body.model as string, patch)
+    if (overlay === undefined) throw httpError(404, "unknown_model", `未知模型: ${body.provider}/${String(body.model)}`)
     sendJson(res, 200, { ok: true, overlay })
     return
   }
@@ -1108,8 +1132,14 @@ async function handleAdminOverview(runtime: Runtime, res: ServerResponse, url: U
   const usage = readGatewayUsage(runtime.dataDir, {
     ...(daysOf(url) === undefined ? {} : { days: daysOf(url) }),
     now: runtime.now().getTime(),
+    costOf: (row) => row.cacheTok === undefined
+      ? undefined
+      : row.provider !== null && row.model !== null
+        ? runtime.pricing.costOf(row.provider, row.model, row.inTok, row.outTok, new Date(row.t), row.cacheTok)
+        : undefined,
   })
   const balance = await runtime.balance.get()
+  const fx = runtime.config.pricing?.fx
   sendJson(res, 200, {
     models: runtime.catalog.modelsFor(),
     providers: runtime.providersSummary(health),
@@ -1123,14 +1153,21 @@ async function handleAdminOverview(runtime: Runtime, res: ServerResponse, url: U
       costUsd: usage.totals.costUsd,
       unpriced: usage.totals.unpriced,
     },
-    balance,
+    balance: {
+      ...balance,
+      ...(fx === undefined ? {} : { fx: { from: fx.from, to: fx.to, rate: fx.rate } }),
+    },
     generatedAt: runtime.now().toISOString(),
   })
 }
 
 async function handleAdminBalance(runtime: Runtime, res: ServerResponse): Promise<void> {
   const summary = await runtime.balance.get()
-  sendJson(res, 200, summary)
+  const fx = runtime.config.pricing?.fx
+  sendJson(res, 200, {
+    ...summary,
+    ...(fx === undefined ? {} : { fx: { from: fx.from, to: fx.to, rate: fx.rate } }),
+  })
 }
 
 async function handleAdmin(runtime: Runtime, req: IncomingMessage, res: ServerResponse, url: URL, method: string): Promise<void> {
@@ -1181,6 +1218,11 @@ async function handleAdmin(runtime: Runtime, req: IncomingMessage, res: ServerRe
     const usage = readGatewayUsage(runtime.dataDir, {
       ...(days === undefined ? {} : { days }),
       now: runtime.now().getTime(),
+      costOf: (row) => row.cacheTok === undefined
+        ? undefined
+        : row.provider !== null && row.model !== null
+          ? runtime.pricing.costOf(row.provider, row.model, row.inTok, row.outTok, new Date(row.t), row.cacheTok)
+          : undefined,
     })
     sendJson(res, 200, { ...usage, generatedAt: runtime.now().toISOString() })
     return

@@ -249,11 +249,13 @@ function usageParts(raw: unknown): { inputTokens?: number; outputTokens?: number
 }
 
 function openAiUsageOf(parts: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number }): OpenAiUsage | undefined {
-  if (parts.inputTokens === undefined && parts.outputTokens === undefined) return undefined
+  if (parts.inputTokens === undefined && parts.outputTokens === undefined && parts.cacheReadTokens === undefined) return undefined
+  const inputTokens = (parts.inputTokens ?? 0) + (parts.cacheReadTokens ?? 0)
+  const outputTokens = parts.outputTokens ?? 0
   const usage: AgentTokenUsage = {
-    inputTokens: parts.inputTokens ?? 0,
-    outputTokens: parts.outputTokens ?? 0,
-    totalTokens: (parts.inputTokens ?? 0) + (parts.outputTokens ?? 0),
+    inputTokens,
+    outputTokens,
+    totalTokens: inputTokens + outputTokens,
     ...(parts.cacheReadTokens === undefined ? {} : { cacheReadTokens: parts.cacheReadTokens }),
   }
   return openAiUsage(usage)
@@ -271,7 +273,11 @@ export function fromAnthropicResponse(
   options: { readonly model: string; readonly id?: string; readonly created?: number },
 ): {
   readonly completion: Record<string, unknown>
-  readonly usage: { readonly inputTokens: number | null; readonly outputTokens: number | null }
+  readonly usage: {
+    readonly inputTokens: number | null
+    readonly outputTokens: number | null
+    readonly cacheReadTokens: number | null
+  }
 } {
   if (!isRecord(data)) throw new Error("Anthropic response is not an object")
   const content = Array.isArray(data.content) ? data.content : []
@@ -317,11 +323,15 @@ export function fromAnthropicResponse(
     }],
     ...(usageOpenAi === undefined ? {} : { usage: usageOpenAi }),
   }
+  const inputTokens = usage.inputTokens === undefined && usage.cacheReadTokens === undefined
+    ? null
+    : (usage.inputTokens ?? 0) + (usage.cacheReadTokens ?? 0)
   return {
     completion,
     usage: {
-      inputTokens: usage.inputTokens ?? null,
+      inputTokens,
       outputTokens: usage.outputTokens ?? null,
+      cacheReadTokens: usage.cacheReadTokens ?? null,
     },
   }
 }
@@ -359,11 +369,15 @@ export class AnthropicStreamTranslator {
     return this.failed
   }
 
-  /** Token counts observed so far. */
-  get usageOut(): { readonly inputTokens: number | null; readonly outputTokens: number | null } {
+  /** Token counts observed so far; input tokens include cache reads. */
+  get usageOut(): { readonly inputTokens: number | null; readonly outputTokens: number | null; readonly cacheReadTokens: number | null } {
+    const inputTokens = this.inputTokens === undefined && this.cacheReadTokens === undefined
+      ? null
+      : (this.inputTokens ?? 0) + (this.cacheReadTokens ?? 0)
     return {
-      inputTokens: this.inputTokens ?? null,
+      inputTokens,
       outputTokens: this.outputTokens ?? null,
+      cacheReadTokens: this.cacheReadTokens ?? null,
     }
   }
 

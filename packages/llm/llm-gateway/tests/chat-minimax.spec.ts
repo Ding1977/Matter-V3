@@ -87,7 +87,7 @@ describe("MiniMax Anthropic conversion over HTTP", () => {
           },
           finish_reason: "tool_calls",
         }],
-        usage: { prompt_tokens: 9, completion_tokens: 4, total_tokens: 13, prompt_tokens_details: { cached_tokens: 2 } },
+        usage: { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15, prompt_tokens_details: { cached_tokens: 2 } },
       })
       expect(calls).toHaveLength(1)
       expect(calls[0]?.url).toBe(`${MINIMAX_BASE}/v1/messages`)
@@ -115,8 +115,9 @@ describe("MiniMax Anthropic conversion over HTTP", () => {
         stream: false,
         status: 200,
         code: "ok",
-        inTok: 9,
+        inTok: 11,
         outTok: 4,
+        cacheTok: 2,
       })
     } finally {
       await gateway.close()
@@ -159,11 +160,11 @@ describe("MiniMax Anthropic conversion over HTTP", () => {
       expect(toolDeltas[2]).toEqual({ index: 0, function: { arguments: "1}" } })
       expect(outChunks.some((chunk) => (chunk.choices as { finish_reason?: string }[] | undefined)?.[0]?.finish_reason === "tool_calls")).toBe(true)
       const usageChunk = outChunks.find((chunk) => chunk.usage !== undefined)
-      expect(usageChunk?.usage).toEqual({ prompt_tokens: 6, completion_tokens: 4, total_tokens: 10, prompt_tokens_details: { cached_tokens: 1 } })
+      expect(usageChunk?.usage).toEqual({ prompt_tokens: 7, completion_tokens: 4, total_tokens: 11, prompt_tokens_details: { cached_tokens: 1 } })
       expect(calls[0]?.body.stream).toBe(true)
       expect(calls[0]?.body.model).toBe("MiniMax-M4")
       await waitFor(() => usageRows(gateway.dir).length === 1)
-      expect(usageRows(gateway.dir)[0]).toMatchObject({ provider: "minimax", model: "MiniMax-M4", stream: true, status: 200, code: "ok", inTok: 6, outTok: 4 })
+      expect(usageRows(gateway.dir)[0]).toMatchObject({ provider: "minimax", model: "MiniMax-M4", stream: true, status: 200, code: "ok", inTok: 7, outTok: 4, cacheTok: 1 })
     } finally {
       await gateway.close()
     }

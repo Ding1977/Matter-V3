@@ -8,15 +8,20 @@
  */
 
 import {
+  amrBalance,
   commandcodeBalance,
   deepseekBalance,
   fetchBalance,
   minimaxBalance,
   opencodeGoBalance,
   openrouterBalance,
+  vercelBalance,
   zaiBalance,
   type BalanceAdapter,
+  type BalanceBillingMode,
   type BalanceFetchResult,
+  type BalancePlanInfo,
+  type BalanceSpend,
   type BalanceWindow,
 } from "@matter/llm-balance"
 import {
@@ -30,6 +35,19 @@ import { safeMessage, type Logger } from "./logs.ts"
 
 /** Balance cache lifetime in milliseconds. */
 export const BALANCE_CACHE_TTL_MS = 60_000
+
+/** Billing posture for providers without a balance adapter (e.g. Gemini). */
+const PROVIDER_BILLING_MODES: Partial<Record<GatewayProviderId, BalanceBillingMode>> = {
+  "opencode-go": "plan",
+  commandcode: "plan",
+  zai: "plan",
+  minimax: "plan",
+  amr: "plan",
+  deepseek: "payg",
+  openrouter: "payg",
+  vercel: "plan",
+  gemini: "payg",
+}
 
 /** Failure category surfaced on an unavailable provider row. */
 export type BalanceUnavailableReason =
@@ -56,12 +74,18 @@ export interface BalanceProviderWindow {
 export interface BalanceProviderRow {
   readonly provider: GatewayProviderId
   readonly displayName: string
+  /** How the provider charges: a subscription plan or metered API balance. */
+  readonly billingMode?: BalanceBillingMode
+  /** Plan/subscription facts, when upstream exposes them. */
+  readonly plan?: BalancePlanInfo
   readonly available: boolean
   readonly currency?: string
   readonly remaining?: number
   readonly total?: number
   readonly used?: number
   readonly resetsAt?: string
+  /** Provider-reported metered spend windows, when upstream exposes them. */
+  readonly spend?: readonly BalanceSpend[]
   readonly error?: string
   readonly reason?: BalanceUnavailableReason
   /** Every window reported by the adapter; empty when unavailable. */
@@ -83,6 +107,8 @@ export function defaultBalanceAdapters(): readonly BalanceAdapter[] {
     zaiBalance(),
     minimaxBalance(),
     openrouterBalance(),
+    vercelBalance(),
+    amrBalance(),
   ]
 }
 
@@ -120,10 +146,16 @@ function primaryWindow(windows: readonly BalanceWindow[]): BalanceWindow | undef
   return cny ?? money[0] ?? windows[0]
 }
 
-function unavailable(provider: GatewayProviderId, reason: BalanceUnavailableReason, error: string): BalanceProviderRow {
+function unavailable(
+  provider: GatewayProviderId,
+  reason: BalanceUnavailableReason,
+  error: string,
+  billingMode?: BalanceBillingMode,
+): BalanceProviderRow {
   return {
     provider,
     displayName: PROVIDER_LABELS[provider],
+    ...(billingMode === undefined ? {} : { billingMode }),
     available: false,
     error,
     reason,
@@ -133,20 +165,27 @@ function unavailable(provider: GatewayProviderId, reason: BalanceUnavailableReas
 
 type TimedBalanceResult = BalanceFetchResult & { readonly timedOut?: boolean }
 
-function rowFromResult(provider: GatewayProviderId, result: TimedBalanceResult): BalanceProviderRow {
-  if (!result.ok) return unavailable(provider, result.timedOut === true ? "timeout" : result.errorKind, safeMessage(result.message, 200))
-  if (result.windows.length === 0) return unavailable(provider, "upstream-changed", "adapter returned no balance windows")
+function rowFromResult(
+  provider: GatewayProviderId,
+  result: TimedBalanceResult,
+  billingMode?: BalanceBillingMode,
+): BalanceProviderRow {
+  if (!result.ok) return unavailable(provider, result.timedOut === true ? "timeout" : result.errorKind, safeMessage(result.message, 200), billingMode)
+  if (result.windows.length === 0) return unavailable(provider, "upstream-changed", "adapter returned no balance windows", billingMode)
   const primary = primaryWindow(result.windows)
   const windows = result.windows.map(normalizeWindow)
   return {
     provider,
     displayName: PROVIDER_LABELS[provider],
+    ...(billingMode === undefined ? {} : { billingMode }),
+    ...(result.plan === undefined ? {} : { plan: result.plan }),
     available: true,
     ...(primary?.currency === undefined ? {} : { currency: primary.currency }),
     ...(primary?.quotaRemaining === undefined ? {} : { remaining: primary.quotaRemaining }),
     ...(primary?.quotaTotal === undefined ? {} : { total: primary.quotaTotal }),
     ...(primary?.quotaUsed === undefined ? {} : { used: primary.quotaUsed }),
     ...(primary?.resetAt === undefined ? {} : { resetsAt: primary.resetAt }),
+    ...(result.spend === undefined ? {} : { spend: result.spend }),
     windows,
   }
 }
@@ -218,6 +257,9 @@ export class BalanceAggregator {
     return {
       resolve: async (reference: string) => {
         if (adapter.credentialRef === undefined) return undefined
+        if (adapter.credentialMode === "reference") {
+          return this.credentials.resolveCredentialReference(adapter.credentialRef ?? reference)
+        }
         try {
           const fromProvider = await this.credentials.resolveStandardKey(provider, this.config.providers[provider])
           if (fromProvider !== undefined) return fromProvider
@@ -231,17 +273,20 @@ export class BalanceAggregator {
 
   private async collectOne(provider: GatewayProviderId): Promise<BalanceProviderRow> {
     const adapter = this.adaptersByProvider.get(provider)
-    if (adapter === undefined) return unavailable(provider, "no_adapter", `no balance adapter for provider ${provider}`)
+    if (adapter === undefined) {
+      return unavailable(provider, "no_adapter", `no balance adapter for provider ${provider}`, PROVIDER_BILLING_MODES[provider])
+    }
     const result = await this.fetchWithTimeout(provider, adapter)
     if (!result.ok) {
       this.logger?.warn(`balance ${provider} unavailable (${result.timedOut === true ? "timeout" : result.errorKind}): ${safeMessage(result.message, 160)}`)
     }
-    return rowFromResult(provider, result)
+    return rowFromResult(provider, result, adapter.billingMode)
   }
 
   private async fetchWithTimeout(provider: GatewayProviderId, adapter: BalanceAdapter): Promise<TimedBalanceResult> {
     const controller = new AbortController()
-    const timeoutMessage = `balance request timed out after ${String(this.timeoutMs)}ms`
+    const timeoutMs = adapter.timeoutMs ?? this.timeoutMs
+    const timeoutMessage = `balance request timed out after ${String(timeoutMs)}ms`
     let timedOut = false
     let timer: NodeJS.Timeout | undefined
     const timeout = new Promise<TimedBalanceResult>((resolve) => {
@@ -249,7 +294,7 @@ export class BalanceAggregator {
         timedOut = true
         controller.abort()
         resolve({ ok: false, provider, errorKind: "network", message: timeoutMessage, timedOut: true })
-      }, this.timeoutMs)
+      }, timeoutMs)
       timer.unref?.()
     })
     try {

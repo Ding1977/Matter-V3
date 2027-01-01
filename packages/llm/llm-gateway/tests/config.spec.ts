@@ -37,10 +37,13 @@ describe("gateway config", () => {
     expect(example).not.toMatch(/"(apiKey|secret|token)"\s*:/i)
   })
 
-  it("keeps nine providers with openrouter replacing volcengine", () => {
-    expect(GATEWAY_PROVIDER_IDS).toHaveLength(9)
+  it("keeps twelve providers with openrouter replacing volcengine", () => {
+    expect(GATEWAY_PROVIDER_IDS).toHaveLength(12)
     expect(GATEWAY_PROVIDER_IDS).not.toContain("volcengine")
     expect(GATEWAY_PROVIDER_IDS).toContain("openrouter")
+    expect(GATEWAY_PROVIDER_IDS).toContain("vercel")
+    expect(GATEWAY_PROVIDER_IDS).toContain("amr")
+    expect(GATEWAY_PROVIDER_IDS).toContain("gemini")
   })
 
   it("rejects wildcard and non-loopback hosts", () => {

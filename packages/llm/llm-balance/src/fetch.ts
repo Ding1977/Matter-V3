@@ -5,12 +5,15 @@
  * @module @matter/llm-balance/fetch
  */
 
-import type {
-  BalanceAdapter,
-  BalanceDeps,
-  BalanceErrorKind,
-  BalanceFetchResult,
-  BalanceWindow,
+import {
+  BalanceReadError,
+  type BalanceAdapter,
+  type BalanceDeps,
+  type BalanceErrorKind,
+  type BalanceFetchResult,
+  type BalancePlanInfo,
+  type BalanceReadResult,
+  type BalanceWindow,
 } from "./types.ts"
 
 const FAST_INTERVAL_MS = 10 * 60_000
@@ -82,18 +85,23 @@ async function refineWindows(
   deps: BalanceDeps,
   apiKey: string | undefined,
   windows: readonly BalanceWindow[],
-): Promise<readonly BalanceWindow[]> {
+): Promise<{ readonly windows: readonly BalanceWindow[]; readonly plan?: BalancePlanInfo }> {
   const refine = adapter.refine
-  if (refine === undefined) return windows
+  if (refine === undefined) return { windows }
   try {
     const response = await deps.fetch(refine.url, {
       headers: refine.headers(apiKey),
       ...(deps.signal === undefined ? {} : { signal: deps.signal }),
     })
-    if (!response.ok) return windows
-    return refine.merge(windows, await response.json())
+    if (!response.ok) return { windows }
+    const payload: unknown = await response.json()
+    const plan = refine.plan?.(payload)
+    return {
+      windows: refine.merge(windows, payload),
+      ...(plan === undefined ? {} : { plan }),
+    }
   } catch {
-    return windows
+    return { windows }
   }
 }
 
@@ -107,6 +115,35 @@ export async function fetchBalance(adapter: BalanceAdapter, deps: BalanceFetchDe
   }
   if (adapter.credentialRef !== undefined && apiKey === undefined) {
     return { ok: false, provider: adapter.provider, errorKind: "auth", message: `missing ${adapter.credentialRef}` }
+  }
+  if (adapter.read !== undefined) {
+    let result: readonly BalanceWindow[] | BalanceReadResult
+    try {
+      result = await adapter.read({
+        fetch: deps.fetch,
+        apiKey,
+        ...(deps.signal === undefined ? {} : { signal: deps.signal }),
+      })
+    } catch (error) {
+      const errorKind: BalanceErrorKind = error instanceof BalanceReadError
+        ? error.errorKind
+        : error instanceof TypeError || deps.signal?.aborted === true
+          ? "network"
+          : "upstream-changed"
+      return { ok: false, provider: adapter.provider, errorKind, message: messageOf(error) }
+    }
+    const read: BalanceReadResult = Array.isArray(result) ? { windows: result } : result as BalanceReadResult
+    if (read.windows.length === 0) {
+      return { ok: false, provider: adapter.provider, errorKind: "upstream-changed", message: "adapter returned no balance windows" }
+    }
+    return {
+      ok: true,
+      provider: adapter.provider,
+      windows: read.windows,
+      ...(read.plan === undefined ? {} : { plan: read.plan }),
+      ...(read.spend === undefined ? {} : { spend: read.spend }),
+      fetchedAt: deps.now().toISOString(),
+    }
   }
   let response: Response
   try {
@@ -137,10 +174,19 @@ export async function fetchBalance(adapter: BalanceAdapter, deps: BalanceFetchDe
   } catch (error) {
     return { ok: false, provider: adapter.provider, errorKind: "upstream-changed", message: messageOf(error) }
   }
+  let primaryPlan: BalancePlanInfo | undefined
+  try {
+    primaryPlan = adapter.plan?.(payload)
+  } catch {
+    primaryPlan = undefined
+  }
+  const refined = await refineWindows(adapter, deps, apiKey, windows)
+  const plan = refined.plan ?? primaryPlan
   return {
     ok: true,
     provider: adapter.provider,
-    windows: await refineWindows(adapter, deps, apiKey, windows),
+    windows: refined.windows,
+    ...(plan === undefined ? {} : { plan }),
     fetchedAt: deps.now().toISOString(),
   }
 }

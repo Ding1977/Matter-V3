@@ -8,6 +8,7 @@
 import type {
   CatalogCost,
   CatalogModel,
+  CatalogModelOffer,
   CatalogModelPatch,
   CatalogProviderFacts,
   CatalogReasoning,
@@ -201,6 +202,8 @@ export interface ModelRow {
   readonly reasoning?: CatalogReasoning
   /** Upstream reference cost. */
   readonly referenceCost?: CatalogCost
+  /** Commercial offer facts from the upstream source. */
+  readonly offer?: CatalogModelOffer
   /** Lifecycle status. */
   readonly status: ModelStatus
   /** Source that supplied the facts. */

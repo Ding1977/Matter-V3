@@ -29,6 +29,43 @@ export interface ProviderView {
   readonly apiKeyEnv: readonly string[]
 }
 
+/** Price summary parsed from `/admin/models` commercial facts. */
+export interface ModelPriceView {
+  readonly currency: string
+  readonly unit?: string
+  readonly input: number
+  readonly output: number
+  readonly cacheRead?: number
+  readonly cacheWrite?: number
+  readonly source: string
+  readonly verifiedAt?: string
+  readonly windows?: readonly { readonly label: string; readonly multiplier?: number }[]
+  readonly tiers?: readonly { readonly label: string; readonly input: number; readonly output: number; readonly cacheRead?: number }[]
+}
+
+/** Offer facts parsed from `/admin/models` commercial facts. */
+export interface ModelOfferView {
+  readonly featured?: boolean
+  readonly beta?: boolean
+  readonly free?: boolean
+  readonly expiresAt?: string
+  readonly tokenPass?: boolean
+  readonly minimumPlan?: string
+  readonly notice?: string
+  readonly zdr?: boolean
+  readonly planLimits?: Readonly<Record<string, number>>
+  readonly planUnit?: string
+  readonly peakWindows?: readonly { readonly label: string; readonly multiplier: number }[]
+  readonly listPriceMultiplier?: number
+}
+
+/** Commercial summary shown next to a model. */
+export interface ModelCommercialView {
+  readonly price?: ModelPriceView
+  readonly offer?: ModelOfferView
+  readonly allowanceUsedMicros?: number
+}
+
 /** One model row normalized from `/admin/overview` or `/admin/models`. */
 export interface ModelView {
   readonly id: string
@@ -47,6 +84,14 @@ export interface ModelView {
   readonly contextWindow?: number
   readonly maxTokens?: number
   readonly input?: readonly string[]
+  /** Whether the model exposes reasoning depth variants. */
+  readonly reasoning: boolean
+  /** Reasoning effort ids in upstream order. */
+  readonly reasoningEfforts?: readonly string[]
+  /** Whether upstream declares tool-call support. */
+  readonly toolCall?: boolean
+  /** Commercial facts: price, plan limits, multipliers, promotions. */
+  readonly commercial?: ModelCommercialView
 }
 
 /** One provider group of models. */
@@ -125,6 +170,39 @@ export interface UsageView {
   readonly byHour: readonly UsageHourView[]
 }
 
+/** Cost attributed to one provider, in integer CNY micros. */
+export interface ActualProviderCost {
+  readonly amount: number
+  readonly unpriced: number
+  readonly included: boolean
+  /** Official provider-reported API spend (real bill). */
+  readonly reported: boolean
+  /** Model-price estimate; never part of the actual total. */
+  readonly estimated: boolean
+}
+
+/** Actual paid cost: purchased plans prorated by day, shown in CNY micros. */
+export interface ActualCostView {
+  /** Prorated plan fees. */
+  readonly plan: number
+  /** Official provider-reported API usage; reference only, not added to totals. */
+  readonly api: number
+  /** Model-price estimates; reference only, never added into totals. */
+  readonly estimate: number
+  /** Real cost paid: prorated plan fees only. */
+  readonly total: number
+  readonly unpricedApi: number
+  readonly byProvider: Readonly<Record<string, ActualProviderCost>>
+}
+
+/** Provider-reported spend window normalized for display. */
+export interface BalanceSpendView {
+  readonly days: number
+  readonly currency: string
+  readonly amount: number
+  readonly scope: string
+}
+
 /** One balance window normalized for display. */
 export interface BalanceWindowView {
   readonly id: string
@@ -137,25 +215,47 @@ export interface BalanceWindowView {
   readonly resetsAt?: string
 }
 
+/** Plan/subscription facts normalized for display. */
+export interface BalancePlanView {
+  readonly name?: string
+  readonly amount?: number
+  readonly currency?: string
+  readonly interval?: string
+  readonly status?: string
+  readonly subscribedAt?: string
+  readonly renewsAt?: string
+}
+
 /** One provider balance row. */
 export interface BalanceRowView {
   readonly provider: string
   readonly displayName: string
+  readonly billingMode?: string
+  readonly plan?: BalancePlanView
   readonly available: boolean
   readonly currency?: string
   readonly remaining?: number
   readonly total?: number
   readonly used?: number
   readonly resetsAt?: string
+  readonly spend?: readonly BalanceSpendView[]
   readonly reason?: string
   readonly error?: string
   readonly windows: readonly BalanceWindowView[]
+}
+
+/** USD→CNY conversion rate supplied with the balance summary. */
+export interface BalanceFxView {
+  readonly from: string
+  readonly to: string
+  readonly rate: number
 }
 
 /** Balance summary view with its read timestamp. */
 export interface BalanceView {
   readonly checkedAt: string
   readonly providers: readonly BalanceRowView[]
+  readonly fx?: BalanceFxView
 }
 
 /** Cost summary inside `/admin/overview`. */
@@ -260,6 +360,95 @@ export function toProviderView(raw: unknown): ProviderView {
  * @param raw - gateway model entry.
  * @returns model view model.
  */
+function modelPriceOf(raw: unknown): ModelPriceView | undefined {
+  const row = recordOf(raw)
+  const currency = textOf(row.currency).trim()
+  const unit = textOf(row.unit).trim()
+  const input = numberOrUndefined(row.input)
+  const output = numberOrUndefined(row.output)
+  if (currency === "" || input === undefined || output === undefined) return undefined
+  const cacheRead = numberOrUndefined(row.cacheRead)
+  const cacheWrite = numberOrUndefined(row.cacheWrite)
+  const verifiedAt = textOf(row.verifiedAt).trim()
+  const windows = arrayOf(row.windows)?.flatMap((entry) => {
+    const window = recordOf(entry)
+    const label = textOf(window.label).trim()
+    if (label === "") return []
+    const multiplier = numberOrUndefined(window.multiplier)
+    return [{ label, ...(multiplier === undefined ? {} : { multiplier }) }]
+  })
+  const tiers = arrayOf(row.tiers)?.flatMap((entry) => {
+    const tier = recordOf(entry)
+    const label = textOf(tier.label).trim()
+    const tierInput = numberOrUndefined(tier.input)
+    const tierOutput = numberOrUndefined(tier.output)
+    if (label === "" || tierInput === undefined || tierOutput === undefined) return []
+    const tierCacheRead = numberOrUndefined(tier.cacheRead)
+    return [{ label, input: tierInput, output: tierOutput, ...(tierCacheRead === undefined ? {} : { cacheRead: tierCacheRead }) }]
+  })
+  return {
+    currency,
+    ...(unit === "" ? {} : { unit }),
+    input,
+    output,
+    ...(cacheRead === undefined ? {} : { cacheRead }),
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    source: textOf(row.source, "upstream"),
+    ...(verifiedAt === "" ? {} : { verifiedAt }),
+    ...(windows === undefined || windows.length === 0 ? {} : { windows }),
+    ...(tiers === undefined || tiers.length === 0 ? {} : { tiers }),
+  }
+}
+
+function modelOfferOf(raw: unknown): ModelOfferView | undefined {
+  const row = recordOf(raw)
+  const planLimitsRaw = recordOf(row.planLimits)
+  const planLimits: Record<string, number> = {}
+  for (const [key, value] of Object.entries(planLimitsRaw)) {
+    const amount = numberOrUndefined(value)
+    if (amount !== undefined) planLimits[key] = amount
+  }
+  const peakWindows = arrayOf(row.peakWindows)?.flatMap((entry) => {
+    const window = recordOf(entry)
+    const label = textOf(window.label).trim()
+    const multiplier = numberOrUndefined(window.multiplier)
+    return label === "" || multiplier === undefined ? [] : [{ label, multiplier }]
+  })
+  const expiresAt = textOf(row.expiresAt).trim()
+  const planUnit = textOf(row.planUnit).trim()
+  const minimumPlan = textOf(row.minimumPlan).trim()
+  const notice = textOf(row.notice).trim()
+  const zdrRaw = row.zdr
+  const listPriceMultiplier = numberOrUndefined(row.listPriceMultiplier)
+  return {
+    ...(booleanOr(row.featured, false) ? { featured: true } : {}),
+    ...(booleanOr(row.beta, false) ? { beta: true } : {}),
+    ...(booleanOr(row.free, false) ? { free: true } : {}),
+    ...(expiresAt === "" ? {} : { expiresAt }),
+    ...(booleanOr(row.tokenPass, false) ? { tokenPass: true } : {}),
+    ...(minimumPlan === "" ? {} : { minimumPlan }),
+    ...(notice === "" ? {} : { notice }),
+    ...(typeof zdrRaw === "boolean" ? { zdr: zdrRaw } : {}),
+    ...(Object.keys(planLimits).length === 0 ? {} : { planLimits }),
+    ...(planUnit === "" ? {} : { planUnit }),
+    ...(peakWindows === undefined || peakWindows.length === 0 ? {} : { peakWindows }),
+    ...(listPriceMultiplier === undefined ? {} : { listPriceMultiplier }),
+  }
+}
+
+function modelCommercialOf(raw: unknown): ModelCommercialView | undefined {
+  const row = recordOf(raw)
+  const price = modelPriceOf(row.price)
+  const offer = modelOfferOf(row.offer)
+  const allowanceUsedMicros = numberOrUndefined(row.allowanceUsedMicros)
+  if (price === undefined && offer === undefined && allowanceUsedMicros === undefined) return undefined
+  return {
+    ...(price === undefined ? {} : { price }),
+    ...(offer === undefined ? {} : { offer }),
+    ...(allowanceUsedMicros === undefined ? {} : { allowanceUsedMicros }),
+  }
+}
+
 export function toModelView(raw: unknown): ModelView {
   const row = recordOf(raw)
   const provider = textOf(row.provider, "unknown")
@@ -270,6 +459,12 @@ export function toModelView(raw: unknown): ModelView {
   const contextWindow = numberOrUndefined(row.contextWindow ?? row.context_window)
   const maxTokens = numberOrUndefined(row.maxTokens ?? row.max_tokens)
   const status = textOf(row.status).trim()
+  const reasoningRaw = recordOf(row.reasoningEfforts ?? row.reasoning_efforts)
+  const reasoningEfforts = Object.keys(reasoningRaw)
+  const reasoning = reasoningEfforts.length > 0
+  const toolsRaw = row.toolCall ?? row.tool_call ?? row.tools
+  const toolCall = typeof toolsRaw === "boolean" ? toolsRaw : undefined
+  const commercial = modelCommercialOf(row.commercial)
   return {
     id,
     provider,
@@ -287,6 +482,10 @@ export function toModelView(raw: unknown): ModelView {
     ...(contextWindow === undefined ? {} : { contextWindow }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
     ...(input.length === 0 ? {} : { input }),
+    reasoning,
+    ...(reasoningEfforts.length === 0 ? {} : { reasoningEfforts }),
+    ...(toolCall === undefined ? {} : { toolCall }),
+    ...(commercial === undefined ? {} : { commercial }),
   }
 }
 
@@ -389,16 +588,44 @@ export function toUsageView(raw: unknown): UsageView {
   }
 }
 
+function balancePlanOf(raw: unknown): BalancePlanView | undefined {
+  const plan = recordOf(raw)
+  if (plan === undefined) return undefined
+  const name = textOf(plan.name).trim()
+  const amount = numberOrUndefined(plan.amount)
+  const currency = textOf(plan.currency).trim()
+  const interval = textOf(plan.interval).trim()
+  const status = textOf(plan.status).trim()
+  const subscribedAt = timestampTextOf(plan.subscribedAt)
+  const renewsAt = timestampTextOf(plan.renewsAt)
+  if (name === "" && amount === undefined && currency === "" && interval === "" && status === "" && subscribedAt === "" && renewsAt === "") {
+    return undefined
+  }
+  return {
+    ...(name === "" ? {} : { name }),
+    ...(amount === undefined ? {} : { amount }),
+    ...(currency === "" ? {} : { currency }),
+    ...(interval === "" ? {} : { interval }),
+    ...(status === "" ? {} : { status }),
+    ...(subscribedAt === "" ? {} : { subscribedAt }),
+    ...(renewsAt === "" ? {} : { renewsAt }),
+  }
+}
+
 function toBalanceRow(raw: unknown): BalanceRowView {
   const row = recordOf(raw)
   const provider = textOf(row.provider, "unknown")
   const currency = textOf(row.currency).trim()
+  const billingMode = textOf(row.billingMode).trim()
+  const plan = balancePlanOf(row.plan)
   const reason = textOf(row.reason).trim()
   const error = textOf(row.error).trim()
   const resetsAt = timestampTextOf(row.resetsAt)
   return {
     provider,
     displayName: textOf(row.displayName, provider),
+    ...(billingMode === "" ? {} : { billingMode }),
+    ...(plan === undefined ? {} : { plan }),
     available: booleanOr(row.available, false),
     ...(currency === "" ? {} : { currency }),
     ...(numberOrUndefined(row.remaining) === undefined ? {} : { remaining: numberOrUndefined(row.remaining) }),
@@ -407,6 +634,21 @@ function toBalanceRow(raw: unknown): BalanceRowView {
     ...(resetsAt === "" ? {} : { resetsAt }),
     ...(reason === "" ? {} : { reason }),
     ...(error === "" ? {} : { error }),
+    ...(arrayOf(row.spend) === undefined ? {} : {
+      spend: arrayOf(row.spend)?.flatMap((entry): BalanceSpendView[] => {
+        const spend = recordOf(entry)
+        const days = numberOrUndefined(spend.days)
+        const amount = numberOrUndefined(spend.amount)
+        const spendCurrency = textOf(spend.currency).trim()
+        if (days === undefined || amount === undefined || spendCurrency === "") return []
+        return [{
+          days,
+          currency: spendCurrency,
+          amount,
+          scope: textOf(spend.scope, "rolling"),
+        }]
+      }) ?? [],
+    }),
     windows: arrayOf(row.windows).map((entry) => {
       const window = recordOf(entry)
       const windowCurrency = textOf(window.currency).trim()
@@ -435,9 +677,116 @@ function toBalanceRow(raw: unknown): BalanceRowView {
  */
 export function toBalanceView(raw: unknown): BalanceView {
   const row = recordOf(raw)
+  const fxRaw = recordOf(row.fx)
+  const rate = numberOrUndefined(fxRaw.rate)
+  const from = textOf(fxRaw.from).trim()
+  const to = textOf(fxRaw.to).trim()
   return {
     checkedAt: textOf(row.checkedAt),
     providers: arrayOf(row.providers).map(toBalanceRow),
+    ...(rate !== undefined && rate > 0 && from !== "" && to !== ""
+      ? { fx: { from, to, rate } }
+      : {}),
+  }
+}
+
+/**
+ * Actual paid cost for the selected usage window: purchased plan fees
+ * prorated by day. Official API usage and token/model-price estimates are
+ * reported separately and never added into the actual total.
+ * @param usage - normalized usage response for the window.
+ * @param balance - normalized provider balances with plan and spend metadata.
+ * @returns per-currency micros plus the unpriced estimate call count.
+ */
+function localDayOf(date: Date): string {
+  return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
+}
+
+/**
+ * Days of the usage window during which a plan has actually been subscribed.
+ * A future subscribedAt is treated as unknown (e.g. a reset date) and does
+ * not reduce the active days.
+ */
+function activePlanDays(plan: BalancePlanView | undefined, usage: UsageView): number {
+  const dayMs = 86_400_000
+  const fromMs = Date.parse(`${usage.fromDay}T00:00:00Z`)
+  const toMs = Date.parse(`${usage.toDay}T00:00:00Z`)
+  const windowDays = Number.isFinite(fromMs) && Number.isFinite(toMs) && toMs >= fromMs
+    ? Math.round((toMs - fromMs) / dayMs) + 1
+    : usage.days
+  const subscribedMs = plan?.subscribedAt === undefined ? Number.NaN : Date.parse(plan.subscribedAt)
+  if (!Number.isFinite(subscribedMs)) return windowDays
+  const subscribedDayMs = Date.parse(`${localDayOf(new Date(subscribedMs))}T00:00:00Z`)
+  if (!Number.isFinite(subscribedDayMs) || subscribedDayMs > toMs) return windowDays
+  if (subscribedDayMs <= fromMs) return windowDays
+  return Math.round((toMs - subscribedDayMs) / dayMs) + 1
+}
+
+export function actualCostView(usage: UsageView, balance: BalanceView | null): ActualCostView {
+  const fx = balance?.fx
+  const usdRate = fx !== undefined && fx.from.toUpperCase() === "USD" && fx.to.toUpperCase() === "CNY" && fx.rate > 0
+    ? fx.rate
+    : 1
+  const toCny = (amountMicros: number, currency: string): number => {
+    const unit = currency.toUpperCase()
+    if (unit === "CNY") return Math.round(amountMicros)
+    if (unit === "USD") return Math.round(amountMicros * usdRate)
+    return 0
+  }
+  let plan = 0
+  let api = 0
+  let estimate = 0
+  let unpricedApi = 0
+  const byProvider: Record<string, ActualProviderCost> = {}
+  for (const provider of balance?.providers ?? []) {
+    if (provider.billingMode === "plan") {
+      let amount = 0
+      if (provider.plan?.amount !== undefined) {
+        const interval = provider.plan.interval ?? "monthly"
+        const periodDays = interval === "yearly" ? 365 : interval === "quarterly" ? 90 : 30
+        const activeDays = activePlanDays(provider.plan, usage)
+        const micros = Math.round(provider.plan.amount * 1_000_000 * activeDays / periodDays)
+        amount = toCny(micros, provider.plan.currency ?? "")
+      }
+      plan += amount
+      byProvider[provider.provider] = { amount, unpriced: 0, included: true, reported: false, estimated: false }
+      continue
+    }
+    if (provider.billingMode !== "payg") continue
+    const bucket = usage.byProvider.find(entry => entry.key === provider.provider)
+    const spend = provider.spend?.find(entry => entry.days === usage.days)
+      ?? (usage.days >= 30 ? provider.spend?.find(entry => entry.scope === "lifetime") : undefined)
+    if (spend !== undefined) {
+      const amount = toCny(Math.round(spend.amount * 1_000_000), spend.currency)
+      api += amount
+      byProvider[provider.provider] = {
+        amount,
+        unpriced: 0,
+        included: false,
+        reported: true,
+        estimated: false,
+      }
+      continue
+    }
+    if (bucket === undefined) continue
+    const amount = toCny(bucket.costCny, "CNY") + toCny(bucket.costUsd, "USD")
+    estimate += amount
+    unpricedApi += bucket.unpriced
+    byProvider[provider.provider] = {
+      amount,
+      unpriced: bucket.unpriced,
+      included: false,
+      reported: false,
+      estimated: true,
+    }
+  }
+  return {
+    plan,
+    api,
+    estimate,
+    total: plan,
+    unpricedApi,
+    byProvider,
   }
 }
 
@@ -473,6 +822,43 @@ export function groupModelsByProvider(
       models: [...(grouped.get(provider) ?? [])].sort((left, right) =>
         left.displayName.localeCompare(right.displayName) || left.id.localeCompare(right.id)),
     }))
+}
+
+/** Resolve the provider plan key used by model plan limits. */
+export function planKeyOf(provider: string, planName: string | undefined): string | undefined {
+  if (planName === undefined || planName.trim() === "") return undefined
+  const name = planName.trim().toLowerCase()
+  if (provider === "opencode-go") {
+    if (name.includes("team")) return "go-teams"
+    if (name.includes("plus")) return "go-plus"
+    return "go"
+  }
+  if (provider === "vercel") {
+    if (name.includes("plus")) return "token-pass-plus"
+    return "token-pass"
+  }
+  return undefined
+}
+
+/** Resolve one model's plan allowance limit from its offer and current balance row. */
+export function modelPlanAllowance(
+  model: ModelView,
+  balanceRow: BalanceRowView | undefined,
+): { readonly planKey: string; readonly amount: number; readonly unit: string; readonly usedMicros?: number } | undefined {
+  const offer = model.commercial?.offer
+  const limits = offer?.planLimits
+  if (limits === undefined) return undefined
+  const planKey = planKeyOf(model.provider, balanceRow?.plan?.name)
+  if (planKey === undefined) return undefined
+  const amount = limits[planKey]
+  if (amount === undefined) return undefined
+  const usedMicros = model.commercial?.allowanceUsedMicros
+  return {
+    planKey,
+    amount,
+    unit: offer?.planUnit ?? "allowance_usd",
+    ...(usedMicros === undefined ? {} : { usedMicros }),
+  }
 }
 
 /**
@@ -641,13 +1027,11 @@ export function formatMicros(amountMicros: number | null | undefined, currency: 
   if (typeof amountMicros !== "number" || !Number.isFinite(amountMicros)) return "—"
   const unit = currency.trim().toUpperCase()
   if (unit === "") return "—"
-  const rounded = Math.round(amountMicros)
-  const sign = rounded < 0 ? "-" : ""
-  const absolute = Math.abs(rounded)
-  const whole = Math.floor(absolute / 1_000_000)
-  const rawFraction = String(absolute % 1_000_000).padStart(6, "0")
-  const trimmed = rawFraction.replace(/0+$/, "")
-  const fraction = trimmed.length < 2 ? trimmed.padEnd(2, "0") : trimmed
+  const cents = Math.round(amountMicros / 10_000)
+  const sign = cents < 0 ? "-" : ""
+  const absolute = Math.abs(cents)
+  const whole = Math.floor(absolute / 100)
+  const fraction = String(absolute % 100).padStart(2, "0")
   return `${unit} ${sign}${whole.toLocaleString("en-US")}.${fraction}`
 }
 

@@ -236,6 +236,8 @@ export class PriceCatalog {
    * Estimate the cost of one call in integer micros of the quote currency.
    * Only `per_million_tokens` books in CNY or USD (directly or after FX) are
    * priced; missing tokens or an unpriced/other-currency quote yield undefined.
+   * `inTok` includes cached prompt tokens; `cacheTok` is priced at the cache
+   * read rate (falling back to the input rate when the book has no cache rate).
    */
   costOf(
     provider: string,
@@ -243,6 +245,7 @@ export class PriceCatalog {
     inTok: number | null | undefined,
     outTok: number | null | undefined,
     at: Date,
+    cacheTok?: number | null,
   ): UsageCost | undefined {
     if (typeof inTok !== "number" || !Number.isFinite(inTok) || inTok < 0) return undefined
     if (typeof outTok !== "number" || !Number.isFinite(outTok) || outTok < 0) return undefined
@@ -250,7 +253,11 @@ export class PriceCatalog {
     if (quote === undefined || quote.unit !== "per_million_tokens") return undefined
     if (!(COST_CURRENCIES as readonly string[]).includes(quote.currency)) return undefined
     const rates: TokenRates = quote.rates
-    const amountMicros = Math.round(inTok * rates.input + outTok * rates.output)
+    const cacheRaw = typeof cacheTok === "number" && Number.isFinite(cacheTok) && cacheTok > 0 ? cacheTok : 0
+    const cache = Math.min(inTok, cacheRaw)
+    const uncached = inTok - cache
+    const cacheRate = rates.cacheRead ?? rates.input
+    const amountMicros = Math.round(uncached * rates.input + cache * cacheRate + outTok * rates.output)
     if (!Number.isFinite(amountMicros) || amountMicros < 0) return undefined
     return { currency: quote.currency, amountMicros }
   }

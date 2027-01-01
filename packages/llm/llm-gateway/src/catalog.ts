@@ -47,6 +47,9 @@ export interface GatewayModelEntry {
   readonly max_tokens?: number
   readonly maxTokens?: number
   readonly input?: readonly string[]
+  readonly output?: readonly string[]
+  readonly tool_call?: boolean
+  readonly toolCall?: boolean
   readonly reasoning_efforts?: Readonly<Record<string, string | null>>
   readonly reasoningEfforts?: Readonly<Record<string, string | null>>
   readonly cost?: GatewayModelCost
@@ -263,6 +266,16 @@ export class GatewayCatalog {
     return this.bus.patchOverlay(provider, model, patch)
   }
 
+  /**
+   * Patch overlays for several models of one provider in one write.
+   * @returns the stored overlays, or undefined when any model is unknown.
+   */
+  patchOverlays(provider: GatewayProviderId, models: readonly string[], patch: CatalogOverlayPatch): readonly CatalogOverlay[] | undefined {
+    if (models.length === 0) return undefined
+    if (models.some(model => !this.hasModel(provider, model))) return undefined
+    return this.bus.patchOverlays(provider, models, patch)
+  }
+
   /** Alias of modelsFor(), named for server/admin call sites. */
   modelEntries(options: ListModelsOptions = {}): GatewayModelEntry[] {
     return this.modelsFor(options)
@@ -300,6 +313,8 @@ export class GatewayCatalog {
       ...(row.contextWindow === undefined ? {} : { context_window: row.contextWindow, contextWindow: row.contextWindow }),
       ...(row.maxTokens === undefined ? {} : { max_tokens: row.maxTokens, maxTokens: row.maxTokens }),
       ...(row.inputModalities === undefined ? {} : { input: row.inputModalities }),
+      ...(row.outputModalities === undefined ? {} : { output: row.outputModalities }),
+      ...(row.toolCall === undefined ? {} : { tool_call: row.toolCall, toolCall: row.toolCall }),
       ...(reasoning === undefined ? {} : { reasoning_efforts: reasoning, reasoningEfforts: reasoning }),
       ...(cost === undefined ? {} : { cost }),
     }

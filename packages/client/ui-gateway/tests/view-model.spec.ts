@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  actualCostView,
   buildDayBars,
   buildFailureReasons,
   buildHourBars,
@@ -16,8 +17,12 @@ import {
   isDisplayableResetAt,
   isModelHidden,
   modelFlagLines,
+  modelPlanAllowance,
   parseAllowList,
   redactErrorMessage,
+  toBalanceView,
+  toModelView,
+  toUsageView,
 } from "../src/client/view-model.ts"
 import { createTranslator, en, zh } from "../src/client/locale.ts"
 
@@ -178,8 +183,9 @@ describe("overview view model", () => {
 
 describe("formatters", () => {
   it("formats integer micros without floating point drift", () => {
-    expect(formatMicros(4261, "USD")).toBe("USD 0.004261")
+    expect(formatMicros(4261, "USD")).toBe("USD 0.00")
     expect(formatMicros(1_250_000, "USD")).toBe("USD 1.25")
+    expect(formatMicros(25_333_333, "CNY")).toBe("CNY 25.33")
     expect(formatMicros(0, "CNY")).toBe("CNY 0.00")
     expect(formatMicros(1_000_000_000, "CNY")).toBe("CNY 1,000.00")
     expect(formatMicros(null, "USD")).toBe("—")
@@ -303,6 +309,154 @@ describe("locale dictionaries", () => {
     expect(t("models_count", { count: 258 })).toBe("258 个模型")
     expect(t("missing_key")).toBe("missing_key")
     expect(createTranslator({ panel_title: "Gateway" })("panel_title")).toBe("Gateway")
+  })
+})
+
+describe("actual cost", () => {
+  it("prorates plan fees and counts only payg traffic", () => {
+    const usage = toUsageView({
+      fromDay: "2026-12-24", toDay: "2026-12-30", days: 7,
+      totals: { calls: 12, ok: 10, failed: 2, stream: 0, inputTokens: 0, outputTokens: 0, avgMs: 1, p95Ms: 2, costCny: 0, costUsd: 0, unpriced: 0 },
+      firstByte: { avgMs: 1, p95Ms: 2 }, byCode: {},
+      byProvider: [
+        { key: "amr", calls: 10, ok: 10, failed: 0, inputTokens: 0, outputTokens: 0, avgMs: 1, costCny: 0, costUsd: 900_000_000, unpriced: 0 },
+        { key: "vercel", calls: 2, ok: 0, failed: 2, inputTokens: 0, outputTokens: 0, avgMs: 1, costCny: 0, costUsd: 2_000_000, unpriced: 1 },
+      ],
+      byModel: [], byAgent: [], byDay: [], byHour: [],
+    })
+    const balance = toBalanceView({
+      checkedAt: "2026-12-24T00:00:00.000Z",
+      fx: { from: "USD", to: "CNY", rate: 7 },
+      providers: [
+        { provider: "amr", displayName: "AMR", billingMode: "plan", plan: { amount: 10, currency: "USD", interval: "monthly" }, available: true, windows: [] },
+        { provider: "vercel", displayName: "Vercel", billingMode: "payg", available: true, windows: [] },
+      ],
+    })
+    const actual = actualCostView(usage, balance)
+    const plan = Math.round(Math.round(10 * 1_000_000 * 7 / 30) * 7)
+    expect(actual.plan).toBe(plan)
+    // Token-priced payg traffic is an estimate and stays out of actual cost.
+    expect(actual.api).toBe(0)
+    expect(actual.estimate).toBe(14_000_000)
+    expect(actual.total).toBe(plan)
+    expect(actual.unpricedApi).toBe(1)
+    expect(actual.byProvider.vercel).toMatchObject({ estimated: true, reported: false })
+  })
+
+  it("charges plan fees for Vercel and reported spend for OpenRouter", () => {
+    const usage = toUsageView({
+      fromDay: "2026-12-26", toDay: "2027-01-01", days: 7,
+      totals: { calls: 12, ok: 10, failed: 2, stream: 0, inputTokens: 0, outputTokens: 0, avgMs: 1, p95Ms: 2, costCny: 0, costUsd: 999_000_000, unpriced: 0 },
+      firstByte: { avgMs: 1, p95Ms: 2 }, byCode: {},
+      byProvider: [
+        { key: "vercel", calls: 10, ok: 10, failed: 0, inputTokens: 0, outputTokens: 0, avgMs: 1, costCny: 0, costUsd: 500_000_000, unpriced: 0 },
+        { key: "openrouter", calls: 2, ok: 0, failed: 2, inputTokens: 0, outputTokens: 0, avgMs: 1, costCny: 0, costUsd: 46_000_000, unpriced: 2 },
+      ],
+      byModel: [], byAgent: [], byDay: [], byHour: [],
+    })
+    const balance = toBalanceView({
+      checkedAt: "2027-01-01T00:00:00.000Z",
+      fx: { from: "USD", to: "CNY", rate: 7 },
+      providers: [
+        { provider: "vercel", displayName: "Vercel", billingMode: "plan", plan: { name: "Token Pass", amount: 5, currency: "USD", interval: "monthly" }, available: true, windows: [] },
+        {
+          provider: "openrouter", displayName: "OpenRouter", billingMode: "payg", available: true, windows: [],
+          spend: [
+            { days: 0, currency: "USD", amount: 9.5, scope: "lifetime" },
+            { days: 1, currency: "USD", amount: 0, scope: "rolling" },
+            { days: 7, currency: "USD", amount: 2.355, scope: "rolling" },
+          ],
+        },
+      ],
+    })
+    const actual = actualCostView(usage, balance)
+    const plan = Math.round(Math.round(5 * 1_000_000 * 7 / 30) * 7)
+    const api = Math.round(2_355_000 * 7)
+    expect(actual.plan).toBe(plan)
+    expect(actual.api).toBe(api)
+    // Official API usage is reference only; actual cost stays the prorated plan fee.
+    expect(actual.total).toBe(plan)
+    expect(actual.unpricedApi).toBe(0)
+    expect(actual.byProvider.vercel).toMatchObject({ included: true, amount: plan })
+    expect(actual.byProvider.openrouter).toMatchObject({ reported: true, amount: api })
+  })
+
+  it("prorates a mid-window subscription only over its active days", () => {
+    const usage = toUsageView({
+      fromDay: "2026-12-26", toDay: "2027-01-01", days: 7,
+      totals: { calls: 0, ok: 0, failed: 0, stream: 0, inputTokens: 0, outputTokens: 0, avgMs: null, p95Ms: null, costCny: 0, costUsd: 0, unpriced: 0 },
+      firstByte: { avgMs: null, p95Ms: null }, byCode: {},
+      byProvider: [], byModel: [], byAgent: [], byDay: [], byHour: [],
+    })
+    const balance = toBalanceView({
+      checkedAt: "2027-01-01T00:00:00.000Z",
+      fx: { from: "USD", to: "CNY", rate: 7 },
+      providers: [{
+        provider: "amr", displayName: "AMR", billingMode: "plan", available: true, windows: [],
+        plan: { amount: 30, currency: "USD", interval: "monthly", subscribedAt: "2026-12-30T00:00:00.000Z" },
+      }],
+    })
+    // Dec 30, 31 and Jan 1 are active inside the 7-day window.
+    expect(actualCostView(usage, balance).plan).toBe(21_000_000)
+  })
+})
+
+describe("model commercial view", () => {
+  it("parses price, offer, and resolves plan allowance from the balance plan name", () => {
+    const model = toModelView({
+      id: "opencode-go/glm-5.3",
+      provider: "opencode-go",
+      model: "glm-5.3",
+      name: "GLM-5.3",
+      input: ["text"],
+      reasoning_efforts: { low: "low", high: "high" },
+      tool_call: true,
+      commercial: {
+        price: {
+          currency: "CNY", unit: "per_million_tokens", input: 9.33, output: 29.33, cacheRead: 1.73, source: "price-book",
+          windows: [{ label: "Peak", multiplier: 2 }],
+        },
+        offer: {
+          featured: true,
+          planLimits: { go: 200, "go-plus": 400 },
+          planUnit: "allowance_usd",
+          peakWindows: [{ label: "工作日 01:00–04:00 UTC", multiplier: 2 }],
+          listPriceMultiplier: 2,
+        },
+        allowanceUsedMicros: 12_300_000,
+      },
+    })
+    expect(model.commercial?.price).toMatchObject({ currency: "CNY", unit: "per_million_tokens", input: 9.33, output: 29.33, cacheRead: 1.73 })
+    expect(model.reasoningEfforts).toEqual(["low", "high"])
+    expect(model.commercial?.offer).toMatchObject({ featured: true, planLimits: { go: 200, "go-plus": 400 } })
+    const balance = toBalanceView({
+      checkedAt: "2027-01-01T00:00:00.000Z",
+      providers: [{
+        provider: "opencode-go", displayName: "OpenCode Go", billingMode: "plan",
+        plan: { name: "Go", amount: 10, currency: "USD", interval: "monthly" }, available: true, windows: [],
+      }],
+    })
+    expect(modelPlanAllowance(model, balance.providers[0])).toEqual({
+      planKey: "go", amount: 200, unit: "allowance_usd", usedMicros: 12_300_000,
+    })
+    const vercel = toModelView({
+      id: "vercel/deepseek/deepseek-v4.1-flash", provider: "vercel", model: "deepseek/deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash",
+      commercial: { offer: { tokenPass: true, planLimits: { "token-pass": 50, "token-pass-plus": 100 }, planUnit: "list_price_usd", listPriceMultiplier: 2 } },
+    })
+    const vercelBalance = toBalanceView({
+      checkedAt: "2027-01-01T00:00:00.000Z",
+      providers: [{ provider: "vercel", displayName: "Vercel", billingMode: "plan", plan: { name: "Token Pass Plus" }, available: true, windows: [] }],
+    })
+    expect(modelPlanAllowance(vercel, vercelBalance.providers[0])).toEqual({
+      planKey: "token-pass-plus", amount: 100, unit: "list_price_usd",
+    })
+    const cc = toModelView({
+      id: "commandcode/x/y", provider: "commandcode", model: "x/y", name: "Model Y",
+      commercial: { offer: { minimumPlan: "individual-pro", notice: "shared capacity", zdr: true, free: true } },
+    })
+    expect(cc.commercial?.offer).toMatchObject({
+      minimumPlan: "individual-pro", notice: "shared capacity", zdr: true, free: true,
+    })
   })
 })
 

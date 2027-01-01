@@ -129,14 +129,14 @@ test("fetchGatewayModels sends Bearer and maps gateway entries", async () => {
 
 test("toOpenCodeModels maps names, limits, capabilities, and required defaults", () => {
   const models = toOpenCodeModels([
-    { id: "provider/model-a", display_name: "Provider/Model A", context_window: 200_000, max_tokens: 16_000, input: ["text", "image"] },
+    { id: "provider/model-a", display_name: "Provider/Model A", context_window: 200_000, max_tokens: 16_000, input: ["text", "image"], output: ["text", "image"], tools: false },
     { id: "bare-model", name: "Bare Model" },
   ], "matter-gateway")
   assert.equal(models[0]?.id, "provider/model-a")
   assert.equal(models[0]?.modelID, "provider/model-a")
   assert.equal(models[0]?.providerID, "matter-gateway")
   assert.equal(models[0]?.name, "Provider/Model A")
-  assert.deepEqual(models[0]?.capabilities, { tools: true, input: ["text", "image"], output: ["text"] })
+  assert.deepEqual(models[0]?.capabilities, { tools: false, input: ["text", "image"], output: ["text", "image"] })
   assert.deepEqual(models[0]?.limit, { context: 200_000, output: 16_000 })
   assert.deepEqual(models[0]?.variants, [])
   assert.deepEqual(models[0]?.cost, [])

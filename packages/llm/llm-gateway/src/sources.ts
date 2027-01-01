@@ -15,6 +15,9 @@ import {
   withFactsHash,
   type CatalogCost,
   type CatalogModel,
+  type CatalogModelOffer,
+  type CatalogOfferWindow,
+  type CatalogPriceTier,
   type CatalogProviderFacts,
   type CatalogReasoning,
   type CatalogSnapshot,
@@ -81,15 +84,204 @@ function decimalOf(value: unknown): number | undefined {
 
 function modalitiesOf(value: unknown): readonly ModelModality[] | undefined {
   if (!Array.isArray(value)) return undefined
-  const known = value.filter((item): item is ModelModality => (
-    typeof item === "string" && ["text", "image", "audio", "video", "file"].includes(item)
-  ))
+  const found = new Set<ModelModality>()
+  for (const item of value) {
+    if (typeof item !== "string") continue
+    const normalized = item.trim().toLowerCase()
+    if (normalized === "text") found.add("text")
+    else if (normalized === "image" || normalized.startsWith("image/")) found.add("image")
+    else if (normalized === "audio" || normalized.startsWith("audio/")) found.add("audio")
+    else if (normalized === "video" || normalized.startsWith("video/")) found.add("video")
+    else if (normalized === "file" || normalized === "application/pdf" || normalized.startsWith("application/")) found.add("file")
+  }
+  const order: readonly ModelModality[] = ["text", "image", "audio", "video", "file"]
+  const known = order.filter(item => found.has(item))
   return known.length === 0 ? undefined : known
 }
 
-const THINKING_LEVELS = ["off", "low", "medium", "high", "xhigh", "max"] as const
+function recordValue(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined
+}
+
+const DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const
+
+function clockMinutes(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1440) return Math.trunc(value)
+  if (typeof value !== "string") return undefined
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim())
+  if (match === null) return undefined
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes) || hours > 24 || minutes > 59) return undefined
+  return hours * 60 + minutes
+}
+
+function clockLabel(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`
+}
+
+function peakDaysOf(value: unknown): readonly number[] | undefined {
+  const daysRecord = recordValue(value)
+  const list = Array.isArray(daysRecord?.in) ? daysRecord.in : undefined
+  if (list === undefined) return undefined
+  const days = list.flatMap((item) => {
+    const name = typeof item === "string" ? item.trim().toLowerCase().slice(0, 3) : ""
+    const index = DAY_NAMES.indexOf(name as (typeof DAY_NAMES)[number])
+    return index === -1 ? [] : [index + 1]
+  })
+  return days.length === 0 ? undefined : [...new Set(days)].sort((a, b) => a - b)
+}
+
+function peakDaysLabel(days: readonly number[] | undefined): string {
+  if (days === undefined) return "每天"
+  if (days.length === 7) return "每天"
+  if (days.length === 5 && days.every((day) => day >= 1 && day <= 5)) return "工作日"
+  return days.map(day => DAY_NAMES[day - 1] ?? String(day)).join(",")
+}
+
+function openCodePeakWindows(value: unknown): readonly CatalogOfferWindow[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const out: CatalogOfferWindow[] = []
+  for (const raw of value) {
+    const entry = recordValue(raw)
+    if (entry === undefined) continue
+    const multiplier = decimalOf(entry.factor)
+    if (multiplier === undefined || multiplier <= 1) continue
+    const when = recordValue(entry.when)
+    const days = peakDaysOf(when?.utc_days)
+    const branches = Array.isArray(when?.any) ? when.any : [entry.when]
+    let added = 0
+    for (const branch of branches) {
+      const branchRecord = recordValue(branch)
+      const parts = Array.isArray(branchRecord?.all) ? branchRecord.all : [branch]
+      let startMinutes: number | undefined
+      let endMinutes: number | undefined
+      for (const part of parts) {
+        const hours = recordValue(recordValue(part)?.utc_hours)
+        if (hours === undefined) continue
+        const gte = clockMinutes(hours.gte)
+        const lt = clockMinutes(hours.lt)
+        if (gte !== undefined) startMinutes = gte
+        if (lt !== undefined) endMinutes = lt
+      }
+      if (startMinutes === undefined || endMinutes === undefined || startMinutes >= endMinutes) continue
+      out.push({
+        id: `peak-${String(out.length + 1)}`,
+        label: `${peakDaysLabel(days)} ${clockLabel(startMinutes)}–${clockLabel(endMinutes)} UTC`,
+        multiplier,
+        timezone: "UTC",
+        ...(days === undefined ? {} : { daysOfWeek: days }),
+        startMinute: startMinutes,
+        endMinute: endMinutes,
+      })
+      added += 1
+    }
+    if (added === 0) {
+      out.push({ id: `peak-${String(out.length + 1)}`, label: `高峰 ×${String(multiplier)}`, multiplier })
+    }
+  }
+  return out.length === 0 ? undefined : out
+}
+
+function openCodeOfferOf(entry: Record<string, unknown>): CatalogModelOffer | undefined {
+  const go = recordValue(entry.go)
+  const monthly = recordValue(go?.monthly_usage)
+  const planLimits: Record<string, number> = {}
+  for (const [plan, raw] of Object.entries(monthly ?? {})) {
+    const amount = decimalOf(raw)
+    if (amount !== undefined && amount > 0) planLimits[plan] = amount
+  }
+  const cost = recordValue(entry.cost)?.text
+  const textCost = recordValue(cost)
+  const inputPrice = decimalOf(recordValue(textCost?.input)?.price)
+  const outputPrice = decimalOf(recordValue(textCost?.output)?.price)
+  const peakWindows = openCodePeakWindows(recordValue(entry.cost)?.multipliers)
+  const featured = typeof go?.featured === "boolean" ? go.featured : undefined
+  const beta = entry.status === "beta" ? true : undefined
+  const free = inputPrice === 0 && outputPrice === 0 ? true : undefined
+  if (Object.keys(planLimits).length === 0 && featured === undefined && beta === undefined && free === undefined && peakWindows === undefined) {
+    return undefined
+  }
+  return {
+    ...(featured === undefined ? {} : { featured }),
+    ...(beta === undefined ? {} : { beta }),
+    ...(free === undefined ? {} : { free }),
+    ...(Object.keys(planLimits).length === 0 ? {} : { planLimits, planUnit: "allowance_usd" as const }),
+    ...(peakWindows === undefined ? {} : { peakWindows }),
+  }
+}
+
+function openRouterOfferOf(entry: Record<string, unknown>, id: string): CatalogModelOffer | undefined {
+  const pricing = recordValue(entry.pricing)
+  const prompt = decimalOf(pricing?.prompt)
+  const completion = decimalOf(pricing?.completion)
+  const free = id.endsWith(":free") || (prompt === 0 && completion === 0) ? true : undefined
+  const expiresAt = stringOf(entry.expiration_date)
+  const priceTiers: CatalogPriceTier[] = []
+  if (Array.isArray(pricing?.overrides)) {
+    for (const raw of pricing.overrides) {
+      const tier = recordValue(raw)
+      if (tier === undefined) continue
+      const minTokens = typeof tier.min_prompt_tokens === "number" && Number.isFinite(tier.min_prompt_tokens)
+        ? tier.min_prompt_tokens
+        : undefined
+      const input = perMillionUsdOf(tier.prompt)
+      const output = perMillionUsdOf(tier.completion)
+      if (minTokens === undefined || input === undefined || output === undefined) continue
+      const cacheRead = perMillionUsdOf(tier.input_cache_read)
+      priceTiers.push({
+        label: `输入 > ${String(Math.round(minTokens / 1000))}K tokens`,
+        input,
+        output,
+        ...(cacheRead === undefined ? {} : { cacheRead }),
+      })
+    }
+  }
+  if (free === undefined && expiresAt === undefined && priceTiers.length === 0) return undefined
+  return {
+    ...(free === undefined ? {} : { free }),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+    ...(priceTiers.length === 0 ? {} : { priceTiers }),
+  }
+}
+
+const VERCEL_TOKEN_PASS_COVERAGE: Readonly<Record<string, number>> = {
+  "moonshotai/kimi-k3": 25,
+  "moonshotai/kimi-k3.1-pro": 25,
+  "zai/glm-5.3": 100,
+  "zai/glm-5.3-flash": 25,
+  "zai/glm-5.4": 75,
+  "deepseek/deepseek-v4.1-flash": 50,
+  "deepseek/deepseek-v4.1-flash-1017": 50,
+  "deepseek/deepseek-v4.1-flash-1214": 50,
+  "amazon/ergo-1.0": 25,
+}
+
+function vercelOfferOf(id: string): CatalogModelOffer | undefined {
+  const coverage = VERCEL_TOKEN_PASS_COVERAGE[id]
+  if (coverage === undefined) return undefined
+  return {
+    tokenPass: true,
+    planLimits: { "token-pass": coverage, "token-pass-plus": coverage * 2 },
+    planUnit: "list_price_usd",
+    listPriceMultiplier: Number((100 / coverage).toFixed(2)),
+  }
+}
+
+function openCodeReasoningOf(value: unknown): CatalogReasoning | undefined {
+  if (value === null || typeof value !== "object") return undefined
+  const reasoning = value as Record<string, unknown>
+  if (reasoning.supported === false) return undefined
+  return reasoningFromLevels(reasoning.effort)
+}
+
+const THINKING_LEVELS = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const
 const THINKING_LABELS: Readonly<Record<string, string>> = {
+  none: "None",
   off: "Off",
+  minimal: "Minimal",
   low: "Low",
   medium: "Medium",
   high: "High",
@@ -139,9 +331,18 @@ function parseOpenCodeModels(body: unknown): CatalogModel[] {
     const limit = entry.limit !== null && typeof entry.limit === "object" ? entry.limit as Record<string, unknown> : {}
     const contextWindow = numberOf(limit.context) ?? numberOf(entry.context_window)
     const maxTokens = numberOf(limit.output) ?? numberOf(entry.max_output_tokens)
-    const input = modalitiesOf(entry.input)
+    const modalities = entry.modalities !== null && typeof entry.modalities === "object" ? entry.modalities as Record<string, unknown> : {}
+    const input = modalitiesOf(modalities.input ?? entry.input)
+    const output = modalitiesOf(modalities.output ?? entry.output)
+    const capabilities = entry.capabilities !== null && typeof entry.capabilities === "object" ? entry.capabilities as Record<string, unknown> : {}
+    const reasoning = openCodeReasoningOf(capabilities.reasoning)
+    const tools = capabilities.tools !== null && typeof capabilities.tools === "object" ? capabilities.tools as Record<string, unknown> : undefined
+    const toolCall = tools !== undefined && typeof tools.supported === "boolean" ? tools.supported : undefined
+    const family = stringOf(entry.family)
+    const releaseDate = stringOf(entry.release_date)
     const cost = opencodeCostOf(entry.cost)
     const description = stringOf(entry.description)
+    const offer = openCodeOfferOf(entry)
     models.push(withFactsHash({
       provider: "opencode-go",
       id,
@@ -152,10 +353,16 @@ function parseOpenCodeModels(body: unknown): CatalogModel[] {
       baseUrl: "https://opencode.ai/inference/go/openai/v1",
       source: "live",
       ...(description === undefined ? {} : { description }),
+      ...(family === undefined ? {} : { family }),
+      ...(releaseDate === undefined ? {} : { releaseDate }),
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
       ...(input === undefined ? {} : { inputModalities: input }),
+      ...(output === undefined ? {} : { outputModalities: output }),
+      ...(reasoning === undefined ? {} : { reasoning }),
+      ...(toolCall === undefined ? {} : { toolCall }),
       ...(cost === undefined ? {} : { cost }),
+      ...(offer === undefined ? {} : { offer }),
     }))
   }
   if (models.length === 0) throw new Error("OpenCode Go model listing has no chat models")
@@ -191,6 +398,24 @@ function commandCodeClientIndex(body: unknown): Map<string, CommandCodeClientEnt
   return index
 }
 
+function commandCodeOfferOf(rich: CommandCodeClientEntry | undefined): CatalogModelOffer | undefined {
+  if (rich === undefined) return undefined
+  const record = rich as Record<string, unknown>
+  const display = recordValue(record.display)
+  const badge = stringOf(display?.badge)
+  const notice = stringOf(display?.notice)
+  const minimumPlan = stringOf(record.minimumPlan)
+  const free = badge === "free" ? true : undefined
+  const zdr = typeof record.zdr === "boolean" ? record.zdr : undefined
+  if (free === undefined && notice === undefined && minimumPlan === undefined && zdr === undefined) return undefined
+  return {
+    ...(free === undefined ? {} : { free }),
+    ...(notice === undefined ? {} : { notice }),
+    ...(minimumPlan === undefined ? {} : { minimumPlan }),
+    ...(zdr === undefined ? {} : { zdr }),
+  }
+}
+
 function parseCommandCodeModels(body: unknown, client?: unknown): CatalogModel[] {
   const data = (body as { data?: unknown } | null)?.data
   if (!Array.isArray(data)) throw new Error("Command Code model listing has no data array")
@@ -208,13 +433,21 @@ function parseCommandCodeModels(body: unknown, client?: unknown): CatalogModel[]
     const maxTokens = numberOf(rich?.maxOutputTokens)
     const input = modalitiesOf(rich?.inputModalities)
     const reasoning = reasoningFromLevels(rich?.reasoningEfforts)
-    const pricing = rich?.pricing
+    const pricing = rich?.pricing as (NonNullable<CommandCodeClientEntry["pricing"]> & { readonly cacheWriteCost?: unknown }) | undefined
     const inputPrice = pricing === undefined ? undefined : decimalOf(pricing.inputCost)
     const outputPrice = pricing === undefined ? undefined : decimalOf(pricing.outputCost)
     const cacheRead = pricing === undefined ? undefined : decimalOf(pricing.cacheReadCost)
+    const cacheWrite = pricing === undefined ? undefined : decimalOf(pricing.cacheWriteCost)
     const cost: CatalogCost | undefined = inputPrice !== undefined && outputPrice !== undefined
-      ? { input: inputPrice, output: outputPrice, ...(cacheRead === undefined ? {} : { cacheRead }), currency: "USD" }
+      ? {
+          input: inputPrice,
+          output: outputPrice,
+          ...(cacheRead === undefined ? {} : { cacheRead }),
+          ...(cacheWrite === undefined ? {} : { cacheWrite }),
+          currency: "USD",
+        }
       : undefined
+    const offer = commandCodeOfferOf(rich)
     const description = stringOf(rich?.display?.description)
     models.push(withFactsHash({
       provider: "commandcode",
@@ -231,6 +464,7 @@ function parseCommandCodeModels(body: unknown, client?: unknown): CatalogModel[]
       ...(input === undefined ? {} : { inputModalities: input }),
       ...(reasoning === undefined ? {} : { reasoning }),
       ...(cost === undefined ? {} : { cost }),
+      ...(offer === undefined ? {} : { offer }),
     }))
   }
   if (models.length === 0) throw new Error("Command Code model listing has no chat-completions models")
@@ -261,6 +495,7 @@ interface LiveModelInput {
   readonly input?: readonly ModelModality[]
   readonly reasoning?: CatalogReasoning
   readonly cost?: CatalogCost
+  readonly offer?: CatalogModelOffer
 }
 
 /** Live facts win; fields absent from the listing fall back to the built-in seed. */
@@ -277,6 +512,7 @@ function liveModelOf(
   const inputModalities = input.input ?? seed?.inputModalities
   const reasoning = input.reasoning ?? seed?.reasoning
   const cost = input.cost ?? seed?.cost
+  const offer = input.offer ?? seed?.offer
   const api = defaultApiFor(provider)
   return withFactsHash({
     provider,
@@ -292,6 +528,7 @@ function liveModelOf(
     ...(inputModalities === undefined ? {} : { inputModalities }),
     ...(reasoning === undefined ? {} : { reasoning }),
     ...(cost === undefined ? {} : { cost }),
+    ...(offer === undefined ? {} : { offer }),
   })
 }
 
@@ -422,6 +659,7 @@ export function parseOpenRouterModels(body: unknown, providerConfig: ProviderCon
     const input = modalitiesOf(architecture?.input_modalities) ?? (["text"] as const)
     const reasoning = openRouterReasoningOf(entry)
     const cost = openRouterCostOf(entry.pricing)
+    const offer = openRouterOfferOf(entry, id)
     models.push(liveModelOf("openrouter", providerConfig, {
       id,
       name,
@@ -431,6 +669,7 @@ export function parseOpenRouterModels(body: unknown, providerConfig: ProviderCon
       input,
       ...(reasoning === undefined ? {} : { reasoning }),
       ...(cost === undefined ? {} : { cost }),
+      ...(offer === undefined ? {} : { offer }),
     }, undefined))
   }
   if (models.length === 0) throw new Error("OpenRouter model listing has no models")
@@ -478,9 +717,61 @@ function agentModelToCatalog(provider: PrivateProviderId, model: AgentModel, ups
  * Build all gateway catalog sources.
  * @param options - config, credentials, fetch, and injected upstreams.
  */
+const AMR_REASONING_WIRES: Readonly<Record<string, string>> = {
+  off: "none", minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max",
+}
+
+/** Parse an OpenAI-style listing for AMR, Gemini, and Vercel live catalogs. */
+function parseOpenAiModels(provider: "amr" | "gemini" | "vercel", body: unknown, providerConfig: ProviderConfig): CatalogModel[] {
+  const data = (body as { data?: unknown } | null)?.data
+  if (!Array.isArray(data)) throw new Error(`${provider} model listing has no data array`)
+  const seeds = staticSeedIndex(provider, providerConfig)
+  const models: CatalogModel[] = []
+  for (const raw of data) {
+    if (raw === null || typeof raw !== "object") continue
+    const entry = raw as Record<string, unknown>
+    let id = stringOf(entry.id)
+    if (id === undefined) continue
+    if (provider === "amr" && typeof entry.kind === "string" && entry.kind !== "chat") continue
+    if (provider === "gemini" && id.startsWith("models/")) id = id.slice("models/".length)
+    const name = stringOf(entry.display_name) ?? stringOf(entry.name)
+    const architecture = entry.architecture !== null && typeof entry.architecture === "object" && !Array.isArray(entry.architecture)
+      ? entry.architecture as Record<string, unknown>
+      : undefined
+    const contextWindow = numberOf(entry.context_length) ?? numberOf(entry.context_window) ?? numberOf(entry.contextWindow) ?? numberOf(entry.inputTokenLimit)
+    const maxTokens = numberOf(entry.max_completion_tokens) ?? numberOf(entry.max_output_tokens) ?? numberOf(entry.maxTokens) ?? numberOf(entry.outputTokenLimit)
+    const input = modalitiesOf(architecture?.input_modalities) ?? modalitiesOf(entry.input_modalities) ?? modalitiesOf(entry.input)
+    let reasoning: CatalogReasoning | undefined
+    if (provider === "amr" && entry.supports_reasoning === true) {
+      const efforts = Object.entries(AMR_REASONING_WIRES).map(([effortId, wire]) => ({ id: effortId, name: THINKING_LABELS[effortId] ?? effortId, wire }))
+      const metadata = entry.metadata !== null && typeof entry.metadata === "object" && !Array.isArray(entry.metadata)
+        ? entry.metadata as Record<string, unknown>
+        : undefined
+      const defaultEffort = stringOf(metadata?.reasoning_effort)
+      reasoning = {
+        supported: true,
+        efforts,
+        ...(defaultEffort !== undefined && efforts.some(effort => effort.id === defaultEffort) ? { defaultEffort } : {}),
+      }
+    }
+    const offer = provider === "vercel" ? vercelOfferOf(id) : undefined
+    models.push(liveModelOf(provider, providerConfig, {
+      id,
+      ...(name === undefined ? {} : { name, displayName: name }),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
+      ...(maxTokens === undefined ? {} : { maxTokens }),
+      ...(input === undefined ? {} : { input }),
+      ...(reasoning === undefined ? {} : { reasoning }),
+      ...(offer === undefined ? {} : { offer }),
+    }, seeds.get(id)))
+  }
+  if (models.length === 0) throw new Error(`${provider} model listing has no models`)
+  return models.sort((left, right) => left.id.localeCompare(right.id))
+}
+
 export function createGatewayCatalogSources(options: CatalogSourceOptions): GatewayCatalogSources {
   const { config, credentials, fetchImpl, timeoutMs, upstreams, now } = options
-  const liveProviders = ["opencode-go", "commandcode", "zai", "minimax", "deepseek", "openrouter"] as const
+  const liveProviders = ["opencode-go", "commandcode", "zai", "minimax", "deepseek", "openrouter", "vercel", "amr", "gemini"] as const
   const fallbackProviders = ["zai", "minimax", "deepseek"] as const
   const caches = new Map<PrivateProviderId, AgentCatalogCache>()
   const fallbackErrors = new Map<GatewayProviderId, string>()
@@ -558,6 +849,13 @@ export function createGatewayCatalogSources(options: CatalogSourceOptions): Gate
           })
           if (!response.ok) throw new Error(`OpenRouter model listing answered ${String(response.status)}`)
           models = parseOpenRouterModels(await response.json(), providerConfig)
+        } else if (id === "vercel" || id === "amr" || id === "gemini") {
+          const response = await fetchImpl(`${baseURL}/models`, {
+            headers: { authorization: `Bearer ${apiKey}` },
+            signal,
+          })
+          if (!response.ok) throw new Error(`${PROVIDER_LABELS[id]} model listing answered ${String(response.status)}`)
+          models = parseOpenAiModels(id, await response.json(), providerConfig)
         } else {
           const url = id === "minimax" ? anthropicModelsUrl(baseURL) : `${baseURL}/models`
           const response = await fetchImpl(url, {

@@ -12,6 +12,7 @@ import {
   dayKey,
   pruneOldUsage,
   readGatewayUsage,
+  readModelAllowanceUsage,
   readUsageDay,
   recordGatewayCall,
   usagePathForDay,
@@ -122,7 +123,9 @@ describe("usage logs", () => {
       expect(raw).not.toContain("Authorization")
       expect(raw).toContain('"code":"ok"')
       const row = JSON.parse(raw.trim().split("\n")[0]!) as Record<string, unknown>
-      expect(Object.keys(row).sort()).toEqual(["agent", "code", "firstByteMs", "inTok", "kid", "ms", "model", "outTok", "provider", "stream", "t", "status"].sort())
+      expect(Object.keys(row).sort()).toEqual(["agent", "allowanceMicros", "cacheTok", "code", "firstByteMs", "inTok", "kid", "ms", "model", "outTok", "provider", "stream", "t", "status"].sort())
+      expect(row.cacheTok).toBeNull()
+      expect(row.allowanceMicros).toBeNull()
       expect(row.kid).toBe("GK-1")
 
       const summary = readGatewayUsage(dir, { days: 2, now: day2 + 1000 })
@@ -171,6 +174,21 @@ describe("usage logs", () => {
     }
   })
 
+  it("aggregates model allowance micros for the current month", () => {
+    const dir = tempDir()
+    try {
+      const day = Date.UTC(2026, 11, 24, 12)
+      recordGatewayCall(dir, { provider: "opencode-go", model: "glm-5.3", status: 200, inTok: 10, outTok: 2, allowanceMicros: 1250 }, { now: () => day, pruneSample: 0 })
+      recordGatewayCall(dir, { provider: "opencode-go", model: "glm-5.3", status: 200, inTok: 4, outTok: 1, allowanceMicros: 750 }, { now: () => day, pruneSample: 0 })
+      recordGatewayCall(dir, { provider: "opencode-go", model: "deepseek-v4.1-flash", status: 200, inTok: 1, outTok: 1, allowanceMicros: 500 }, { now: () => day, pruneSample: 0 })
+      const totals = readModelAllowanceUsage(dir, day)
+      expect(totals.get("opencode-go/glm-5.3")).toBe(2000)
+      expect(totals.get("opencode-go/deepseek-v4.1-flash")).toBe(500)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it("writes and aggregates cost micros while keeping unpriced rows separate", () => {
     const dir = tempDir()
     try {
@@ -201,12 +219,12 @@ describe("usage logs", () => {
   it("taps usage from SSE streams across chunk boundaries without throwing", () => {
     const tap = createUsageTap()
     expect(() => tap.push("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")).not.toThrow()
-    expect(tap.result()).toEqual({ inputTokens: null, outputTokens: null })
+    expect(tap.result()).toEqual({ inputTokens: null, outputTokens: null, cacheTokens: null, allowanceMicros: null })
     tap.push("data: {\"choices\":[],\"usa")
-    tap.push("ge\":{\"prompt_tokens\":11,\"completion_tokens\":7}}\n\ndata: [DONE]\n\n")
-    expect(tap.result()).toEqual({ inputTokens: 11, outputTokens: 7 })
+    tap.push("ge\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"prompt_tokens_details\":{\"cached_tokens\":9},\"opencode\":{\"allowance\":0.0015}}}\n\ndata: [DONE]\n\n")
+    expect(tap.result()).toEqual({ inputTokens: 11, outputTokens: 7, cacheTokens: 9, allowanceMicros: 1500 })
     tap.push("data: {broken\n")
-    expect(tap.result()).toEqual({ inputTokens: 11, outputTokens: 7 })
+    expect(tap.result()).toEqual({ inputTokens: 11, outputTokens: 7, cacheTokens: 9, allowanceMicros: 1500 })
   })
 })
 
@@ -264,6 +282,22 @@ describe("pricing", () => {
     // Active promotion halves base (2/8 → 1/4).
     expect(catalog.costOf("commandcode", "promo-model", 1000, 1000, new Date("2026-12-24T04:00:00.000Z")))
       .toEqual({ currency: "CNY", amountMicros: 1000 * 1 + 1000 * 4 })
+  })
+
+  it("prices prompt-cache reads separately from uncached input", () => {
+    const catalog = new PriceCatalog(parsePricingConfig({
+      version: 1,
+      books: [
+        baseBook({ model: "cached", base: { input: 10, output: 20, cacheRead: 1 } }),
+        baseBook({ model: "uncached", base: { input: 2, output: 8 } }),
+      ],
+    }))
+    const at = new Date("2026-12-24T04:00:00.000Z")
+    expect(catalog.costOf("deepseek", "cached", 1000, 500, at, 800))
+      .toEqual({ currency: "CNY", amountMicros: 200 * 10 + 800 * 1 + 500 * 20 })
+    // Without a cache rate the cached tokens fall back to the input rate.
+    expect(catalog.costOf("deepseek", "uncached", 1000, 500, at, 800))
+      .toEqual({ currency: "CNY", amountMicros: 1000 * 2 + 500 * 8 })
   })
 
   it("leaves cost empty on missing price, tokens, unit, or unsupported currency", () => {

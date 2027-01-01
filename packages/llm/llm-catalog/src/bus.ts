@@ -350,14 +350,14 @@ export class LlmCatalogBus {
   }
 
   /** Merge one overlay edit; omitted fields keep their current value. */
-  public patchOverlay(provider: string, model: string, patch: CatalogOverlayPatch): CatalogOverlay {
+  private mergeOverlay(provider: string, model: string, patch: CatalogOverlayPatch): CatalogOverlay {
     const current = this.store.getOverlay(provider, model) ?? defaultOverlay(provider, model)
     const { alias: currentAlias, note: currentNote, patch: currentPatch, ...rest } = current
     const nextAlias = nextOptional(currentAlias, patch.alias)
     const nextNote = nextOptional(currentNote, patch.note)
     const nextPinned = patch.pinned ?? current.pinned
     const nextPatch = patch.patch === undefined ? currentPatch : patch.patch
-    const next: CatalogOverlay = {
+    return {
       ...rest,
       hidden: patch.hidden ?? current.hidden,
       blocked: patch.blocked ?? current.blocked,
@@ -366,9 +366,24 @@ export class LlmCatalogBus {
       ...(nextNote === undefined ? {} : { note: nextNote }),
       ...(nextPatch === undefined ? {} : { patch: nextPatch }),
     }
+  }
+
+  /** Merge one overlay edit; omitted fields keep their current value. */
+  public patchOverlay(provider: string, model: string, patch: CatalogOverlayPatch): CatalogOverlay {
+    const next = this.mergeOverlay(provider, model, patch)
     this.store.putOverlay(next)
     this.events.emit(LLM_EVENTS.catalogChanged, { provider, created: 0, updated: 1, gone: 0, reason: "overlay" })
     return next
+  }
+
+  /** Merge one overlay edit across many models with a single store write and event. */
+  public patchOverlays(provider: string, models: readonly string[], patch: CatalogOverlayPatch): readonly CatalogOverlay[] {
+    const nexts = models.map(model => this.mergeOverlay(provider, model, patch))
+    if (nexts.length === 0) return []
+    if (this.store.putOverlays !== undefined) this.store.putOverlays(nexts)
+    else for (const next of nexts) this.store.putOverlay(next)
+    this.events.emit(LLM_EVENTS.catalogChanged, { provider, created: 0, updated: nexts.length, gone: 0, reason: "overlay" })
+    return nexts
   }
 
   /** Write back the serving projection. */
@@ -473,6 +488,7 @@ function rowOf(
     ...(facts.freeformInput === undefined ? {} : { freeformInput: facts.freeformInput }),
     ...(facts.reasoning === undefined ? {} : { reasoning: facts.reasoning }),
     ...(facts.cost === undefined ? {} : { referenceCost: facts.cost }),
+    ...(facts.offer === undefined ? {} : { offer: facts.offer }),
     status: state.status,
     source: state.source,
     factsHash: state.factsHash,

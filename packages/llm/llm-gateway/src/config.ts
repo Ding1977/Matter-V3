@@ -36,6 +36,9 @@ export const OPENAI_PROVIDER_IDS = [
   "zai",
   "deepseek",
   "openrouter",
+  "vercel",
+  "amr",
+  "gemini",
 ] as const
 
 /** Standard providers needing Anthropic to OpenAI conversion. */
@@ -68,6 +71,9 @@ export const PROVIDER_LABELS: Readonly<Record<GatewayProviderId, string>> = {
   minimax: "MiniMax",
   deepseek: "DeepSeek",
   openrouter: "OpenRouter",
+  vercel: "Vercel AI Gateway",
+  amr: "AMR",
+  gemini: "Gemini",
   "qoder-agent": "Qoder",
   "trae-agent": "Trae CN",
   "workbuddy-agent": "WorkBuddy",
@@ -182,6 +188,18 @@ const DEFAULT_PROVIDERS: Readonly<Record<GatewayProviderId, Omit<ProviderConfig,
   openrouter: {
     baseURL: "https://openrouter.ai/api/v1",
     apiKeyEnv: ["OPENROUTER_API_KEY"],
+  },
+  vercel: {
+    baseURL: "https://ai-gateway.vercel.sh/v1",
+    apiKeyEnv: ["AI_GATEWAY_API_KEY"],
+  },
+  amr: {
+    baseURL: "https://amr-link.open-design.ai/v1",
+    apiKeyEnv: ["AMR_API_KEY"],
+  },
+  gemini: {
+    baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+    apiKeyEnv: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
   },
   "qoder-agent": {},
   "trae-agent": {},

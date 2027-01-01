@@ -126,6 +126,11 @@ export class JsonCatalogStore implements CatalogStore {
     return row === undefined ? undefined : structuredClone(row)
   }
 
+  public putOverlays(overlays: readonly CatalogOverlay[]): void {
+    for (const overlay of overlays) this.overlays.set(modelKeyOf(overlay.provider, overlay.model), structuredClone(overlay))
+    this.flush()
+  }
+
   public putOverlay(overlay: CatalogOverlay): void {
     this.overlays.set(modelKeyOf(overlay.provider, overlay.model), structuredClone(overlay))
     this.flush()

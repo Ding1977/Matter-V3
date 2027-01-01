@@ -57,12 +57,16 @@ import {
   parseChatRequest,
   type OpenAiChatRequest,
 } from "./openai.ts"
+import { modelCommercialOf } from "./commercial.ts"
 import { PriceCatalog } from "./pricing.ts"
 import { createPrivateUpstreams, isAbortError, mapPrivateFailure } from "./private.ts"
 import {
+  allowanceUsdMicrosOf,
+  cachedTokensOf,
   classifyStatus,
   createUsageTap,
   readGatewayUsage,
+  readModelAllowanceUsage,
   recordGatewayCall,
   type UsageCode,
   type UsageTap,
@@ -336,6 +340,8 @@ interface ChatState {
   firstByteMs: number | null
   inputTokens: number | null
   outputTokens: number | null
+  cacheTokens: number | null
+  allowanceMicros: number | null
   seenStatus: number
 }
 
@@ -485,6 +491,10 @@ async function handleOpenAiChat(chat: ChatContext, provider: GatewayProviderId):
       const usage = data.usage
       if (typeof usage.prompt_tokens === "number") chat.state.inputTokens = usage.prompt_tokens
       if (typeof usage.completion_tokens === "number") chat.state.outputTokens = usage.completion_tokens
+      const cache = cachedTokensOf(usage)
+      if (cache !== undefined) chat.state.cacheTokens = cache
+      const allowance = allowanceUsdMicrosOf(usage)
+      if (allowance !== undefined) chat.state.allowanceMicros = allowance
     }
     chat.state.firstByteMs ??= chat.elapsed()
     chat.respond(200, data)
@@ -515,6 +525,8 @@ async function handleOpenAiChat(chat: ChatContext, provider: GatewayProviderId):
   const tapped = chat.tap.result()
   if (chat.state.inputTokens === null) chat.state.inputTokens = tapped.inputTokens
   if (chat.state.outputTokens === null) chat.state.outputTokens = tapped.outputTokens
+  if (chat.state.cacheTokens === null) chat.state.cacheTokens = tapped.cacheTokens
+  if (chat.state.allowanceMicros === null) chat.state.allowanceMicros = tapped.allowanceMicros
   if (!chat.res.writableEnded && !chat.res.destroyed) chat.res.end()
 }
 
@@ -595,6 +607,7 @@ async function handleAnthropicChat(chat: ChatContext, provider: GatewayProviderI
     }
     chat.state.inputTokens = converted.usage.inputTokens
     chat.state.outputTokens = converted.usage.outputTokens
+    chat.state.cacheTokens = converted.usage.cacheReadTokens
     chat.state.firstByteMs ??= chat.elapsed()
     chat.respond(200, converted.completion)
     return
@@ -633,6 +646,7 @@ async function handleAnthropicChat(chat: ChatContext, provider: GatewayProviderI
   const usage = translator.usageOut
   if (chat.state.inputTokens === null) chat.state.inputTokens = usage.inputTokens
   if (chat.state.outputTokens === null) chat.state.outputTokens = usage.outputTokens
+  if (chat.state.cacheTokens === null) chat.state.cacheTokens = usage.cacheReadTokens
   if (translator.errorSeen) chat.fail("upstream_error", "upstream stream error event")
   if (!chat.res.writableEnded && !chat.res.destroyed) chat.res.end()
 }
@@ -781,6 +795,8 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
     firstByteMs: null,
     inputTokens: null,
     outputTokens: null,
+    cacheTokens: null,
+    allowanceMicros: null,
     seenStatus: 0,
   }
   const tap = createUsageTap()
@@ -889,8 +905,10 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
     const at = runtime.now()
     const inTok = state.inputTokens ?? tap.result().inputTokens
     const outTok = state.outputTokens ?? tap.result().outputTokens
+    const cacheTok = state.cacheTokens ?? tap.result().cacheTokens
+    const allowanceMicros = state.allowanceMicros ?? tap.result().allowanceMicros
     const cost = state.provider !== null && state.model !== null
-      ? runtime.pricing.costOf(state.provider, state.model, inTok, outTok, at)
+      ? runtime.pricing.costOf(state.provider, state.model, inTok, outTok, at, cacheTok)
       : undefined
     recordGatewayCall(runtime.dataDir, {
       kid: state.kid,
@@ -906,6 +924,8 @@ async function handleChat(runtime: Runtime, req: IncomingMessage, res: ServerRes
       firstByteMs: state.firstByteMs,
       inTok,
       outTok,
+      cacheTok,
+      allowanceMicros,
       ...(cost === undefined ? {} : { cost }),
     }, { now: () => at.getTime() })
   }
@@ -1021,47 +1041,74 @@ async function handleAdminProviders(runtime: Runtime, req: IncomingMessage, res:
   sendJson(res, 405, openAiError("method not allowed", "invalid_request_error", "method_not_allowed"))
 }
 
+/** Build admin model rows (with overlay and commercial summary) for one provider or all. */
+function adminModelRows(runtime: Runtime, providerFilter?: string | null): readonly Record<string, unknown>[] {
+  const allowanceUsage = readModelAllowanceUsage(runtime.dataDir, runtime.now().getTime())
+  return runtime.catalog.rows()
+    .filter((row) => providerFilter === undefined || providerFilter === null || providerFilter === "" || row.provider === providerFilter)
+    .map((row) => {
+      const overlay = runtime.catalog.store.getOverlay(row.provider, row.model)
+      const commercial = modelCommercialOf(row, {
+        pricing: runtime.pricing,
+        ...(runtime.config.pricing?.fx === undefined ? {} : { fx: runtime.config.pricing.fx }),
+        ...(allowanceUsage.get(`${row.provider}/${row.model}`) === undefined
+          ? {}
+          : { allowanceUsedMicros: allowanceUsage.get(`${row.provider}/${row.model}`) }),
+        now: runtime.now(),
+      })
+      return {
+        id: `${row.provider}/${row.model}`,
+        provider: row.provider,
+        model: row.model,
+        name: row.name,
+        displayName: row.displayName,
+        hidden: row.hidden,
+        blocked: row.blocked,
+        ...(overlay?.alias === undefined ? {} : { alias: overlay.alias }),
+        served: row.served,
+        selectable: row.selectable,
+        providerEnabled: row.providerEnabled,
+        inCatalog: row.inCatalog,
+        status: row.status,
+        ...(row.contextWindow === undefined ? {} : { contextWindow: row.contextWindow }),
+        ...(row.maxTokens === undefined ? {} : { maxTokens: row.maxTokens }),
+        ...(row.inputModalities === undefined ? {} : { input: row.inputModalities }),
+        ...(row.outputModalities === undefined ? {} : { output: row.outputModalities }),
+        ...(row.toolCall === undefined ? {} : { tool_call: row.toolCall, toolCall: row.toolCall }),
+        ...(row.family === undefined ? {} : { family: row.family }),
+        ...(row.releaseDate === undefined ? {} : { releaseDate: row.releaseDate }),
+        ...(row.description === undefined ? {} : { description: row.description }),
+        ...(reasoningEffortsOf(row) === undefined ? {} : { reasoning_efforts: reasoningEffortsOf(row) }),
+        ...(row.offer === undefined ? {} : { offer: row.offer }),
+        ...(row.referenceCost === undefined ? {} : { cost: row.referenceCost }),
+        ...(commercial === undefined ? {} : { commercial }),
+      }
+    })
+}
+
 async function handleAdminModels(runtime: Runtime, req: IncomingMessage, res: ServerResponse, url: URL, method: string): Promise<void> {
   if (method === "GET") {
     const providerFilter = url.searchParams.get("provider")
     if (providerFilter !== null && providerFilter !== "" && !isGatewayProviderId(providerFilter)) {
       throw httpError(400, "invalid_provider", `unknown provider ${providerFilter}`)
     }
-    const rows = runtime.catalog.rows()
-      .filter((row) => providerFilter === null || providerFilter === "" || row.provider === providerFilter)
-      .map((row) => {
-        const overlay = runtime.catalog.store.getOverlay(row.provider, row.model)
-        return {
-          id: `${row.provider}/${row.model}`,
-          provider: row.provider,
-          model: row.model,
-          name: row.name,
-          displayName: row.displayName,
-          hidden: row.hidden,
-          blocked: row.blocked,
-          ...(overlay?.alias === undefined ? {} : { alias: overlay.alias }),
-          served: row.served,
-          selectable: row.selectable,
-          providerEnabled: row.providerEnabled,
-          inCatalog: row.inCatalog,
-          status: row.status,
-          ...(row.contextWindow === undefined ? {} : { contextWindow: row.contextWindow }),
-          ...(row.maxTokens === undefined ? {} : { maxTokens: row.maxTokens }),
-          ...(row.inputModalities === undefined ? {} : { input: row.inputModalities }),
-          ...(reasoningEffortsOf(row) === undefined ? {} : { reasoning_efforts: reasoningEffortsOf(row) }),
-          ...(row.referenceCost === undefined ? {} : { cost: row.referenceCost }),
-        }
-      })
-    sendJson(res, 200, { models: rows })
+    sendJson(res, 200, { models: adminModelRows(runtime, providerFilter) })
     return
   }
   if (method === "POST" || method === "PATCH") {
     const body = await readJsonBody(req)
     if (!isRecord(body)) throw httpError(400, "invalid_request", "request body must be a JSON object")
     if (!isGatewayProviderId(body.provider)) throw httpError(400, "invalid_provider", "provider must be a known gateway provider")
-    if (typeof body.model !== "string" || body.model.trim() === "") throw httpError(400, "invalid_request", "model must be a non-empty string")
-    if (!runtime.catalog.hasModel(body.provider, body.model)) {
-      throw httpError(404, "unknown_model", `未知模型: ${body.provider}/${body.model}`)
+    const bulk = body.models !== undefined
+    if (bulk) {
+      if (!Array.isArray(body.models) || body.models.length === 0 || body.models.some(item => typeof item !== "string" || item.trim() === "")) {
+        throw httpError(400, "invalid_request", "models must be a non-empty array of model ids")
+      }
+    } else {
+      if (typeof body.model !== "string" || body.model.trim() === "") throw httpError(400, "invalid_request", "model must be a non-empty string")
+      if (!runtime.catalog.hasModel(body.provider, body.model)) {
+        throw httpError(404, "unknown_model", `未知模型: ${body.provider}/${body.model}`)
+      }
     }
     for (const field of ["hidden", "blocked"] as const) {
       if (body[field] !== undefined && typeof body[field] !== "boolean") throw httpError(400, "invalid_request", `${field} must be a boolean`)
@@ -1077,12 +1124,48 @@ async function handleAdminModels(runtime: Runtime, req: IncomingMessage, res: Se
       ...(body.note === undefined ? {} : { note: body.note as string }),
     }
     if (Object.keys(patch).length === 0) throw httpError(400, "invalid_request", "no overlay field supplied (hidden, blocked, alias, pinned, note)")
-    const overlay = runtime.catalog.patchOverlay(body.provider, body.model, patch)
-    if (overlay === undefined) throw httpError(404, "unknown_model", `未知模型: ${body.provider}/${body.model}`)
+    if (bulk) {
+      const models = [...new Set((body.models as string[]).map(model => model.trim()))]
+      const overlays = runtime.catalog.patchOverlays(body.provider, models, patch)
+      if (overlays === undefined) throw httpError(404, "unknown_model", `未知模型: ${body.provider} 列表中有模型不存在`)
+      sendJson(res, 200, { ok: true, updated: overlays.length })
+      return
+    }
+    const overlay = runtime.catalog.patchOverlay(body.provider, body.model as string, patch)
+    if (overlay === undefined) throw httpError(404, "unknown_model", `未知模型: ${body.provider}/${String(body.model)}`)
     sendJson(res, 200, { ok: true, overlay })
     return
   }
   sendJson(res, 405, openAiError("method not allowed", "invalid_request_error", "method_not_allowed"))
+}
+
+/** Fast initial payload: local catalog, keys, and usage; never waits on external balances. */
+async function handleAdminBootstrap(runtime: Runtime, res: ServerResponse, url: URL): Promise<void> {
+  const health = await runtime.preflightAll()
+  const usage = readGatewayUsage(runtime.dataDir, {
+    ...(daysOf(url) === undefined ? {} : { days: daysOf(url) }),
+    now: runtime.now().getTime(),
+    costOf: (row) => row.cacheTok === undefined
+      ? undefined
+      : row.provider !== null && row.model !== null
+        ? runtime.pricing.costOf(row.provider, row.model, row.inTok, row.outTok, new Date(row.t), row.cacheTok)
+        : undefined,
+  })
+  sendJson(res, 200, {
+    generatedAt: runtime.now().toISOString(),
+    providers: runtime.providersSummary(health),
+    keys: runtime.keys.list(),
+    usage,
+    cost: {
+      days: usage.days,
+      fromDay: usage.fromDay,
+      toDay: usage.toDay,
+      costCny: usage.totals.costCny,
+      costUsd: usage.totals.costUsd,
+      unpriced: usage.totals.unpriced,
+    },
+    models: adminModelRows(runtime),
+  })
 }
 
 async function handleAdminCatalogRefresh(runtime: Runtime, req: IncomingMessage, res: ServerResponse, method: string): Promise<void> {
@@ -1108,8 +1191,14 @@ async function handleAdminOverview(runtime: Runtime, res: ServerResponse, url: U
   const usage = readGatewayUsage(runtime.dataDir, {
     ...(daysOf(url) === undefined ? {} : { days: daysOf(url) }),
     now: runtime.now().getTime(),
+    costOf: (row) => row.cacheTok === undefined
+      ? undefined
+      : row.provider !== null && row.model !== null
+        ? runtime.pricing.costOf(row.provider, row.model, row.inTok, row.outTok, new Date(row.t), row.cacheTok)
+        : undefined,
   })
   const balance = await runtime.balance.get()
+  const fx = runtime.config.pricing?.fx
   sendJson(res, 200, {
     models: runtime.catalog.modelsFor(),
     providers: runtime.providersSummary(health),
@@ -1123,14 +1212,22 @@ async function handleAdminOverview(runtime: Runtime, res: ServerResponse, url: U
       costUsd: usage.totals.costUsd,
       unpriced: usage.totals.unpriced,
     },
-    balance,
+    balance: {
+      ...balance,
+      ...(fx === undefined ? {} : { fx: { from: fx.from, to: fx.to, rate: fx.rate } }),
+    },
     generatedAt: runtime.now().toISOString(),
   })
 }
 
 async function handleAdminBalance(runtime: Runtime, res: ServerResponse): Promise<void> {
   const summary = await runtime.balance.get()
-  sendJson(res, 200, summary)
+  const fx = runtime.config.pricing?.fx
+  sendJson(res, 200, {
+    ...summary,
+    refreshing: runtime.balance.refreshing,
+    ...(fx === undefined ? {} : { fx: { from: fx.from, to: fx.to, rate: fx.rate } }),
+  })
 }
 
 async function handleAdmin(runtime: Runtime, req: IncomingMessage, res: ServerResponse, url: URL, method: string): Promise<void> {
@@ -1154,6 +1251,14 @@ async function handleAdmin(runtime: Runtime, req: IncomingMessage, res: ServerRe
   }
   if (path === "/admin/catalog/refresh") {
     await handleAdminCatalogRefresh(runtime, req, res, method)
+    return
+  }
+  if (path === "/admin/bootstrap") {
+    if (method !== "GET") {
+      sendJson(res, 405, openAiError("method not allowed", "invalid_request_error", "method_not_allowed"))
+      return
+    }
+    await handleAdminBootstrap(runtime, res, url)
     return
   }
   if (path === "/admin/overview") {
@@ -1181,6 +1286,11 @@ async function handleAdmin(runtime: Runtime, req: IncomingMessage, res: ServerRe
     const usage = readGatewayUsage(runtime.dataDir, {
       ...(days === undefined ? {} : { days }),
       now: runtime.now().getTime(),
+      costOf: (row) => row.cacheTok === undefined
+        ? undefined
+        : row.provider !== null && row.model !== null
+          ? runtime.pricing.costOf(row.provider, row.model, row.inTok, row.outTok, new Date(row.t), row.cacheTok)
+          : undefined,
     })
     sendJson(res, 200, { ...usage, generatedAt: runtime.now().toISOString() })
     return
@@ -1342,10 +1452,11 @@ export function createGateway(options: GatewayOptions = {}): Gateway {
     ...(options.balanceAdapters === undefined ? {} : { adapters: options.balanceAdapters }),
   })
 
+  /** Credential preflight cache lifetime; expired entries serve stale while refreshing in background. */
+  const PREFLIGHT_TTL_MS = 5 * 60_000
   let preflightCache: { at: number; map: Map<GatewayProviderId, CredentialPreflight> } | undefined
-  const preflightAll = async (force = false): Promise<Map<GatewayProviderId, CredentialPreflight>> => {
-    const current = now().getTime()
-    if (!force && preflightCache !== undefined && current - preflightCache.at < 10_000) return preflightCache.map
+  let preflightInflight: Promise<Map<GatewayProviderId, CredentialPreflight>> | undefined
+  const computePreflight = async (): Promise<Map<GatewayProviderId, CredentialPreflight>> => {
     const map = new Map<GatewayProviderId, CredentialPreflight>()
     for (const provider of GATEWAY_PROVIDER_IDS) {
       const cfg = config.providers[provider]
@@ -1370,7 +1481,32 @@ export function createGateway(options: GatewayOptions = {}): Gateway {
       }
       map.set(provider, entry)
     }
-    preflightCache = { at: current, map }
+    return map
+  }
+  const refreshPreflightInBackground = (): void => {
+    if (preflightInflight !== undefined) return
+    preflightInflight = computePreflight()
+      .then((map) => {
+        preflightCache = { at: now().getTime(), map }
+        return map
+      })
+      .catch((error) => {
+        logger.warn(`credential preflight refresh failed: ${safeMessage(error, 120)}`)
+        return preflightCache?.map ?? new Map<GatewayProviderId, CredentialPreflight>()
+      })
+      .finally(() => {
+        preflightInflight = undefined
+      })
+  }
+  const preflightAll = async (force = false): Promise<Map<GatewayProviderId, CredentialPreflight>> => {
+    const current = now().getTime()
+    if (!force && preflightCache !== undefined) {
+      if (current - preflightCache.at >= PREFLIGHT_TTL_MS) refreshPreflightInBackground()
+      return preflightCache.map
+    }
+    if (!force && preflightInflight !== undefined) return preflightInflight
+    const map = await computePreflight()
+    preflightCache = { at: now().getTime(), map }
     return map
   }
 

@@ -84,6 +84,7 @@ export function factsHashOf(model: Omit<CatalogModel, "factsHash">): string {
     freeformInput: model.freeformInput,
     reasoning: model.reasoning,
     cost: model.cost,
+    offer: model.offer,
     badge: model.badge,
     compat: model.compat,
   }

@@ -54,6 +54,10 @@ export interface UsageRow {
   readonly firstByteMs: number | null
   readonly inTok: number | null
   readonly outTok: number | null
+  /** Prompt-cache-read tokens included in `inTok`; legacy rows omit it. */
+  readonly cacheTok?: number | null
+  /** Plan allowance consumed by this call in USD micros, when upstream reports it. */
+  readonly allowanceMicros?: number | null
   /** Present only when a configured price book priced the call; legacy rows omit it. */
   readonly cost?: UsageCost
 }
@@ -75,8 +79,45 @@ export interface UsageRecordInput {
   readonly firstByteMs?: number | null
   readonly inTok?: number | null
   readonly outTok?: number | null
+  /** Prompt-cache-read tokens included in `inTok`; null when upstream did not report. */
+  readonly cacheTok?: number | null
+  /** Plan allowance consumed by this call in USD micros, when upstream reports it. */
+  readonly allowanceMicros?: number | null
   /** Cost estimate computed from the configured price book; omitted when unpriced. */
   readonly cost?: UsageCost | null
+}
+
+/**
+ * Extract prompt-cache-read tokens from OpenAI- or Anthropic-shaped usage.
+ * @param usage - upstream usage object.
+ * @returns cached token count, or undefined when not reported.
+ */
+export function cachedTokensOf(usage: unknown): number | undefined {
+  if (usage === null || typeof usage !== "object") return undefined
+  const record = usage as Record<string, unknown>
+  const details = record.prompt_tokens_details ?? record.input_tokens_details
+  if (details !== null && typeof details === "object") {
+    const cached = (details as Record<string, unknown>).cached_tokens
+    if (typeof cached === "number" && Number.isFinite(cached) && cached >= 0) return cached
+  }
+  const cacheRead = record.cache_read_input_tokens
+  if (typeof cacheRead === "number" && Number.isFinite(cacheRead) && cacheRead >= 0) return cacheRead
+  return undefined
+}
+
+/**
+ * Extract plan allowance consumed by one call (OpenCode Go reports it as
+ * `usage.opencode.allowance` in USD) and convert it to integer micros.
+ * @param usage - upstream usage object.
+ * @returns allowance in USD micros, or undefined when not reported.
+ */
+export function allowanceUsdMicrosOf(usage: unknown): number | undefined {
+  if (usage === null || typeof usage !== "object") return undefined
+  const opencode = (usage as Record<string, unknown>).opencode
+  if (opencode === null || typeof opencode !== "object") return undefined
+  const allowance = (opencode as Record<string, unknown>).allowance
+  if (typeof allowance !== "number" || !Number.isFinite(allowance) || allowance < 0) return undefined
+  return Math.round(allowance * 1_000_000)
 }
 
 function normalizeCost(value: UsageCost | null | undefined): UsageCost | undefined {
@@ -208,6 +249,8 @@ export function recordGatewayCall(
       firstByteMs: typeof input.firstByteMs === "number" ? Math.max(0, Math.round(input.firstByteMs)) : null,
       inTok: typeof input.inTok === "number" ? input.inTok : null,
       outTok: typeof input.outTok === "number" ? input.outTok : null,
+      cacheTok: typeof input.cacheTok === "number" ? input.cacheTok : null,
+      allowanceMicros: typeof input.allowanceMicros === "number" ? input.allowanceMicros : null,
       ...(cost === undefined ? {} : { cost }),
     }
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -240,6 +283,30 @@ export function readUsageDay(dir: string, day: string): UsageRow[] {
     }
   }
   return rows
+}
+
+/**
+ * Sum plan allowance consumption per `provider/model` for the current local month.
+ * @param dir - gateway data directory.
+ * @param now - current clock milliseconds.
+ * @returns map keyed by `provider/model` with USD micros consumed this month.
+ */
+export function readModelAllowanceUsage(dir: string, now: number): ReadonlyMap<string, number> {
+  const totals = new Map<string, number>()
+  const cursor = new Date(now)
+  cursor.setHours(0, 0, 0, 0)
+  cursor.setDate(1)
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  while (cursor.getTime() <= today.getTime()) {
+    for (const row of readUsageDay(dir, dayKey(cursor.getTime()))) {
+      if (row.provider === null || row.model === null || typeof row.allowanceMicros !== "number") continue
+      const key = `${row.provider}/${row.model}`
+      totals.set(key, (totals.get(key) ?? 0) + row.allowanceMicros)
+    }
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return totals
 }
 
 function percentile(sorted: readonly number[], p: number): number | null {
@@ -306,7 +373,12 @@ function clampDays(raw: unknown, fallback = 7): number {
  */
 export function readGatewayUsage(
   dir: string,
-  options: { readonly days?: number; readonly now?: number } = {},
+  options: {
+    readonly days?: number
+    readonly now?: number
+    /** Re-price rows that were recorded without a cost, using the current price books. */
+    readonly costOf?: (row: UsageRow) => UsageCost | undefined
+  } = {},
 ): GatewayUsageSummary {
   const days = clampDays(options.days ?? 7)
   const now = options.now ?? Date.now()
@@ -321,7 +393,14 @@ export function readGatewayUsage(
       ok: dayRows.filter((row) => row.code === "ok").length,
       failed: dayRows.filter((row) => row.code !== "ok").length,
     })
-    rows.push(...dayRows)
+    for (const row of dayRows) {
+      if (row.cost !== undefined || options.costOf === undefined) {
+        rows.push(row)
+        continue
+      }
+      const cost = options.costOf(row)
+      rows.push(cost === undefined ? row : { ...row, cost })
+    }
   }
   const hourStart = new Date(now)
   hourStart.setMinutes(0, 0, 0)
@@ -449,13 +528,33 @@ export function readGatewayUsage(
 /** Read-only SSE usage tap. Never mutates output and never throws. */
 export interface UsageTap {
   push(chunkText: string): void
-  result(): { readonly inputTokens: number | null; readonly outputTokens: number | null }
+  result(): {
+    readonly inputTokens: number | null
+    readonly outputTokens: number | null
+    readonly cacheTokens: number | null
+    readonly allowanceMicros: number | null
+  }
 }
 
 /** Create a usage tap for an OpenAI-compatible SSE byte stream. */
 export function createUsageTap(): UsageTap {
   let buffer = ""
-  const out: { inputTokens: number | null; outputTokens: number | null } = { inputTokens: null, outputTokens: null }
+  const out: { inputTokens: number | null; outputTokens: number | null; cacheTokens: number | null; allowanceMicros: number | null } = {
+    inputTokens: null,
+    outputTokens: null,
+    cacheTokens: null,
+    allowanceMicros: null,
+  }
+  const applyUsage = (raw: unknown): void => {
+    if (raw === null || typeof raw !== "object") return
+    const usage = raw as Record<string, unknown>
+    if (typeof usage.prompt_tokens === "number") out.inputTokens = usage.prompt_tokens
+    if (typeof usage.completion_tokens === "number") out.outputTokens = usage.completion_tokens
+    const cache = cachedTokensOf(usage)
+    if (cache !== undefined) out.cacheTokens = cache
+    const allowance = allowanceUsdMicrosOf(usage)
+    if (allowance !== undefined) out.allowanceMicros = allowance
+  }
   return {
     push(chunkText: string): void {
       try {
@@ -467,11 +566,8 @@ export function createUsageTap(): UsageTap {
           if (!line.startsWith("data:") || !line.includes('"usage"')) continue
           const payload = line.slice(5).trim()
           if (payload === "" || payload === "[DONE]") continue
-          const parsed = JSON.parse(payload) as { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown }; choices?: { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } }[] }
-          const usage = parsed.usage ?? parsed.choices?.[0]?.usage
-          if (usage === undefined || usage === null) continue
-          if (typeof usage.prompt_tokens === "number") out.inputTokens = usage.prompt_tokens
-          if (typeof usage.completion_tokens === "number") out.outputTokens = usage.completion_tokens
+          const parsed = JSON.parse(payload) as { usage?: unknown; choices?: { usage?: unknown }[] }
+          applyUsage(parsed.usage ?? parsed.choices?.[0]?.usage)
         }
       } catch {
         // Usage extraction never affects forwarding.

@@ -49,7 +49,7 @@ describe("gateway config", () => {
     expect(config.port).toBe(4320)
     expect(config.auth).toBe("required")
     expect(Object.keys(config.providers).sort()).toEqual([
-      "commandcode", "deepseek", "minimax", "opencode-go", "openrouter", "qoder-agent", "trae-agent", "workbuddy-agent", "zai",
+      "amr", "commandcode", "deepseek", "gemini", "minimax", "opencode-go", "openrouter", "qoder-agent", "trae-agent", "vercel", "workbuddy-agent", "zai",
     ])
     expect(config.providers["opencode-go"].baseURL).toBe("https://opencode.ai/inference/go/openai/v1")
     expect(config.providers["opencode-go"].apiKeyEnv).toEqual(["OPENCODE_GO_API_KEY"])
@@ -350,7 +350,7 @@ describe("usage log", () => {
     tap.push("data: {\"choices\":[{\"delta\":{}}],\"usage\":{\"prompt_")
     tap.push("tokens\":12,\"completion_tokens\":4}}\n\ndata: [DONE]\n\n")
     tap.push("data: not-json \"usage\"\n\n")
-    expect(tap.result()).toEqual({ inputTokens: 12, outputTokens: 4 })
+    expect(tap.result()).toEqual({ inputTokens: 12, outputTokens: 4, cacheTokens: null, allowanceMicros: null })
   })
 })
 
@@ -649,7 +649,7 @@ describe("MiniMax Anthropic conversion", () => {
       stop_reason: "tool_use",
       usage: { input_tokens: 9, output_tokens: 4, cache_read_input_tokens: 2 },
     }, { model: "minimax/MiniMax-M4" })
-    expect(usage).toEqual({ inputTokens: 9, outputTokens: 4 })
+    expect(usage).toEqual({ inputTokens: 11, outputTokens: 4, cacheReadTokens: 2 })
     expect(completion).toMatchObject({
       id: "msg_1",
       object: "chat.completion",
@@ -665,9 +665,9 @@ describe("MiniMax Anthropic conversion", () => {
         finish_reason: "tool_calls",
       }],
       usage: {
-        prompt_tokens: 9,
+        prompt_tokens: 11,
         completion_tokens: 4,
-        total_tokens: 13,
+        total_tokens: 15,
         prompt_tokens_details: { cached_tokens: 2 },
       },
     })
@@ -700,7 +700,7 @@ describe("MiniMax Anthropic conversion", () => {
     frames.push(...translator.end())
     expect(translator.finished).toBe(true)
     expect(translator.errorSeen).toBe(false)
-    expect(translator.usageOut).toEqual({ inputTokens: 6, outputTokens: 4 })
+    expect(translator.usageOut).toEqual({ inputTokens: 7, outputTokens: 4, cacheReadTokens: 1 })
     const data = parseSseFrames(frames.join("")).map((line) => line === "data: [DONE]" ? "[DONE]" : JSON.parse(line.slice(5).trim()) as Record<string, unknown>)
     const chunks = data.filter((entry): entry is Record<string, unknown> => entry !== "[DONE]")
     expect(chunks[0]?.choices).toEqual([{ index: 0, delta: { role: "assistant" }, finish_reason: null }])
@@ -714,9 +714,9 @@ describe("MiniMax Anthropic conversion", () => {
     expect(finish).toBeDefined()
     const usageChunk = chunks.find((chunk) => chunk.usage !== undefined)
     expect(usageChunk?.usage).toEqual({
-      prompt_tokens: 6,
+      prompt_tokens: 7,
       completion_tokens: 4,
-      total_tokens: 10,
+      total_tokens: 11,
       prompt_tokens_details: { cached_tokens: 1 },
     })
     expect(data.at(-1)).toBe("[DONE]")

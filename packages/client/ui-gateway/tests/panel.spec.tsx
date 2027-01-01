@@ -17,7 +17,7 @@ if (globalThis.ResizeObserver === undefined) {
 
 interface FakeState {
   readonly providers: { provider: string; displayName: string; kind: string; enabled: boolean; modelCount: number; availableCount: number; credential: string; credentialSource?: string; stale: boolean; baseURL: string | null; apiKeyEnv: string[] }[]
-  readonly models: { id: string; provider: string; model: string; name: string; displayName: string; hidden: boolean; blocked: boolean; alias?: string; served: boolean; selectable: boolean; providerEnabled: boolean; inCatalog: boolean; contextWindow: number; maxTokens?: number }[]
+  readonly models: { id: string; provider: string; model: string; name: string; displayName: string; hidden: boolean; blocked: boolean; alias?: string; served: boolean; selectable: boolean; providerEnabled: boolean; inCatalog: boolean; contextWindow: number; maxTokens?: number; reasoning_efforts?: Record<string, string | null>; commercial?: unknown }[]
   readonly keys: { id: string; agent: string; label: string; allow: string[]; keyHint: string; createdAt: string; revokedAt?: string }[]
 }
 
@@ -59,6 +59,16 @@ function createFakeFetch(options: { readonly balance?: unknown; readonly usage?:
     }
     calls.push({ method, url, body })
     const json = (value: unknown, status = 200): Response => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } })
+    if (url.startsWith("/matter/gateway/bootstrap")) {
+      return json({
+        generatedAt: "2026-12-24T00:22:45.753Z",
+        providers: state.providers,
+        models: state.models,
+        keys: state.keys,
+        usage: usage(),
+        cost: { days: 1, fromDay: "2026-12-24", toDay: "2026-12-24", costCny: 0, costUsd: 4261, unpriced: 59 },
+      })
+    }
     if (url.startsWith("/matter/gateway/overview")) {
       return json({
         generatedAt: "2026-12-24T00:22:45.753Z",
@@ -70,6 +80,8 @@ function createFakeFetch(options: { readonly balance?: unknown; readonly usage?:
         balance,
       })
     }
+    if (url === "/matter/gateway/providers" && method === "GET") return json({ providers: state.providers })
+    if (url === "/matter/gateway/keys" && method === "GET") return json({ keys: state.keys })
     if (url === "/matter/gateway/models" && method === "GET") return json({ models: state.models })
     if (url.startsWith("/matter/gateway/usage")) return json({ ...usage(), generatedAt: "2026-12-24T00:22:45.753Z" })
     if (url.startsWith("/matter/gateway/balance")) return json(balance)
@@ -83,15 +95,16 @@ function createFakeFetch(options: { readonly balance?: unknown; readonly usage?:
       return json({ ok: true, results: [{ provider: "deepseek", ok: true }], refreshedAt: "2026-12-24T00:30:00.000Z" })
     }
     if (url === "/matter/gateway/models" && method === "PATCH") {
-      const patch = body as { provider: string; model: string; hidden?: boolean; blocked?: boolean; alias?: string }
-      const target = state.models.find(model => model.provider === patch.provider && model.model === patch.model)
-      if (target !== undefined) {
+      const patch = body as { provider: string; model?: string; models?: string[]; hidden?: boolean; blocked?: boolean; alias?: string }
+      const targets = state.models.filter(model => model.provider === patch.provider
+        && (patch.models !== undefined ? patch.models.includes(model.model) : model.model === patch.model))
+      for (const target of targets) {
         const mutable = target as { hidden: boolean; blocked: boolean; alias?: string }
         if (patch.hidden !== undefined) mutable.hidden = patch.hidden
         if (patch.blocked !== undefined) mutable.blocked = patch.blocked
         if (patch.alias !== undefined) mutable.alias = patch.alias
       }
-      return json({ ok: true, overlay: {} })
+      return json(patch.models === undefined ? { ok: true, overlay: {} } : { ok: true, updated: targets.length })
     }
     if (url === "/matter/gateway/keys" && method === "POST") {
       const record = { id: "GK-2", agent: "dsh", label: "", allow: ["*"], keyHint: "vk-test…", createdAt: "2026-12-24T00:31:00.000Z" }
@@ -136,7 +149,7 @@ function balancePayload() {
   return {
     checkedAt: "2026-12-24T00:22:45.753Z",
     providers: [
-      { provider: "deepseek", displayName: "DeepSeek", available: true, currency: "CNY", remaining: 47.82, windows: [{ id: "CNY", label: "Balance CNY", unit: "money", currency: "CNY", remaining: 47.82 }] },
+      { provider: "deepseek", displayName: "DeepSeek", billingMode: "payg", available: true, currency: "CNY", remaining: 47.82, windows: [{ id: "CNY", label: "Balance CNY", unit: "money", currency: "CNY", remaining: 47.82 }] },
       { provider: "volcengine", displayName: "火山方舟", available: false, reason: "no_adapter", error: "no balance adapter for provider volcengine", windows: [] },
     ],
   }
@@ -149,6 +162,7 @@ function opencodeGoBalancePayload() {
       {
         provider: "opencode-go",
         displayName: "OpenCode Go",
+        billingMode: "plan",
         available: true,
         remaining: 60,
         total: 100,
@@ -216,14 +230,20 @@ function click(element: Element | null): void {
   element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }))
 }
 
+function kvField(scope: Element, label: string): string | undefined {
+  const row = [...scope.querySelectorAll("dl > div")].find(candidate => candidate.querySelector("dt")?.textContent === label)
+  return row?.querySelector("dd")?.textContent ?? undefined
+}
+
 describe("GatewayPanel", () => {
   it("loads overview, providers, keys, usage and balance from the proxy", async () => {
     const fake = createFakeFetch()
     const container = await render(fake.fetchImpl)
     expect(fake.calls.map(call => call.url).sort()).toEqual([
       "/matter/gateway/balance",
+      "/matter/gateway/keys",
       "/matter/gateway/models",
-      "/matter/gateway/overview?days=1",
+      "/matter/gateway/providers",
       "/matter/gateway/usage?days=1",
     ])
     expect(container.querySelectorAll("[data-gateway-provider]")).toHaveLength(2)
@@ -232,7 +252,7 @@ describe("GatewayPanel", () => {
     const deepseekCard = container.querySelector('[data-gateway-provider="deepseek"]') as HTMLElement
     expect(deepseekCard.textContent).not.toContain("凭据就绪")
     expect(deepseekCard.querySelector('[data-gateway-provider-toggle="deepseek"]')?.textContent).toBe("已启用")
-    expect(container.textContent).toContain("USD 0.004261")
+    expect(container.textContent).toContain("实际费用")
 
     await act(async () => {
       click(container.querySelector('[data-gateway-tab="usage"]'))
@@ -301,17 +321,23 @@ describe("GatewayPanel", () => {
   it("toggles a provider, refreshes catalog and refetches overview after each action", async () => {
     const fake = createFakeFetch()
     const container = await render(fake.fetchImpl)
-    const overviewBefore = fake.calls.filter(call => call.url.startsWith("/matter/gateway/overview")).length
+    const overviewBefore = fake.calls.filter(call => call.url === "/matter/gateway/providers" && call.method === "GET").length
 
     await act(async () => {
       click(container.querySelector('[data-gateway-provider-toggle="deepseek"]'))
       await new Promise(resolve => setTimeout(resolve, 20))
     })
-    const patch = fake.calls.find(call => call.url === "/matter/gateway/providers")
+    const patch = fake.calls.find(call => call.url === "/matter/gateway/providers" && call.method === "PATCH")
     expect(patch).toMatchObject({ method: "PATCH", body: { provider: "deepseek", enabled: false } })
-    expect(fake.calls.filter(call => call.url.startsWith("/matter/gateway/overview")).length).toBeGreaterThan(overviewBefore)
+    expect(fake.calls.filter(call => call.url === "/matter/gateway/providers" && call.method === "GET").length).toBeGreaterThan(overviewBefore)
+    // The default "已启用" filter now hides a provider switched to disabled.
+    expect(container.querySelector('[data-gateway-provider="deepseek"]')).toBeNull()
+    await act(async () => {
+      click(container.querySelector('[data-gateway-provider-filter-group="disabled"]'))
+    })
     const disabledCard = container.querySelector('[data-gateway-provider="deepseek"]') as HTMLElement
     expect(disabledCard.querySelector('[data-gateway-provider-toggle="deepseek"]')?.textContent).toBe("已停用")
+    expect(disabledCard.querySelector("[data-gateway-provider-status-dot]")).not.toBeNull()
     expect(disabledCard.textContent?.match(/已停用/g) ?? []).toHaveLength(1)
 
     await act(async () => {
@@ -327,8 +353,12 @@ describe("GatewayPanel", () => {
     await act(async () => { click(container.querySelector('[data-gateway-tab="models"]')) })
     await flush()
     expect(container.querySelectorAll("[data-gateway-model]")).toHaveLength(3)
-    // The summary is a DSH Tooltip on the row's button, not an in-flow absolute box.
-    expect(container.querySelector("[data-gateway-model-hover]")).toBeNull()
+    const hover = container.querySelector('[data-gateway-model-hover="deepseek/deepseek-chat"]')
+    expect(hover?.textContent).toContain("提供商")
+    expect(hover?.textContent).toContain("上下文")
+    expect(hover?.textContent).toContain("图像")
+    expect(hover?.textContent).toContain("推理")
+    expect(hover?.textContent).toContain("工具")
     expect(container.querySelector('[data-gateway-model-open="deepseek/deepseek-chat"]')?.getAttribute("aria-describedby")).toBeNull()
     expect(container.querySelector('[data-gateway-toggle-blocked]')).toBeNull()
 
@@ -439,9 +469,9 @@ describe("GatewayPanel", () => {
       await new Promise(resolve => setTimeout(resolve, 20))
     })
     const hidePatches = fake.calls.filter(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { hidden?: boolean }).hidden === true)
-    expect(hidePatches).toHaveLength(2)
-    expect(hidePatches.map(call => (call.body as { model: string }).model).sort()).toEqual(["deepseek-chat", "deepseek-reasoner"])
-    for (const patch of hidePatches) expect(patch.body).not.toHaveProperty("blocked", true)
+    expect(hidePatches).toHaveLength(1)
+    expect((hidePatches[0]?.body as { models: string[] }).models.sort()).toEqual(["deepseek-chat", "deepseek-reasoner"])
+    expect(hidePatches[0]?.body).not.toHaveProperty("blocked", true)
     expect(fake.calls.find(call => call.url === "/matter/gateway/providers" && call.method === "PATCH")).toBeUndefined()
     expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')?.getAttribute("aria-checked")).toBe("false")
     expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')?.getAttribute("aria-label")).toBe("全部显示 DeepSeek 的模型")
@@ -452,8 +482,9 @@ describe("GatewayPanel", () => {
       await new Promise(resolve => setTimeout(resolve, 20))
     })
     const showPatches = fake.calls.filter(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { hidden?: boolean }).hidden === false)
-    expect(showPatches).toHaveLength(2)
-    for (const patch of showPatches) expect(patch.body).toMatchObject({ blocked: false })
+    expect(showPatches).toHaveLength(1)
+    expect((showPatches[0]?.body as { models: string[] }).models.sort()).toEqual(["deepseek-chat", "deepseek-reasoner"])
+    expect(showPatches[0]?.body).toMatchObject({ blocked: false })
     expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')?.getAttribute("aria-checked")).toBe("true")
   })
 
@@ -477,9 +508,28 @@ describe("GatewayPanel", () => {
       await new Promise(resolve => setTimeout(resolve, 20))
     })
     const showPatches = fake.calls.slice(callsBefore).filter(call => call.url === "/matter/gateway/models" && call.method === "PATCH" && (call.body as { hidden?: boolean }).hidden === false)
-    expect(showPatches).toHaveLength(2)
-    for (const patch of showPatches) expect(patch.body).toMatchObject({ blocked: false })
+    expect(showPatches).toHaveLength(1)
+    expect((showPatches[0]?.body as { models: string[] }).models.sort()).toEqual(["deepseek-chat", "deepseek-reasoner"])
+    expect(showPatches[0]?.body).toMatchObject({ blocked: false })
     expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')?.getAttribute("aria-checked")).toBe("true")
+  })
+
+  it("collapses and expands a model group from its header", async () => {
+    const fake = createFakeFetch()
+    const container = await render(fake.fetchImpl)
+    await act(async () => { click(container.querySelector('[data-gateway-tab="models"]')) })
+    await flush()
+    expect(container.querySelectorAll("[data-gateway-model]")).toHaveLength(3)
+    const collapse = container.querySelector('[data-gateway-group-collapse="deepseek"]') as HTMLButtonElement
+    expect(collapse.getAttribute("aria-expanded")).toBe("true")
+    await act(async () => { click(collapse) })
+    expect(container.querySelector('[data-gateway-model-group="deepseek"]')?.getAttribute("data-gateway-group-collapsed")).toBe("true")
+    expect(container.querySelectorAll('[data-gateway-model-group="deepseek"] [data-gateway-model]')).toHaveLength(0)
+    expect(container.querySelector('[data-gateway-group-collapse="deepseek"]')?.getAttribute("aria-expanded")).toBe("false")
+    // The group switch stays reachable while collapsed.
+    expect(container.querySelector('[data-gateway-group-toggle="deepseek"] [role="switch"]')).not.toBeNull()
+    await act(async () => { click(container.querySelector('[data-gateway-group-collapse="deepseek"]')) })
+    expect(container.querySelectorAll('[data-gateway-model-group="deepseek"] [data-gateway-model]')).toHaveLength(2)
   })
 
   it("issues a key with one-time plaintext in a dialog and revokes it without storage writes", async () => {
@@ -684,7 +734,7 @@ describe("GatewayPanel", () => {
     expect(container.querySelector('[role="tabpanel"]')).toBeNull()
 
     const fake = createFakeFetch()
-    let failures = 4
+    let failures = 1
     const recoveredFetch: typeof fetch = async (input, init) => {
       if (failures > 0) {
         failures -= 1
@@ -749,20 +799,39 @@ describe("GatewayPanel", () => {
     expect(card.textContent).not.toContain("凭据就绪")
   })
 
-  it("shows the model summary in the portaled tooltip on keyboard focus", async () => {
+  it("shows the model summary in the compact in-row hover panel", async () => {
     const fake = createFakeFetch()
     const container = await render(fake.fetchImpl)
     await act(async () => { click(container.querySelector('[data-gateway-tab="models"]')) })
     await flush()
-    const opener = container.querySelector('[data-gateway-model-open="deepseek/deepseek-chat"]') as HTMLButtonElement
-    await act(async () => { opener.dispatchEvent(new FocusEvent("focusin", { bubbles: true })) })
+    const hover = container.querySelector('[data-gateway-model-hover="deepseek/deepseek-chat"]')
+    expect(hover).not.toBeNull()
+    expect(hover?.textContent).toContain("提供商")
+    expect(hover?.textContent).toContain("上下文")
+    expect(hover?.textContent).toContain("128,000")
+    expect(hover?.textContent).toContain("DeepSeek Chat")
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull()
+  })
+
+  it("shows a per-credit book as a multiplier in the model hint panel", async () => {
+    const fake = createFakeFetch()
+    fake.state.providers.push({ provider: "workbuddy-agent", displayName: "WorkBuddy", kind: "agent", enabled: true, modelCount: 1, availableCount: 1, credential: "ready", credentialSource: "credentials.json", stale: false, baseURL: null, apiKeyEnv: [] })
+    fake.state.models.push({
+      id: "workbuddy-agent/deepseek-v4-pro", provider: "workbuddy-agent", model: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", displayName: "DeepSeek-V4-Pro",
+      hidden: false, blocked: false, served: true, selectable: true, providerEnabled: true, inCatalog: true, contextWindow: 300000,
+      reasoning_efforts: { low: "low", high: "high", max: "max" },
+      commercial: { price: { currency: "credit", unit: "per_credit", input: 0.51, output: 0.51, source: "price-book" } },
+    })
+    const container = await render(fake.fetchImpl)
+    await act(async () => { click(container.querySelector('[data-gateway-tab="models"]')) })
     await flush()
-    const tooltip = document.body.querySelector('[role="tooltip"]')
-    expect(tooltip?.getAttribute("data-portal")).toBe("true")
-    expect(tooltip?.textContent).toContain("hidden: 否")
-    expect(tooltip?.textContent).toContain("上下文 128,000")
-    expect(tooltip?.textContent).toContain("deepseek/deepseek-chat")
-    expect(container.querySelector("[data-gateway-model-hover]")).toBeNull()
+    const hover = container.querySelector('[data-gateway-model-hover="workbuddy-agent/deepseek-v4-pro"]')
+    expect(hover).not.toBeNull()
+    expect(hover?.textContent).toContain("积分倍率")
+    expect(hover?.textContent).toContain("×0.51")
+    expect(hover?.textContent).toContain("思考档位")
+    expect(hover?.textContent).toContain("low / high / max")
+    expect(hover?.textContent).not.toContain("/ 1M")
   })
 
   it("labels the blank virtual-key actions column distinctly from status", async () => {
@@ -899,16 +968,18 @@ describe("GatewayPanel", () => {
     await act(async () => { click(card) })
     const detail = document.body.querySelector('[data-gateway-provider-detail="deepseek"]') as HTMLElement
     expect(detail).not.toBeNull()
-    expect(detail.textContent).toContain("ID：deepseek")
-    expect(detail.textContent).toContain("启用状态：已启用")
-    expect(detail.textContent).toContain("凭据：凭据就绪")
-    expect(detail.textContent).toContain("来源：env")
-    expect(detail.textContent).toContain("原因：env override")
-    expect(detail.textContent).toContain("类型：openai")
-    expect(detail.textContent).toContain("上游地址：https://api.deepseek.com/v1")
-    expect(detail.textContent).toContain("凭据变量名：DEEPSEEK_API_KEY")
-    expect(detail.textContent).toContain("最近同步：")
-    expect(detail.textContent).toContain("最近错误：upstream timeout")
+    expect(detail.textContent).toContain("deepseek")
+    expect(detail.querySelector('[data-gateway-provider-detail-status="deepseek"]')?.textContent).toBe("已启用")
+    expect(kvField(detail, "ID")).toBeUndefined()
+    expect(kvField(detail, "计费类型")).toBe("API 按量")
+    expect(kvField(detail, "凭据")).toBe("凭据就绪 · env · env override")
+    expect(kvField(detail, "来源")).toBeUndefined()
+    expect(kvField(detail, "原因")).toBeUndefined()
+    expect(kvField(detail, "类型")).toBe("openai")
+    expect(kvField(detail, "上游地址")).toBe("https://api.deepseek.com/v1")
+    expect(kvField(detail, "凭据变量名")).toBe("DEEPSEEK_API_KEY")
+    expect(kvField(detail, "最近同步")).toBeDefined()
+    expect(kvField(detail, "最近错误")).toBe("upstream timeout")
   })
 
   it("opens provider details from a card, exposes grouped content, closes with Escape and restores focus", async () => {
@@ -929,31 +1000,20 @@ describe("GatewayPanel", () => {
     expect(detail.querySelectorAll("h2, h3")).toHaveLength(1)
     expect(detail.querySelectorAll('[data-gateway-provider-detail-close="deepseek"]')).toHaveLength(1)
     expect([...dialog.querySelectorAll("button")].filter(button => button.textContent?.trim() === "关闭")).toHaveLength(1)
-    expect(detail.textContent).toContain("启用状态：已启用")
-    expect(detail.textContent).toContain("凭据：凭据就绪")
-    expect(detail.textContent).toContain("来源：env")
-    expect(detail.textContent).toContain("类型：openai")
-    expect(detail.textContent).toContain("ID：deepseek")
-    expect(detail.textContent).toContain("上游地址：https://api.deepseek.com/v1")
-    expect(detail.textContent).toContain("凭据变量名：DEEPSEEK_API_KEY")
+    expect(detail.querySelector('[data-gateway-provider-detail-status="deepseek"]')?.textContent).toBe("已启用")
+    expect(kvField(detail, "启用状态")).toBeUndefined()
+    expect(kvField(detail, "ID")).toBeUndefined()
+    expect(kvField(detail, "计费类型")).toBe("API 按量")
+    expect(kvField(detail, "凭据")).toBe("凭据就绪 · env")
+    expect(kvField(detail, "类型")).toBe("openai")
+    expect(kvField(detail, "上游地址")).toBe("https://api.deepseek.com/v1")
+    expect(kvField(detail, "凭据变量名")).toBe("DEEPSEEK_API_KEY")
     expect(detail.querySelector('[data-gateway-provider-detail-toggle="deepseek"]')).not.toBeNull()
     expect(detail.querySelector('[data-gateway-provider-detail-close="deepseek"]')).not.toBeNull()
 
-    await act(async () => {
-      click(document.body.querySelector('[data-gateway-provider-detail-tab="balance"]'))
-    })
-    const detailBalance = document.body.querySelector('[data-gateway-provider-detail-balance="deepseek"]')
-    expect(detailBalance).not.toBeNull()
-    expect(detailBalance?.textContent).toContain("CNY 47.82")
-    expect(detailBalance?.textContent).not.toContain("该供应商不提供总额")
-    expect((detailBalance?.textContent?.match(/剩余 CNY 47\.82/g) ?? [])).toHaveLength(1)
-    expect(detailBalance?.textContent).not.toContain("Balance CNY")
-    expect(detail.querySelectorAll("[data-gateway-balance]")).toHaveLength(0)
-
-    await act(async () => {
-      click(document.body.querySelector('[data-gateway-provider-detail-tab="catalog"]'))
-    })
-    expect(detail.textContent).toContain("2/2 可用")
+    // The former balance/catalog tabs are merged into the single detail view.
+    expect(detail.querySelector("[data-gateway-provider-detail-tab]")).toBeNull()
+    expect(kvField(detail, "可用模型")).toBe("2/2 可用")
     expect(detail.querySelector('[data-gateway-provider-detail-refresh="deepseek"]')).not.toBeNull()
 
     await act(async () => {
@@ -975,19 +1035,59 @@ describe("GatewayPanel", () => {
     expect(document.activeElement).toBe(card)
   })
 
-  it("does not open provider details when clicking the card toggle or refresh controls", async () => {
+  it("shows plan fee and subscription dates as key-value rows in the provider detail", async () => {
+    const fake = createFakeFetch({
+      balance: {
+        checkedAt: "2026-12-24T00:22:45.753Z",
+        providers: [{
+          provider: "deepseek",
+          displayName: "DeepSeek",
+          billingMode: "plan",
+          plan: {
+            name: "GOAT",
+            amount: 10,
+            currency: "USD",
+            interval: "monthly",
+            status: "active",
+            subscribedAt: "2026-08-18T04:03:36.000Z",
+            renewsAt: "2027-01-18T04:03:36.000Z",
+          },
+          available: true,
+          windows: [],
+        }],
+      },
+    })
+    const container = await render(fake.fetchImpl)
+    await act(async () => { click(container.querySelector('[data-gateway-provider="deepseek"]')) })
+    const detail = document.body.querySelector('[data-gateway-provider-detail="deepseek"]') as HTMLElement
+    expect(kvField(detail, "计费类型")).toBe("套餐")
+    expect(kvField(detail, "套餐")).toBe("GOAT")
+    expect(kvField(detail, "套餐金额")).toBe("USD 10 / 月")
+    expect(kvField(detail, "订阅日期")).toBe("2026-08-18 04:03:36")
+    expect(kvField(detail, "下次续订")).toBe("2027-01-18 04:03:36")
+    expect(kvField(detail, "订阅状态")).toBe("生效中")
+  })
+
+  it("does not open provider details when clicking the card status switch and keeps catalog refresh inside the detail dialog", async () => {
     const fake = createFakeFetch()
     const container = await render(fake.fetchImpl)
+    expect(container.querySelector("[data-gateway-provider-refresh]")).toBeNull()
     await act(async () => {
       click(container.querySelector('[data-gateway-provider-toggle="deepseek"]'))
       await new Promise(resolve => setTimeout(resolve, 20))
     })
     expect(document.body.querySelector('[data-gateway-provider-detail="deepseek"]')).toBeNull()
+    await act(async () => { click(container.querySelector('[data-gateway-provider-filter-group="disabled"]')) })
+    const disabledCard = container.querySelector('[data-gateway-provider="deepseek"]') as HTMLElement
+    await act(async () => { click(disabledCard.querySelector('[data-gateway-provider-toggle="deepseek"]')) })
+    await flush()
+    await act(async () => { click(container.querySelector('[data-gateway-provider-filter-group="enabled"]')) })
+    await act(async () => { click(container.querySelector('[data-gateway-provider="deepseek"]')) })
+    const detail = document.body.querySelector('[data-gateway-provider-detail="deepseek"]') as HTMLElement
     await act(async () => {
-      click(container.querySelector('[data-gateway-provider-refresh="deepseek"]'))
+      click(detail.querySelector('[data-gateway-provider-detail-refresh="deepseek"]'))
       await new Promise(resolve => setTimeout(resolve, 20))
     })
-    expect(document.body.querySelector('[data-gateway-provider-detail="deepseek"]')).toBeNull()
     expect(fake.calls.find(call => call.url === "/matter/gateway/catalog/refresh" && (call.body as { provider?: string }).provider === "deepseek")).toBeDefined()
   })
 
@@ -1038,44 +1138,6 @@ describe("GatewayPanel", () => {
     expect(cardBonus.querySelector('[role="progressbar"]')).toBeNull()
     expect(cardBonus.textContent).toContain("剩余 5")
 
-    await act(async () => { click(card) })
-    await act(async () => {
-      click(document.body.querySelector('[data-gateway-provider-detail-tab="balance"]'))
-    })
-    const detailBalance = document.body.querySelector('[data-gateway-provider-detail-balance="deepseek"]') as HTMLElement
-    expect(detailBalance).not.toBeNull()
-    expect(detailBalance.textContent).toContain("已用 35.01 / 总额 70")
-    expect(detailBalance.textContent).toContain("剩余 34.99")
-    expect(detailBalance.textContent?.match(/剩余 34\.99/g) ?? []).toHaveLength(1)
-    expect(detailBalance.textContent).not.toContain("Month")
-    expect(detailBalance.textContent).not.toContain("1970-01-01")
-    expect(detailBalance.querySelectorAll("[data-gateway-provider-detail-balance-window]")).toHaveLength(3)
-    expect(detailBalance.textContent?.match(/重置/g) ?? []).toHaveLength(1)
-
-    const fiveHour = detailBalance.querySelector('[data-gateway-provider-detail-balance-window="5h"]') as HTMLElement
-    expect(fiveHour).not.toBeNull()
-    const fiveBar = fiveHour.querySelector('[data-gateway-provider-detail-balance-window-bar="5h"]')
-    expect(fiveBar?.getAttribute("role")).toBe("progressbar")
-    expect(fiveBar?.getAttribute("aria-label")).toBe("5h 额度使用")
-    expect(fiveBar?.getAttribute("aria-valuemin")).toBe("0")
-    expect(fiveBar?.getAttribute("aria-valuemax")).toBe("100")
-    expect(fiveBar?.getAttribute("aria-valuenow")).toBe("50")
-    expect(fiveHour.textContent).toContain("已用 7 / 总额 14")
-    expect(fiveHour.textContent).not.toContain("剩余")
-    expect(fiveHour.textContent).toContain("重置：2026-12-25 00:00:00")
-
-    const week = detailBalance.querySelector('[data-gateway-provider-detail-balance-window="week"]') as HTMLElement
-    expect(week).not.toBeNull()
-    const weekBar = week.querySelector('[data-gateway-provider-detail-balance-window-bar="week"]')
-    expect(weekBar?.getAttribute("aria-valuenow")).toBe("0")
-    expect(week.textContent).toContain("已用 0 / 总额 35")
-    expect(week.textContent).not.toContain("重置")
-
-    const bonus = detailBalance.querySelector('[data-gateway-provider-detail-balance-window="bonus"]') as HTMLElement
-    expect(bonus).not.toBeNull()
-    expect(bonus.querySelector('[role="progressbar"]')).toBeNull()
-    expect(bonus.textContent).toContain("剩余 5")
-    expect(bonus.textContent).not.toContain("已用")
   })
 
   it("renders OpenCode Go percentage windows with totals and progress bars", async () => {
@@ -1110,24 +1172,6 @@ describe("GatewayPanel", () => {
     const cardMonth = cardSummary?.querySelector('[data-gateway-provider-balance-window="month"]') as HTMLElement
     expect(cardMonth.textContent).not.toContain("重置")
 
-    await act(async () => { click(container.querySelector('[data-gateway-provider="opencode-go"]')) })
-    await act(async () => {
-      click(document.body.querySelector('[data-gateway-provider-detail-tab="balance"]'))
-    })
-    const detailBalance = document.body.querySelector('[data-gateway-provider-detail-balance="opencode-go"]') as HTMLElement
-    expect(detailBalance).not.toBeNull()
-    expect(detailBalance.textContent).toContain("已用 40% / 总额 100%")
-    expect(detailBalance.textContent).toContain("剩余 60%")
-    expect(detailBalance.textContent).not.toContain("该供应商不提供总额")
-    expect([...detailBalance.querySelectorAll('[role="progressbar"]')].map(bar => bar.getAttribute("aria-valuenow")))
-      .toEqual(["40", "10", "0"])
-
-    const week = detailBalance.querySelector('[data-gateway-provider-detail-balance-window="week"]') as HTMLElement
-    expect(week.textContent).toContain("已用 10% / 总额 100%")
-    expect(week.querySelector('[data-gateway-provider-detail-balance-window-bar="week"]')?.getAttribute("aria-valuenow")).toBe("10")
-    const month = detailBalance.querySelector('[data-gateway-provider-detail-balance-window="month"]') as HTMLElement
-    expect(month.textContent).toContain("已用 0% / 总额 100%")
-    expect(month.querySelector('[data-gateway-provider-detail-balance-window-bar="month"]')?.getAttribute("aria-valuenow")).toBe("0")
   })
 
   it("renders MiniMax percentage windows as progress bars without duplicate reset notes or a no-total hint", async () => {
@@ -1158,22 +1202,6 @@ describe("GatewayPanel", () => {
     expect(cardSummary.textContent?.match(/重置/g) ?? []).toHaveLength(2)
     expect(cardSummary.textContent).not.toContain("该供应商不提供总额")
 
-    await act(async () => { click(container.querySelector('[data-gateway-provider="minimax"]')) })
-    await act(async () => {
-      click(document.body.querySelector('[data-gateway-provider-detail-tab="balance"]'))
-    })
-    const detailBalance = document.body.querySelector('[data-gateway-provider-detail-balance="minimax"]') as HTMLElement
-    expect(detailBalance).not.toBeNull()
-    expect(detailBalance.textContent).toContain("已用 20% / 总额 100%")
-    expect(detailBalance.textContent).toContain("剩余 80%")
-    expect(detailBalance.textContent).not.toContain("该供应商不提供总额")
-    expect(detailBalance.textContent?.match(/重置/g) ?? []).toHaveLength(2)
-    expect([...detailBalance.querySelectorAll('[role="progressbar"]')].map(bar => bar.getAttribute("aria-valuenow")))
-      .toEqual(["20", "40"])
-    const detailWeek = detailBalance.querySelector('[data-gateway-provider-detail-balance-window="week"]') as HTMLElement
-    expect(detailWeek).not.toBeNull()
-    expect(detailWeek.textContent).toContain("已用 40% / 总额 100%")
-    expect(detailWeek.querySelector('[data-gateway-provider-detail-balance-window-bar="week"]')?.getAttribute("aria-valuenow")).toBe("40")
   })
 
   it("filters provider cards by enabled state with counts and restores the original card interactions", async () => {
@@ -1185,26 +1213,28 @@ describe("GatewayPanel", () => {
     expect(filter.getAttribute("role")).toBe("group")
     expect(filter.getAttribute("aria-label")).toBe("按启用状态筛选供应商")
     const groups = [...filter.querySelectorAll("[data-gateway-provider-filter-group]")] as HTMLElement[]
-    expect(groups.map(button => button.getAttribute("data-gateway-provider-filter-group"))).toEqual(["all", "enabled", "disabled"])
+    expect(groups.map(button => button.getAttribute("data-gateway-provider-filter-group"))).toEqual(["enabled", "disabled", "all"])
     const count = (group: string): string => filter.querySelector(`[data-gateway-provider-filter-count="${group}"]`)?.textContent ?? ""
     expect(count("all")).toBe("2")
     expect(count("enabled")).toBe("1")
     expect(count("disabled")).toBe("1")
     expect(groups.map(button => button.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"])
-    expect(container.querySelectorAll("[data-gateway-provider]")).toHaveLength(2)
+    // Default view is the "已启用" tab, so the disabled provider starts hidden.
+    expect([...container.querySelectorAll("[data-gateway-provider]")].map(card => card.getAttribute("data-gateway-provider"))).toEqual(["deepseek"])
 
     const button = (group: string): HTMLElement => filter.querySelector(`[data-gateway-provider-filter-group="${group}"]`) as HTMLElement
-    await act(async () => { click(button("enabled")) })
-    expect([...container.querySelectorAll("[data-gateway-provider]")].map(card => card.getAttribute("data-gateway-provider"))).toEqual(["deepseek"])
-    expect(button("enabled").getAttribute("aria-pressed")).toBe("true")
-    expect(button("all").getAttribute("aria-pressed")).toBe("false")
-
     await act(async () => { click(button("disabled")) })
     expect([...container.querySelectorAll("[data-gateway-provider]")].map(card => card.getAttribute("data-gateway-provider"))).toEqual(["volcengine"])
     expect(button("disabled").getAttribute("aria-pressed")).toBe("true")
 
     await act(async () => { click(button("all")) })
     expect(container.querySelectorAll("[data-gateway-provider]")).toHaveLength(2)
+    expect(button("all").getAttribute("aria-pressed")).toBe("true")
+
+    await act(async () => { click(button("enabled")) })
+    expect([...container.querySelectorAll("[data-gateway-provider]")].map(card => card.getAttribute("data-gateway-provider"))).toEqual(["deepseek"])
+    expect(button("enabled").getAttribute("aria-pressed")).toBe("true")
+    expect(button("all").getAttribute("aria-pressed")).toBe("false")
     await act(async () => { click(container.querySelector('[data-gateway-provider="deepseek"]')) })
     expect(document.body.querySelector('[data-gateway-provider-detail="deepseek"]')).not.toBeNull()
     await act(async () => { click(document.body.querySelector('[data-gateway-provider-detail-close="deepseek"]')) })

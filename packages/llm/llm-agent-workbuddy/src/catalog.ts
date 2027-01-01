@@ -83,34 +83,51 @@ export function workbuddyCatalogRevision(options: WorkBuddyCatalogOptions = {}):
 /**
  * Models whose image input this channel has actually delivered.
  *
- * The catalog marks nearly every entry visual, and at least one of those
- * models rejects images on the wire, so the catalog cannot decide alone. A
- * model outside this list keeps `["text"]`: the engine then projects images to
- * placeholder text instead of sending bytes the endpoint would refuse.
+ * Measured 2027-01-02 from the 47 chat models in the App cache: the listed
+ * models read a seven-segment digit from an image; deepseek-v3-2-volc and
+ * glm-5.0-turbo refused the image, and models answering service-not-found or
+ * deprecated stayed text-only. A model outside this list keeps `["text"]`:
+ * the engine then projects images to placeholder text instead of sending
+ * bytes the endpoint would refuse.
  */
 export const WORKBUDDY_VISION_MEASURED: ReadonlySet<string> = new Set([
-  "deepseek-v4.1-flash",
+  "balanced-model",
+  "deep-model",
+  "deepseek-v4-flash",
   "deepseek-v4-pro",
+  "deepseek-v4.1-flash",
+  "deepseek-v4.1-flash-paid",
+  "fast-model",
+  "glm-5.3",
+  "glm-5.3-flash",
+  "glm-5.3-flash-paid",
+  "glm-5.3-flashx",
   "glm-5.4",
+  "hy4.1-flash",
+  "hy4.1-flash-paid",
+  "hy4ctrl",
+  "hy4std",
+  "kimi-k2.5",
+  "kimi-k2.8-preview",
+  "kimi-k3-2",
+  "kimi-k3.1-pro",
   "kimi-k3.1-pro-highspeed",
+  "kimi-k3.2-flash",
+  "mimo-v2.6-pro",
+  "minimax-m3.1-flash",
   "minimax-m4",
+  "minimax-m4-highspeed",
+  "qwen4-max",
   "step-5",
-  "hy4flash",
 ])
 
 /** Normalize catalog entries into agent model facts. */
 export function workbuddyModels(entries: readonly WorkBuddyCatalogEntry[]): readonly AgentModel[] {
-  const labels = new Map<string, number>()
-  for (const entry of entries) {
-    const label = stringOf(entry.name) ?? stringOf(entry.id) ?? ""
-    labels.set(label, (labels.get(label) ?? 0) + 1)
-  }
   const models: AgentModel[] = []
   for (const entry of entries) {
     const id = stringOf(entry.id)
     if (id === undefined) continue
-    const series = stringOf(entry.name) ?? id
-    const name = (labels.get(series) ?? 0) > 1 ? id : series
+    const name = stringOf(entry.name) ?? id
     const creditMultiplier = multiplierOf(entry.credits)
     models.push({
       id,
@@ -138,21 +155,18 @@ export function isChatModel(entry: WorkBuddyCatalogEntry): boolean {
   return entry.supportsToolCall === true
 }
 
-/** Effective context budget: defaultLength, else the smallest supported length, never above maxInputTokens. */
+/** Maximum supported context: largest supported length, else defaultLength, never above maxInputTokens. */
 export function effectiveContextOf(entry: WorkBuddyCatalogEntry): number | undefined {
   const hard = positiveInteger(entry.maxInputTokens)
   const declared = entry.contextWindow
   let picked: number | undefined
   if (declared !== null && typeof declared === "object") {
-    const fromDefault = positiveInteger(Reflect.get(declared, "defaultLength"))
-    if (fromDefault !== undefined) picked = fromDefault
-    else {
-      const lengths = Reflect.get(declared, "supportedLengths")
-      if (Array.isArray(lengths)) {
-        const values = lengths.map(positiveInteger).filter((value): value is number => value !== undefined)
-        if (values.length > 1) picked = Math.min(...values)
-      }
+    const lengths = Reflect.get(declared, "supportedLengths")
+    if (Array.isArray(lengths)) {
+      const values = lengths.map(positiveInteger).filter((value): value is number => value !== undefined)
+      if (values.length > 0) picked = Math.max(...values)
     }
+    if (picked === undefined) picked = positiveInteger(Reflect.get(declared, "defaultLength"))
   }
   if (picked === undefined) return hard
   return hard === undefined ? picked : Math.min(picked, hard)
@@ -180,29 +194,50 @@ function readCatalogFile(path: string): readonly WorkBuddyCatalogEntry[] {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
     const models = parsed.models
     if (!Array.isArray(models)) return []
+    const selectable = cliModelsOf(parsed)
     return models.filter((entry): entry is WorkBuddyCatalogEntry => (
-      entry !== null && typeof entry === "object" && isChatModel(entry)
+      entry !== null
+      && typeof entry === "object"
+      && isChatModel(entry)
+      && (selectable === undefined || selectable.has(String((entry as { id?: unknown }).id)))
     ))
   } catch {
     return []
   }
 }
 
+/** Model ids the App's `cli` agent offers in its picker, when the snapshot declares them. */
+function cliModelsOf(parsed: Record<string, unknown>): ReadonlySet<string> | undefined {
+  const agents = parsed.agents
+  if (!Array.isArray(agents)) return undefined
+  const cli = agents.find((agent) => agent !== null && typeof agent === "object" && Reflect.get(agent, "name") === "cli")
+  const models = cli !== null && typeof cli === "object" ? Reflect.get(cli, "models") : undefined
+  if (!Array.isArray(models)) return undefined
+  const ids = models.filter((value): value is string => typeof value === "string" && value.trim() !== "")
+  return ids.length === 0 ? undefined : new Set(ids)
+}
+
 function reasoningOf(raw: unknown): EffortMapping | undefined {
   if (raw === null || typeof raw !== "object") return undefined
   const list = Reflect.get(raw, "supportedEfforts")
-  if (!Array.isArray(list)) return undefined
   const efforts: AgentEffort[] = []
-  for (const value of list) {
-    if (typeof value !== "string" || value.trim() === "") continue
-    efforts.push({ id: value, name: value, wire: value })
+  if (Array.isArray(list)) {
+    for (const value of list) {
+      if (typeof value !== "string" || value.trim() === "") continue
+      efforts.push({ id: value, name: value, wire: value })
+    }
   }
-  if (efforts.length === 0) return undefined
-  const defaultEffort = Reflect.get(raw, "defaultEffort")
+  let fixed: string | undefined
+  if (efforts.length === 0) {
+    fixed = stringOf(Reflect.get(raw, "effort"))
+    if (fixed === undefined) return undefined
+    efforts.push({ id: fixed, name: fixed, wire: fixed })
+  }
+  const declared = stringOf(Reflect.get(raw, "defaultEffort")) ?? fixed
   return {
     efforts,
-    ...(typeof defaultEffort === "string" && efforts.some((effort) => effort.id === defaultEffort)
-      ? { defaultEffort }
+    ...(declared !== undefined && efforts.some((effort) => effort.id === declared)
+      ? { defaultEffort: declared }
       : {}),
   }
 }

@@ -81,6 +81,7 @@ interface RouteSpec {
 }
 
 const ROUTES: Readonly<Record<string, RouteSpec>> = {
+  bootstrap: { path: "/admin/bootstrap", methods: ["GET"], query: ["days"] },
   overview: { path: "/admin/overview", methods: ["GET"], query: ["days"] },
   usage: { path: "/admin/usage", methods: ["GET"], query: ["days"] },
   balance: { path: "/admin/balance", methods: ["GET"] },
@@ -182,7 +183,7 @@ export function resolveAdminRequest(method: string, rawPathname: string, rawSear
     if (value.length > 128) return { ok: false, rejection: { status: 400, code: "invalid_request", message: `invalid ${name}` } }
     forwarded.set(name, value)
   }
-  if (spec.path === "/admin/overview" || spec.path === "/admin/usage") {
+  if (spec.path === "/admin/overview" || spec.path === "/admin/usage" || spec.path === "/admin/bootstrap") {
     const days = forwarded.get("days")
     if (days !== null && !/^\d{1,3}$/.test(days)) {
       return { ok: false, rejection: { status: 400, code: "invalid_request", message: "invalid days" } }

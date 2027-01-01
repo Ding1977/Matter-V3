@@ -228,11 +228,13 @@ export function replaceGeneratedBlock(
 }
 
 /**
- * Rewrite both generated marker blocks in a profile patch from the gateway
- * catalog. When the Trae default model is hidden or blocked it is absent from
- * `/v1/models`; the existing `trae-agent` block is kept as-is so the unchanged
- * `agent-default-model` route keeps its entry while the rest of the catalog
- * still projects. Throws when a marker is missing or duplicated.
+ * Rewrite the matter-gateway generated block in a profile patch from the
+ * gateway catalog. The legacy trae-agent block is rewritten only when its
+ * markers are present: profiles that route everything through matter-gateway
+ * no longer carry it. When the Trae default model is hidden or blocked it is
+ * absent from `/v1/models`; an existing `trae-agent` block is kept as-is so
+ * the unchanged `agent-default-model` route keeps its entry. The
+ * matter-gateway markers are required and must be well formed.
  *
  * @param currentText - current `cordis.patch.yml` text.
  * @param gateway - normalized gateway model set.
@@ -243,10 +245,13 @@ export function projectPatchText(currentText: string, gateway: GatewayModelSet):
   if (models.length === 0) throw new Error("网关 /v1/models 返回空模型列表，拒绝写入")
   const traeModel = findTraeDefaultModel(gateway)
   let text = replaceGeneratedBlock(currentText, GATEWAY_MODELS_START, GATEWAY_MODELS_END, models)
-  if (traeModel === undefined) {
-    locateGeneratedBlock(text, TRAE_MODEL_START, TRAE_MODEL_END)
-  } else {
-    text = replaceGeneratedBlock(text, TRAE_MODEL_START, TRAE_MODEL_END, [traeModel])
+  const hasTraeMarkers = currentText.includes(TRAE_MODEL_START) || currentText.includes(TRAE_MODEL_END)
+  if (hasTraeMarkers) {
+    if (traeModel === undefined) {
+      locateGeneratedBlock(text, TRAE_MODEL_START, TRAE_MODEL_END)
+    } else {
+      text = replaceGeneratedBlock(text, TRAE_MODEL_START, TRAE_MODEL_END, [traeModel])
+    }
   }
   return { text, models, ...(traeModel === undefined ? {} : { traeModel }) }
 }

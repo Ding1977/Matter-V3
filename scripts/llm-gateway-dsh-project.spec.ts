@@ -214,6 +214,23 @@ describe("llm-gateway-dsh-project: projection", () => {
     expect(renderModelList([])).toBe("")
   })
 
+  it("projects a profile without the optional trae-agent marker block", () => {
+    const minimal = [
+      "- id: llm-pi-ai",
+      "  config:",
+      "    providers:",
+      "      matter-gateway:",
+      "        models:",
+      `          ${GATEWAY_MODELS_START}`,
+      `          ${GATEWAY_MODELS_END}`,
+      "",
+    ].join("\n")
+    const result = projectPatchText(minimal, gatewaySet())
+    expect(result.text).toContain("          - id: zai/glm-5.3")
+    expect(result.text).toContain("          - id: commandcode/deepseek/deepseek-v4.1-flash")
+    expect(result.text).not.toContain(TRAE_MODEL_START)
+  })
+
   it("rejects a patch missing a generated marker", () => {
     expect(() => projectPatchText("- id: llm-pi-ai\n", gatewaySet())).toThrow("缺少生成标记")
     expect(() => replaceGeneratedBlock(

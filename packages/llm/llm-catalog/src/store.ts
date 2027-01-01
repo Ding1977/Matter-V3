@@ -29,6 +29,8 @@ export interface CatalogStore {
   getOverlay(provider: string, model: string): CatalogOverlay | undefined
   /** Insert or replace one overlay row. */
   putOverlay(overlay: CatalogOverlay): void
+  /** Insert or replace several overlay rows as one storage operation. */
+  putOverlays?(overlays: readonly CatalogOverlay[]): void
   /** Every overlay row, optionally filtered by provider. */
   listOverlays(provider?: string): readonly CatalogOverlay[]
   /** One source cursor, or `undefined`. */
@@ -86,6 +88,10 @@ export class MemoryCatalogStore implements CatalogStore {
 
   public putOverlay(overlay: CatalogOverlay): void {
     this.overlays.set(modelKeyOf(overlay.provider, overlay.model), structuredClone(overlay))
+  }
+
+  public putOverlays(overlays: readonly CatalogOverlay[]): void {
+    for (const overlay of overlays) this.overlays.set(modelKeyOf(overlay.provider, overlay.model), structuredClone(overlay))
   }
 
   public listOverlays(provider?: string): readonly CatalogOverlay[] {

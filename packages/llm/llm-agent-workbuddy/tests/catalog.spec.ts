@@ -24,12 +24,12 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
   }
 }
 
-function cache(files: readonly { name: string; models: readonly unknown[]; mtime: number }[]): string {
+function cache(files: readonly { name: string; models: readonly unknown[]; mtime: number; agents?: readonly unknown[] }[]): string {
   const dir = mkdtempSync(join(tmpdir(), "workbuddy-catalog-"))
   dirs.push(dir)
   for (const file of files) {
     const path = join(dir, file.name)
-    writeFileSync(path, JSON.stringify({ models: file.models }))
+    writeFileSync(path, JSON.stringify({ models: file.models, ...(file.agents === undefined ? {} : { agents: file.agents }) }))
     utimesSync(path, file.mtime, file.mtime)
   }
   return dir
@@ -47,6 +47,16 @@ describe("WorkBuddy catalog", () => {
     expect(models[0].id).toBe("new-model")
   })
 
+  it("keeps only the models the App's cli agent offers", () => {
+    const dir = cache([{
+      name: "acc-product-config-v3-cli.json",
+      mtime: 100,
+      models: [entry({ id: "offered", name: "Offered" }), entry({ id: "retired", name: "Retired" })],
+      agents: [{ name: "cli", models: ["offered"] }, { name: "other", models: ["retired"] }],
+    }])
+    expect(readWorkBuddyCatalog({ cacheDir: dir }).map((model) => model.id)).toEqual(["offered"])
+  })
+
   it("falls through a bad newest file", () => {
     const dir = cache([
       { name: "acc-product-config-v3-new.json", models: [], mtime: 300 },
@@ -62,11 +72,11 @@ describe("WorkBuddy catalog", () => {
     expect(isChatModel(entry({ supportsToolCall: false }))).toBe(false)
   })
 
-  it("maps effective context, output cap, and reasoning", () => {
+  it("maps maximum supported context, output cap, and reasoning", () => {
     const models = workbuddyModels([entry()])
     expect(models[0]).toMatchObject({
       id: "deepseek-v4.1-flash",
-      contextWindow: 300_000,
+      contextWindow: 600_000,
       maxTokens: 32_000,
       inputModalities: ["text", "image"],
       reasoning: {
@@ -78,7 +88,10 @@ describe("WorkBuddy catalog", () => {
         defaultEffort: "high",
       },
     })
-    expect(effectiveContextOf(entry({ contextWindow: { supportedLengths: [600_000, 300_000] } }))).toBe(300_000)
+    expect(effectiveContextOf(entry({ contextWindow: { supportedLengths: [600_000, 300_000] } }))).toBe(600_000)
+    expect(effectiveContextOf(entry({ contextWindow: { defaultLength: 300_000, supportedLengths: [300_000, 600_000, 1_000_000] }, maxInputTokens: 1_000_000 }))).toBe(1_000_000)
+    expect(effectiveContextOf(entry({ contextWindow: { defaultLength: 300_000, supportedLengths: [300_000, 600_000, 960_000] }, maxInputTokens: 960_000 }))).toBe(960_000)
+    expect(effectiveContextOf(entry({ contextWindow: undefined, maxInputTokens: 300_000 }))).toBe(300_000)
   })
 
   it("reads the credit multiplier from the credits string", () => {
@@ -94,14 +107,38 @@ describe("WorkBuddy catalog", () => {
   it("advertises image input only for models this channel has measured", () => {
     const models = workbuddyModels([
       entry({ id: "deepseek-v4.1-flash" }),
+      entry({ id: "qwen4-max" }),
       entry({ id: "deepseek-v3-2-volc" }),
+      entry({ id: "glm-5.0-turbo" }),
       entry({ id: "unlisted-model" }),
     ])
 
     expect(models.map((model) => model.inputModalities)).toEqual([
       ["text", "image"],
+      ["text", "image"],
+      ["text"],
       ["text"],
       ["text"],
     ])
+  })
+
+  it("keeps the upstream name when two models share it", () => {
+    const models = workbuddyModels([
+      entry({ id: "hy4.1-flash", name: "Hy4.1 flash", credits: "x0.00" }),
+      entry({ id: "hy4.1-flash-paid", name: "Hy4.1 flash", credits: "x0.03" }),
+    ])
+    expect(models.map((model) => model.name)).toEqual(["Hy4.1 flash", "Hy4.1 flash"])
+  })
+
+  it("maps a fixed upstream reasoning effort to one level", () => {
+    const models = workbuddyModels([
+      entry({ reasoning: { effort: "medium", summary: "auto" } }),
+      entry({ id: "listed", name: "Listed" }),
+    ])
+    expect(models[0].reasoning).toEqual({
+      efforts: [{ id: "medium", name: "medium", wire: "medium" }],
+      defaultEffort: "medium",
+    })
+    expect(models[1].reasoning?.defaultEffort).toBe("high")
   })
 })

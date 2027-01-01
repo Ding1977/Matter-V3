@@ -41,7 +41,8 @@ render_plist() {
   mkdir -p "${HOME}/Library/LaunchAgents" "${LOG_DIR}" "${DATA_DIR}"
   chmod 700 "${DATA_DIR}"
   local tmp
-  tmp="$(mktemp "${TMPDIR:-/tmp}/matter-llm-gateway.XXXXXX.plist")"
+  local tmpdir="${TMPDIR:-/tmp}"
+  tmp="$(mktemp "${tmpdir%/}/matter-llm-gateway.XXXXXX")"
   sed \
     -e "s|__NODE__|${NODE}|g" \
     -e "s|__REPO__|${REPO}|g" \

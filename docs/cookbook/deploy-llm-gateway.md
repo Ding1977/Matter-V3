@@ -118,10 +118,12 @@
 
 ### 目录投影器
 
-`scripts/llm-gateway-dsh-project.ts`（`pnpm run project:llm-gateway-dsh`）从网关 `GET /v1/models` 读取当前可见模型（用 key 的 `allow` 白名单；排除停用、隐藏、阻断模型），只改写 `llm-pi-ai.providers` 中两处标记块：
+`scripts/llm-gateway-dsh-project.ts`（`pnpm run project:llm-gateway-dsh`）从网关 `GET /v1/models` 读取当前可见模型（用 key 的 `allow` 白名单；排除停用、隐藏、阻断模型），只改写 `llm-pi-ai.providers` 中由 `matter-gateway models` 标记定义的列表块：
 
-- `# >>> matter-gateway models (generated) >>>` … `# <<< matter-gateway models (generated) <<<`：`matter-gateway.models` 完整列表。
-- `# >>> matter-gateway trae-agent default model (generated) >>>` … `# <<< matter-gateway trae-agent default model (generated) <<<`：`trae-agent` 的唯一默认模型（`id` 为裸 `deepseek-v4.1-flash-1214`）。
+- 必需：`# >>> matter-gateway models (generated) >>>` … `# <<< matter-gateway models (generated) <<<`：`matter-gateway.models` 完整列表。
+- 可选：`# >>> matter-gateway trae-agent default model (generated) >>>` … `# <<< matter-gateway trae-agent default model (generated) <<<`：`trae-agent` 的唯一默认模型（`id` 为裸 `deepseek-v4.1-flash-1214`）；标记块存在时才重写。
+
+`scripts/llm-gateway-dsh-sync.sh` 按 `MATTER_GATEWAY_DSH_PROFILES`（默认 `desktop web acp staging`）对每个 profile 执行投影，由 `com.matter.llm-gateway-dsh-project` LaunchAgent 定期运行（默认 300 秒）；网关过滤/刷新模型后可立即手动运行它以同步 profile。
 
 标记块外的字节不变；字段映射：`id` 原样（`trae-agent` 用裸 id）、`name` 取 `name ?? display_name ?? id`、`contextWindow`/`maxTokens`/`input`/`reasoningEfforts` 取网关值；`input` 只保留 DSH 0.4 支持的 `text`/`image`（网关的 `file` 被过滤），模型按 id 排序。`--check` 只读，不一致退出 1，错误退出 2；写模式先在同目录生成 `cordis.patch.yml.bak-gateway-<YYYYMMDD-HHMMSS>`（保持 0600），内容相同时不写也不备份；key 来自 `MATTER_GATEWAY_KEY` 或 `--key-from`（纯文本、`gateway-keys.json` 优先 `agent: "dsh"` 的未吊销 key，或 `.credentials.yaml` 的 `refs.MATTER_GATEWAY_KEY`），不打印。
 

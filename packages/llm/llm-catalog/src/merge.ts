@@ -52,6 +52,7 @@ function mergeModel(current: CatalogModel, incoming: CatalogModel): CatalogModel
     freeformInput: prefer(current.freeformInput, incoming.freeformInput),
     reasoning: prefer(current.reasoning, incoming.reasoning),
     cost: prefer(current.cost, incoming.cost),
+    offer: prefer(current.offer, incoming.offer),
     badge: prefer(current.badge, incoming.badge),
     compat: prefer(current.compat, incoming.compat),
     source: current.source,

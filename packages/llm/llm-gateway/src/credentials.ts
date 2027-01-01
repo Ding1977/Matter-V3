@@ -175,10 +175,31 @@ export class CredentialResolver {
     try {
       const fromEnv = this.envValue([reference])
       if (fromEnv !== undefined) return fromEnv
-      return this.credentialsFileValue([reference])
+      const fromFile = this.credentialsFileValue([reference])
+      if (fromFile !== undefined) return fromFile
+      if (reference === "AMR_CONTROL_KEY") return this.amrControlKeyFromLocal()
+      return undefined
     } catch {
       return undefined
     }
+  }
+
+  /** Local AMR (OpenDesign / vela) login state: `profiles.<name>.controlKey`, prod first. */
+  private amrControlKeyFromLocal(): string | undefined {
+    if (!this.localCli) return undefined
+    const raw = readJsonIfExists(this.homePath(".amr", "config.json"))
+    if (raw === null || typeof raw !== "object") return undefined
+    const profiles = (raw as { profiles?: unknown }).profiles
+    if (profiles === null || typeof profiles !== "object" || Array.isArray(profiles)) return undefined
+    const table = profiles as Record<string, unknown>
+    const names = ["prod", ...Object.keys(table).filter((name) => name !== "prod")]
+    for (const name of names) {
+      const entry = table[name]
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue
+      const key = (entry as { controlKey?: unknown }).controlKey
+      if (typeof key === "string" && key.trim() !== "") return key.trim()
+    }
+    return undefined
   }
 
   /** Preflight status for a standard/WorkBuddy provider. */

@@ -311,7 +311,7 @@ export function prepareProfile({ worktree, dshHome, profile, matterUrl }) {
     name: `dsh-profile-${profile}`,
     private: true,
     dependencies: {},
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@matter/ui-matter'] } },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@matter/ui-matter', '@matter/ui-appearance'] } },
   }
   writeFileSync(path.join(profileDir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`, { mode: 0o644 })
   writeFileSync(path.join(profileDir, 'cordis.yml'), '[]\n', { mode: 0o644 })
@@ -345,9 +345,9 @@ export function prepareProfile({ worktree, dshHome, profile, matterUrl }) {
   const typertPackages = ['@deepseek-ai/dsh-file-reference', ...MATTER_API_PACKAGES.map(name => `@matter/${name}`)]
     .map(name => `      - "${name}"`)
     .join('\n')
-  // `@matter/ui-matter` is a standard bundle whose own cordis.patch.yml inserts
-  // the `matter-ui-matter` row, so the profile patch only adds the non-bundle
-  // host and client rows.
+  // `@matter/ui-matter` and `@matter/ui-appearance` are standard bundles whose
+  // own cordis.patch.yml insert their rows, so the profile patch only adds the
+  // non-bundle host and client rows, plus the preview theme override.
   const patch = `- id: typert-loader
   config:
     packages:
@@ -356,10 +356,9 @@ ${typertPackages}
 ${controllerRows}
     - id: matter-client-data
       name: "@matter/client-data"
-    - id: ui-appearance
-      name: "@matter/ui-appearance"
-      config:
-        theme: opencode:ayu
+- id: ui-appearance
+  config:
+    theme: opencode:ayu
 `
   writeFileSync(path.join(profileDir, 'cordis.patch.yml'), patch, { mode: 0o600 })
   return profileDir
